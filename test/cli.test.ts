@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { main } from "../src/cli/main.ts";
 import { builtinKits } from "../src/kits/index.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "bausatz-"));
+const dir = mkdtempSync(join(tmpdir(), "scallion-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 const example = (name: string): string => fileURLToPath(new URL(`../examples/placements/${name}`, import.meta.url));

@@ -10,7 +10,7 @@ import type { MaterialLooks, Structure } from "./geometry.ts";
 export type ObjOptions = {
   library: PartLibrary | PartCache;
   looks?: MaterialLooks;
-  /** File name written into the `mtllib` line. Default "bausatz.mtl". */
+  /** File name written into the `mtllib` line. Default "scallion.mtl". */
   materialFile?: string;
   /** Write "v x y z r g b" with sRGB colours, as Blender and MeshLab understand it. Default true. */
   vertexColors?: boolean;
@@ -23,7 +23,7 @@ const word = (text: string): string => text.replace(/\s+/g, "_");
 export function toObj(structures: Structure | readonly Structure[], options: ObjOptions): { obj: string; mtl: string } {
   const cache = options.library instanceof PartCache ? options.library : new PartCache(options.library);
   const colors = options.vertexColors ?? true;
-  const lines = ["# bausatz, metres, Y up", `mtllib ${word(options.materialFile ?? "bausatz.mtl")}`];
+  const lines = ["# scallion, metres, Y up", `mtllib ${word(options.materialFile ?? "scallion.mtl")}`];
   const materials = new Set<string>();
   let base = 1;
   asList(structures).forEach((s, i) => {
@@ -47,7 +47,7 @@ export function toObj(structures: Structure | readonly Structure[], options: Obj
       base += count;
     }
   });
-  const mtl = ["# bausatz"];
+  const mtl = ["# scallion"];
   for (const name of materials) {
     const look = lookOf(options.looks, name);
     mtl.push(`newmtl ${word(name)}`, `Kd ${(look.color ?? [1, 1, 1]).map((v) => n(linearToSrgb(v))).join(" ")}`, `Pr ${n(look.roughness ?? 0.9)}`, `Pm ${n(look.metallic ?? 0)}`, "illum 1");

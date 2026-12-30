@@ -3,11 +3,14 @@
 
 [English](README.md) | Deutsch
 
-# Bausatz
+# Scallion für Shallot
 
 Zieh eine Linie, und es entsteht ein Zaun, eine Mauer oder ein Weg. Zieh ein Rechteck, und es
-entsteht Pflaster, ein Acker oder ein Wald. Bausatz ist ein Editor im Browser und eine
+entsteht Pflaster, ein Acker oder ein Wald. Scallion ist ein Editor im Browser und eine
 TypeScript-Bibliothek, die Bauwerke für Spiele nach Regeln aus vielen kleinen Teilen zusammensetzt.
+
+Gemacht für die Engine [Shallot](https://github.com/dylanebert/shallot), geht aber auch ohne sie.
+Inoffiziell: Das Projekt gehört nicht zu Shallot und wird von dort nicht unterstützt.
 
 ![Der Editor mit dem Beispielhof](docs/images/yard.png)
 
@@ -24,7 +27,7 @@ TypeScript-Bibliothek, die Bauwerke für Spiele nach Regeln aus vielen kleinen T
 
 [Node.js](https://nodejs.org) ab Version 24 installieren.
 
-- **Windows:** Doppelklick auf `Bausatz starten.cmd`
+- **Windows:** Doppelklick auf `Scallion starten.cmd`
 - **Sonst:** `npm install`, dann `npm run dev`
 
 Projekte bleiben im Browser, bis du sie als Datei speicherst oder als Link teilst. Hochgeladen wird

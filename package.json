@@ -1,10 +1,14 @@
 {
-  "name": "bausatz",
-  "version": "0.0.1",
+  "name": "@antxnius/scallion",
+  "version": "0.0.2",
   "description": "Construction kits for games: draw a line, face or area and get a fence, wall, path, floor or roof made of many placed parts, by rule.",
   "type": "module",
   "private": true,
   "author": "antxnius",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/antxnius/shallot-scallion.git"
+  },
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=24"
@@ -13,7 +17,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "bausatz": "./dist/cli/index.js"
+    "scallion": "./dist/cli/index.js"
   },
   "exports": {
     ".": {

@@ -34,7 +34,7 @@ export type JsonStructure = {
   hash: string;
 };
 
-export type JsonDocument = { format: "bausatz-layout"; formatVersion: 1; units: "metres"; up: "y"; structures: JsonStructure[] };
+export type JsonDocument = { format: "scallion-layout"; formatVersion: 1; units: "metres"; up: "y"; structures: JsonStructure[] };
 
 /** Shortest decimal that still gives exactly the same 32 bit number. */
 function short(v: number): number {
@@ -49,7 +49,7 @@ const list = (a: ArrayLike<number>): number[] => Array.from(a, short);
 
 export function toJson(structures: Structure | readonly Structure[]): JsonDocument {
   return {
-    format: "bausatz-layout",
+    format: "scallion-layout",
     formatVersion: 1,
     units: "metres",
     up: "y",

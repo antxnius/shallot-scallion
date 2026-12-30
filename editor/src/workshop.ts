@@ -3,7 +3,7 @@
 
 // The workshop: the rules of a kit as text, checked and drawn while typing.
 
-import { BausatzError, validateKit } from "../../src/index.ts";
+import { ScallionError, validateKit } from "../../src/index.ts";
 import type { Kit, Problem } from "../../src/index.ts";
 import { ask, button, h, icon, iconButton } from "./dom.ts";
 import { download, fileName } from "./exporting.ts";
@@ -188,7 +188,7 @@ export class Workshop {
         ...(notes.length ? [h("ul", { class: "plain" }, ...notes.map((n) => h("li", {}, h("span", { text: n.text }), h("code", { text: n.detail }))))] : []),
       );
     } catch (e) {
-      if (!(e instanceof BausatzError)) throw e;
+      if (!(e instanceof ScallionError)) throw e;
       this.showProblems(e.errors.length ? e.errors : [{ path: "", message: e.message }], () => 0);
     }
   }

@@ -4,7 +4,7 @@
 // The 3D view: ground, light, camera and the structures of the project.
 
 import * as THREE from "three";
-import { BausatzError, generate, pickPart } from "../../src/index.ts";
+import { ScallionError, generate, pickPart } from "../../src/index.ts";
 import type { FaceShape, Kit, Layout, Shape, SpotShape, Terrain, Vec3 } from "../../src/index.ts";
 import { buildObject, disposeObject, trianglesOf } from "./assets.ts";
 import { addLoad, isFull, loadOf, noLoad } from "./load.ts";
@@ -357,7 +357,7 @@ export class View {
         changed = true;
       } catch (e) {
         // An invalid shape in the middle of an edit keeps the last good picture.
-        if (!(e instanceof BausatzError)) throw e;
+        if (!(e instanceof ScallionError)) throw e;
         this.failed.set(item.id, { why: "shape", detail: e.message });
         this.tried.set(item.id, source);
       }
@@ -433,7 +433,7 @@ export class View {
         this.structures.add(object);
         this.draft = { object, layout, kit };
       } catch (e) {
-        if (!(e instanceof BausatzError)) throw e;
+        if (!(e instanceof ScallionError)) throw e;
       }
     }
     if (old) {

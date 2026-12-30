@@ -22,7 +22,7 @@ unchecked. Kits refer to a mesh by name:
 - **Tolerance**: a suggestion for the main axis; a kit has to state it (its default is 0.85 to 1.15).
 
 ```ts
-import { buildTexture, materials, partCatalog, partLibrary } from "bausatz/parts";
+import { buildTexture, materials, partCatalog, partLibrary } from "@antxnius/scallion/parts";
 const mesh = partLibrary.build(kit.parts.post); // PartMesh: positions, normals, uvs, colors, indices, material
 const { width, height, data } = buildTexture("wood"); // 64 x 64 sRGB RGBA
 materials.wood.color; // average colour, linear RGB, if you do not use textures

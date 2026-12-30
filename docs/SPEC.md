@@ -1,9 +1,9 @@
 <!-- SPDX-License-Identifier: LicenseRef-MITNC-1.1 -->
 <!-- Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE -->
 
-# Bausatz: design contract
+# Scallion: design contract
 
-Bausatz ("construction kit") turns a hand-drawn shape into many placed parts by rule.
+Scallion turns a hand-drawn shape into many placed parts by rule.
 Draw a line and get a fence, wall or path; draw a wall face, floor area or footprint and get
 timber framing, paving, a roof or a market stall. Few parts, few shared textures, rules do the rest.
 Target: a coarse, low-poly medieval co-op game on the Shallot engine (WebGPU, TypeScript), weak PC
@@ -36,7 +36,7 @@ Target: a coarse, low-poly medieval co-op game on the Shallot engine (WebGPU, Ty
 - src/kits/      built-in kits as data; index.ts exports `builtinKits`; one file per kit
 - src/export/    glb.ts (merged and EXT_mesh_gpu_instancing), json, csv, obj
 - src/adapters/  shallot.ts, three.ts
-- src/cli/       bausatz command
+- src/cli/       scallion command
 - editor/        browser editor (Vite + three), German and English
 - test/, docs/, examples/
 

@@ -5,7 +5,7 @@ import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:
 import { basename, extname } from "node:path";
 import { parseArgs } from "node:util";
 import {
-  BausatzError,
+  ScallionError,
   cost,
   createPlacement,
   fromShareCode,
@@ -23,16 +23,16 @@ import { partCatalog, partLibrary } from "../parts/index.ts";
 
 export type Output = { out(text: string): void; err(text: string): void };
 
-const HELP = `bausatz - fences, walls, paths and roofs from a line, a face or an area
+const HELP = `scallion - fences, walls, paths and roofs from a line, a face or an area
 
 Usage:
-  bausatz list                         all kits (--shape line|face|area|spot, --tag <tag>)
-  bausatz info <kit>                   parameters and parts of a kit
-  bausatz validate <file.json>         check a kit or a placement
-  bausatz build <placement> --out <f>  write .glb, .obj, .json or .csv; repeat --out for several
-  bausatz parts                        meshes of the part library
-  bausatz share encode <file.json>     placement to share code
-  bausatz share decode <code>          share code to placement (--out <file.json> to save it)
+  scallion list                         all kits (--shape line|face|area|spot, --tag <tag>)
+  scallion info <kit>                   parameters and parts of a kit
+  scallion validate <file.json>         check a kit or a placement
+  scallion build <placement> --out <f>  write .glb, .obj, .json or .csv; repeat --out for several
+  scallion parts                        meshes of the part library
+  scallion share encode <file.json>     placement to share code
+  scallion share decode <code>          share code to placement (--out <file.json> to save it)
 
 <placement> is a JSON file or a share code. The shortest file is
   { "kit": "<id>", "shape": { "type": "line", "points": [[0,0,0],[10,0,0]] } }
@@ -183,7 +183,7 @@ function findKit(kits: Map<string, PreparedKit>, id: string): PreparedKit {
   const kit = kits.get(id);
   if (kit) return kit;
   const near = [...kits.keys()].filter((k) => k.includes(id) || id.includes(k)).slice(0, 5);
-  throw new Failure(`unknown kit "${id}"${near.length ? `, did you mean ${near.join(", ")}?` : ""} Run "bausatz list" to see all; own kits need --kits <file>`);
+  throw new Failure(`unknown kit "${id}"${near.length ? `, did you mean ${near.join(", ")}?` : ""} Run "scallion list" to see all; own kits need --kits <file>`);
 }
 
 function toPlacement(value: unknown, kits: Map<string, PreparedKit>, where: string): Placement {
@@ -298,7 +298,7 @@ function validate(file: string, values: Values, io: Output): number {
       const kits = loadKits(values.kits ?? []);
       for (const { placement } of readPlacements(file, kits)) generatePlacement(findKit(kits, placement.kit), placement);
     } catch (e) {
-      if (e instanceof BausatzError) errors = e.errors;
+      if (e instanceof ScallionError) errors = e.errors;
       else if (e instanceof Failure) errors = [{ path: "", message: e.message }];
       else throw e;
     }
@@ -311,7 +311,7 @@ function validate(file: string, values: Values, io: Output): number {
       if (!result.ok) errors.push(...result.errors.map((e) => ({ ...e, path: [at, e.path].filter(Boolean).join(".") })));
       else {
         for (const [name, def] of Object.entries(result.value.parts)) {
-          if (!partLibrary.has(def.mesh)) errors.push({ path: [at, `parts.${name}.mesh`].filter(Boolean).join("."), message: `the part library has no mesh "${def.mesh}", see "bausatz parts"` });
+          if (!partLibrary.has(def.mesh)) errors.push({ path: [at, `parts.${name}.mesh`].filter(Boolean).join("."), message: `the part library has no mesh "${def.mesh}", see "scallion parts"` });
         }
       }
     });
@@ -428,11 +428,11 @@ export function main(args: string[], output: Output): number {
     return run(args, io);
   } catch (e) {
     if (e instanceof UsageError) {
-      io.err(`bausatz: ${e.message}\nRun "bausatz --help" for help.`);
+      io.err(`scallion: ${e.message}\nRun "scallion --help" for help.`);
       return 2;
     }
-    if (e instanceof Failure) io.err(`bausatz: ${e.message}`);
-    else if (e instanceof BausatzError) io.err(`bausatz: ${e.message.split(":")[0]}\n${problems(e.errors)}`);
+    if (e instanceof Failure) io.err(`scallion: ${e.message}`);
+    else if (e instanceof ScallionError) io.err(`scallion: ${e.message.split(":")[0]}\n${problems(e.errors)}`);
     else throw e;
     return 1;
   }

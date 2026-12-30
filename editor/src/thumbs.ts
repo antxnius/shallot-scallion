@@ -24,7 +24,7 @@ function setup(): NonNullable<typeof stage> {
   return stage;
 }
 
-/** Draw a kit with a typical shape. Throws BausatzError if the kit cannot be built. */
+/** Draw a kit with a typical shape. Throws ScallionError if the kit cannot be built. */
 export function drawKit(canvas: HTMLCanvasElement, kit: Kit, options: { seed?: number; params?: Params; turn?: number } = {}): Layout {
   const { renderer, scene, camera } = setup();
   const layout = generate(ready(kit), sampleShape(kit, 0, 0, kit.shape === "line"), { seed: options.seed ?? 7, params: options.params });

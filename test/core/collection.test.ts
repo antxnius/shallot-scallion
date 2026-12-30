@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BausatzError, Collection, cost, createPlacement, generate, pickPart } from "../../src/core/index.ts";
+import { ScallionError, Collection, cost, createPlacement, generate, pickPart } from "../../src/core/index.ts";
 import { fence, line, paving, road, stall, straightLine, timber } from "./fixtures.ts";
 
 const flush = (c: Collection): string => {
@@ -64,7 +64,7 @@ test("a collection refuses what it cannot show", () => {
   const c = new Collection({ kits: [fence], maxPlacements: 1 });
   assert.throws(() => c.set("a", createPlacement(road, straightLine(3))), /no kit "road"/);
   assert.throws(() => c.set("a", { ...createPlacement(fence, straightLine(3)), kitHash: "00000000" }), /kit mismatch/);
-  assert.throws(() => c.set("a", {} as never), BausatzError);
+  assert.throws(() => c.set("a", {} as never), ScallionError);
   assert.throws(() => c.change("a", {}), /no placement/);
   c.set("a", createPlacement(fence, straightLine(3)));
   assert.throws(() => c.set("b", createPlacement(fence, straightLine(3))), /at most 1/);

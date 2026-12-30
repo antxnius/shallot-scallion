@@ -3,7 +3,7 @@
 
 // Turns layouts into plain triangle data. Shared by all exports and engine adapters.
 
-import { BausatzError } from "../core/check.ts";
+import { ScallionError } from "../core/check.ts";
 import type { Kit, Layout, LayoutMesh, LayoutPart, PartLibrary, PartMesh, Vec3 } from "../core/types.ts";
 import { prepareKit } from "../core/validate.ts";
 import type { PreparedKit } from "../core/validate.ts";
@@ -70,13 +70,13 @@ export class PartCache {
   get(kit: Kit | PreparedKit, part: string): PartMesh {
     const { parts } = prepareKit(kit).kit;
     if (!Object.hasOwn(parts, part)) {
-      throw new BausatzError("wrong kit", [{ path: `parts.${part}`, message: "the kit has no such part, the layout was made with another kit" }]);
+      throw new ScallionError("wrong kit", [{ path: `parts.${part}`, message: "the kit has no such part, the layout was made with another kit" }]);
     }
     const def = parts[part];
     let mesh = this.byDefinition.get(def);
     if (mesh) return mesh;
     if (!this.library.has(def.mesh)) {
-      throw new BausatzError("missing mesh", [{ path: `parts.${part}.mesh`, message: `the part library has no mesh "${def.mesh}"` }]);
+      throw new ScallionError("missing mesh", [{ path: `parts.${part}.mesh`, message: `the part library has no mesh "${def.mesh}"` }]);
     }
     const key = JSON.stringify([def.mesh, def.size, def.axis, def.material, def.options]);
     mesh = this.byContent.get(key);

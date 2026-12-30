@@ -9,7 +9,7 @@ import { spotKits } from "./spot/index.ts";
 
 export { areaKits, faceKits, lineKits, spotKits };
 
-/** All kits that ship with Bausatz. Plain data; validated by the tests. */
+/** All kits that ship with Scallion. Plain data; validated by the tests. */
 export const builtinKits: readonly Kit[] = [...lineKits, ...faceKits, ...areaKits, ...spotKits];
 
 /** Finds a built-in kit by id. */

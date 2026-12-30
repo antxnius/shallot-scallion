@@ -147,7 +147,7 @@ class Editor {
       h(
         "header",
         { class: "top" },
-        h("div", { class: "brand" }, h("span", { class: "logo" }, mark(8)), h("h1", { text: "Bausatz" })),
+        h("div", { class: "brand" }, h("span", { class: "logo" }, mark(8)), h("h1", { text: "Scallion" })),
         this.project,
         h("div", { class: "group" }, this.undo, this.redo),
         h("div", { class: "group end" }, this.menu(t("view"), "day", () => this.viewMenu()), button(t("walk"), { class: "on-dark", onclick: () => this.startWalk() }, "walk"), this.menu(t("file"), "menu", () => this.fileMenu()), this.menu(t("share"), "share", () => this.shareMenu()), iconButton(t("help"), "help", { onclick: () => this.help() }), h("button", { type: "button", class: "on-dark lang", title: t("languageHint"), "aria-label": t("language"), lang: language() === "de" ? "en" : "de", onclick: () => { setLanguage(language() === "de" ? "en" : "de"); this.toasts.replaceChildren(); this.build(); this.update(); } }, h("span", { class: "long", text: t("language") }), h("span", { class: "short", "aria-hidden": "true", text: language() === "de" ? "EN" : "DE" }))),
@@ -515,7 +515,7 @@ class Editor {
   }
 
   private saveUnread(text: string): void {
-    const name = "bausatz-unread.json";
+    const name = "scallion-unread.json";
     download(name, text, "application/json");
     this.toast(t("exported", { name }));
   }
@@ -553,7 +553,7 @@ class Editor {
   }
 
   private saveFile(): void {
-    const name = `${fileName(store.project.name || t("unnamed"))}.bausatz.json`;
+    const name = `${fileName(store.project.name || t("unnamed"))}.scallion.json`;
     download(name, JSON.stringify(toFile(store.project), null, 1), "application/json");
     this.toast(t("exported", { name }));
   }
@@ -744,7 +744,7 @@ try {
   const editor = new Editor();
   void editor.start();
   // For trying things out in the console while developing.
-  if (import.meta.env.DEV) Object.assign(window, { bausatz: editor });
+  if (import.meta.env.DEV) Object.assign(window, { scallion: editor });
 } catch (e) {
   console.error(e);
   app.replaceChildren(h("p", { class: "fatal", role: "alert", text: t("webgl") }));

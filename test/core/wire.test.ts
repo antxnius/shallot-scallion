@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  BausatzError,
+  ScallionError,
   createPlacement,
   decodePlacement,
   encodePlacement,
@@ -68,7 +68,7 @@ test("createPlacement refuses what generate would refuse", () => {
 test("invalid placements are not encoded", () => {
   const good = createPlacement(fence, straightLine(5));
   const bad: Partial<Record<keyof Placement, unknown>>[] = [{ kit: "../x" }, { kitVersion: "1" }, { kitHash: "xyz" }, { seed: -1 }, { seed: 2 ** 32 }, { params: { a: Infinity } }, { params: JSON.parse('{"__proto__":1}') }, { shape: { type: "line", points: [] } as unknown as Shape }];
-  for (const b of bad) assert.throws(() => encodePlacement({ ...good, ...b } as Placement), BausatzError, JSON.stringify(b));
+  for (const b of bad) assert.throws(() => encodePlacement({ ...good, ...b } as Placement), ScallionError, JSON.stringify(b));
 });
 
 /** Put a valid checksum on changed bytes, so that the decoder has to look at them. */

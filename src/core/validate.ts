@@ -562,7 +562,7 @@ export function validateKit(value: unknown): Result<Kit> {
 
 /**
  * Validate and index a kit once, then generate from it as often as needed.
- * Throws BausatzError with all problems if the kit is not valid.
+ * Throws ScallionError with all problems if the kit is not valid.
  */
 export function prepareKit(value: unknown): PreparedKit {
   if (typeof value === "object" && value !== null && prepared.has(value)) return value as PreparedKit;

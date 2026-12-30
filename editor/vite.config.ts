@@ -12,7 +12,7 @@ import type { Plugin } from "vite";
  */
 function developmentPolicy(): Plugin {
   return {
-    name: "bausatz-development-policy",
+    name: "scallion-development-policy",
     apply: "serve",
     transformIndexHtml: {
       order: "pre",
@@ -24,7 +24,7 @@ function developmentPolicy(): Plugin {
 /** Every copy carries the licence of the project, and the notice that three.js asks for. */
 function licences(): Plugin {
   return {
-    name: "bausatz-licences",
+    name: "scallion-licences",
     apply: "build",
     generateBundle() {
       this.emitFile({ type: "asset", fileName: "LICENSE", source: readFileSync(new URL("../LICENSE", import.meta.url)) });

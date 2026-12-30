@@ -31,7 +31,7 @@ const ELEMENT_ARRAY_BUFFER = 34963;
 
 class Writer {
   readonly json = {
-    asset: { version: "2.0", generator: "bausatz" } as Json,
+    asset: { version: "2.0", generator: "scallion" } as Json,
     extensionsUsed: undefined as string[] | undefined,
     extensionsRequired: undefined as string[] | undefined,
     scene: 0,

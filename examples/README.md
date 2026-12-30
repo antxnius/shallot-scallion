@@ -7,7 +7,7 @@
 |---|---|
 | [shallot](shallot) | A small field to walk around in, made with the [Shallot](https://github.com/dylanebert/shallot) engine: road, fences, wall and paving on uneven ground, with collision. Press B to draw your own fence. |
 | [multiplayer.md](multiplayer.md) | How to build together over a network. |
-| [placements](placements) | Files for `bausatz build`. |
+| [placements](placements) | Files for `scallion build`. |
 
 ## Shallot example
 
@@ -29,11 +29,11 @@ TypeScript source, which would otherwise have to pass the stricter settings of t
 ```ts
 import * as shallot from "@dylanebert/shallot";
 import { flushMeshes } from "@dylanebert/shallot/mesh";
-import { Collection } from "bausatz";
-import { partLooks } from "bausatz/export";
-import { builtinKits } from "bausatz/kits";
-import { partLibrary } from "bausatz/parts";
-import { ShallotStructures } from "bausatz/shallot";
+import { Collection } from "@antxnius/scallion";
+import { partLooks } from "@antxnius/scallion/export";
+import { builtinKits } from "@antxnius/scallion/kits";
+import { partLibrary } from "@antxnius/scallion/parts";
+import { ShallotStructures } from "@antxnius/scallion/shallot";
 
 // In the `initialize` of your plugin:
 const collection = new Collection({ kits: builtinKits, terrain });

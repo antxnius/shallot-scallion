@@ -20,8 +20,8 @@ Never send parts or positions, and never let the client decide what it costs.
 ## Client: preview and wish
 
 ```ts
-import { Collection, encodePlacement } from "bausatz";
-import { builtinKits } from "bausatz/kits";
+import { Collection, encodePlacement } from "@antxnius/scallion";
+import { builtinKits } from "@antxnius/scallion/kits";
 
 const collection = new Collection({ kits: builtinKits, terrain });
 
@@ -38,8 +38,8 @@ send({ type: "build", data: encodePlacement(placement) }); // Uint8Array
 ## Server: check and decide
 
 ```ts
-import { BausatzError, Collection, cost, decodePlacement, generatePlacement, matchKit, prepareKit } from "bausatz";
-import { builtinKits } from "bausatz/kits";
+import { ScallionError, Collection, cost, decodePlacement, generatePlacement, matchKit, prepareKit } from "@antxnius/scallion";
+import { builtinKits } from "@antxnius/scallion/kits";
 
 const kits = new Map(builtinKits.map((kit) => [kit.id, prepareKit(kit)])); // once
 // Stricter than the defaults: what a single player may build in one go.
@@ -59,7 +59,7 @@ function onBuild(player, data) {
   try {
     layout = generatePlacement(kit, placement, { terrain, limits });
   } catch (e) {
-    if (!(e instanceof BausatzError)) throw e;
+    if (!(e instanceof ScallionError)) throw e;
     return refuse(e.message);
   }
   if (!layout.bounds) return refuse("nothing to build");

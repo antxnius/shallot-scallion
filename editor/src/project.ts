@@ -3,7 +3,7 @@
 
 // The project: what the user has built. Plain, immutable data; every change makes a new object.
 
-import { BausatzError, defaultParams, prepareKit, resolveParams, validateKit, validateShape } from "../../src/index.ts";
+import { ScallionError, defaultParams, prepareKit, resolveParams, validateKit, validateShape } from "../../src/index.ts";
 import type { Kit, Params, PreparedKit, Problem, Shape } from "../../src/index.ts";
 import { builtinKits } from "../../src/kits/index.ts";
 
@@ -120,7 +120,7 @@ export type Loaded = { project: Project; /** Things that could not be taken over
 
 export function toFile(project: Project): unknown {
   return {
-    format: "bausatz-project",
+    format: "scallion-project",
     version: 1,
     name: project.name,
     terrain: project.terrain,
@@ -147,7 +147,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 
 /** Read a project from untrusted data. Broken structures are left out, a wrong file throws. */
 export function fromFile(value: unknown): Loaded {
-  if (!isObject(value) || value.format !== "bausatz-project") throw new BausatzError("not a project", []);
+  if (!isObject(value) || value.format !== "scallion-project") throw new ScallionError("not a project", []);
   const kits: Kit[] = [];
   let skipped = 0;
   for (const raw of (Array.isArray(value.kits) ? value.kits : []).slice(0, MAX_OWN_KITS)) {

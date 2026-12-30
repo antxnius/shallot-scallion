@@ -3,11 +3,14 @@
 
 English | [Deutsch](README.de.md)
 
-# Bausatz
+# Scallion for Shallot
 
 Draw a line and get a fence, a wall or a road. Draw a rectangle and get paving, a field or a wood.
-Bausatz (German for "construction kit") is a browser editor and a TypeScript library that build
-low-poly structures for games out of many small parts, by rule.
+Scallion is a browser editor and a TypeScript library that build low-poly structures for games out of
+many small parts, by rule. It is made for the [Shallot](https://github.com/dylanebert/shallot) engine
+and also works without it.
+
+Unofficial: not affiliated with or endorsed by the Shallot project.
 
 ![The editor with the sample yard](docs/images/yard.png)
 
@@ -35,7 +38,7 @@ npm run dev            # prints the address to open
 npm run build:editor   # writes static files to dist/editor, for any web server
 ```
 
-On Windows you can double-click `Bausatz starten.cmd` instead.
+On Windows you can double-click `Scallion starten.cmd` instead.
 
 The editor speaks German and English and also works on a phone. Projects stay in your browser until
 you save them as a file or share them as a link; the link contains the whole project and nothing is
@@ -52,8 +55,8 @@ The core has no dependencies and runs in browsers and in Node.js. The package is
 with `npm run build` and install the folder, or copy `src`.
 
 ```ts
-import { generate } from "bausatz";
-import { builtinKits } from "bausatz/kits";
+import { generate } from "@antxnius/scallion";
+import { builtinKits } from "@antxnius/scallion/kits";
 
 const kit = builtinKits.find((k) => k.id === "wattle-fence")!;
 const layout = generate(

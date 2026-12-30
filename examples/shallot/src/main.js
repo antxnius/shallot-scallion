@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.1
 // Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
 
-// A small walkable field with structures from Bausatz.
+// A small walkable field with structures from Scallion.
 // Add ?view=overview to the address for a fixed camera from above.
 
 import * as shallot from "@dylanebert/shallot";
@@ -112,12 +112,12 @@ const drawFence = {
 
 /** @type {import("@dylanebert/shallot").Plugin} */
 const Field = {
-  name: "BausatzField",
+  name: "ScallionField",
   dependencies: [shallot.CharacterPlugin, shallot.InputPlugin, shallot.StandardPhysicsPlugin, shallot.MeshPlugin],
   recovery: "stateless",
   initialize(world) {
     setup(world);
-    Object.assign(globalThis, { bausatz: { world, building: world.resource(Building), walker: world.resource(Walker), sync: () => sync(world) } });
+    Object.assign(globalThis, { scallion: { world, building: world.resource(Building), walker: world.resource(Walker), sync: () => sync(world) } });
   },
   systems: [...walkerSystems, drawFence],
 };

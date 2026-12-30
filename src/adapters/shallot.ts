@@ -297,13 +297,13 @@ export class ShallotStructures {
 
   private partHandle(mesh: PartMesh): number {
     let handle = this.partHandles.get(mesh);
-    if (handle === undefined) this.partHandles.set(mesh, (handle = this.addMesh("bausatz part", mesh)));
+    if (handle === undefined) this.partHandles.set(mesh, (handle = this.addMesh("scallion part", mesh)));
     return handle;
   }
 
   private addSurface(g: Geometry | LayoutMesh, position: Vec3): Surface {
     const eid = this.world.create();
-    const handle = this.addMesh(`bausatz ${g.material}`, g);
+    const handle = this.addMesh(`scallion ${g.material}`, g);
     this.world.add(eid, this.engine.Transform, { translation: position });
     this.world.add(eid, this.engine.MeshInstance, { mesh: handle });
     this.world.add(eid, this.engine.MeshMaterial, this.material(g.material, g.transparent).handle);
@@ -486,12 +486,12 @@ export class ShallotStructures {
         const half = c.half.map((v) => Math.max(0.01, Math.round(v * 1000) / 1000));
         const key = half.join(",");
         let hull = this.hulls.get(key);
-        if (!hull) this.hulls.set(key, (hull = { handle: hulls.add({ name: "bausatz box", halfExtents: half }), users: 0 }));
+        if (!hull) this.hulls.set(key, (hull = { handle: hulls.add({ name: "scallion box", halfExtents: half }), users: 0 }));
         hull.users++;
         keys.push(key);
         return { hull: hull.handle, transform: { position: [...c.center], rotation: unit(c.rotation) } };
       });
-      const compound = world.resource(engine.Compounds).add({ name: `bausatz ${entry.layout.kit}`, hulls: children });
+      const compound = world.resource(engine.Compounds).add({ name: `scallion ${entry.layout.kit}`, hulls: children });
       const eid = world.create();
       world.add(eid, engine.Transform);
       world.add(eid, engine.Body, { type: engine.BodyType.Static });

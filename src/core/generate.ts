@@ -5,7 +5,7 @@
 // random key; containers create new contexts for the nodes inside them.
 
 import { Builder, MeshData, toleranceOf } from "./builder.ts";
-import { BausatzError, unwrap } from "./check.ts";
+import { ScallionError, unwrap } from "./check.ts";
 import { bendAt, buildCurve, cornersOf, mapDistance, offsetCurve, sampleCurve, straight } from "./curve.ts";
 import type { Curve } from "./curve.ts";
 import { clamp, cosDeg, hypot2, hypot3, sinDeg, tanDeg } from "./dmath.ts";
@@ -1567,20 +1567,20 @@ function distinctHeight(loop: Loop): number {
 
 export function checkSeed(seed: number): void {
   if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) {
-    throw new BausatzError("invalid seed", [{ path: "seed", message: "expected a whole number from 0 to 4294967295" }]);
+    throw new ScallionError("invalid seed", [{ path: "seed", message: "expected a whole number from 0 to 4294967295" }]);
   }
 }
 
 export function checkShapeType(ready: PreparedKit, shape: Shape): void {
   if (shape.type === ready.kit.shape) return;
-  throw new BausatzError("invalid shape", [{ path: "type", message: `the kit "${ready.kit.id}" needs a ${ready.kit.shape}, got a ${shape.type}` }]);
+  throw new ScallionError("invalid shape", [{ path: "type", message: `the kit "${ready.kit.id}" needs a ${ready.kit.shape}, got a ${shape.type}` }]);
 }
 
 /**
  * Generate all parts, surfaces and colliders for a shape.
  *
  * Accepts a kit as plain JSON (validated on every call) or the result of prepareKit() (fast).
- * Throws BausatzError if kit, shape or seed are not valid. Everything that merely does not fit
+ * Throws ScallionError if kit, shape or seed are not valid. Everything that merely does not fit
  * is reported in layout.warnings instead.
  */
 export function generate(kit: Kit | PreparedKit, shape: Shape, options: GenerateOptions = {}): Layout {

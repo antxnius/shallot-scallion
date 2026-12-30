@@ -9,7 +9,7 @@ if errorlevel 1 (
   exit /b 1
 )
 if not exist node_modules (
-  echo Erster Start: Bausatz wird eingerichtet, das dauert einen Moment.
+  echo Erster Start: Scallion wird eingerichtet, das dauert einen Moment.
   call npm ci
   if errorlevel 1 (
     echo Das Einrichten hat nicht geklappt.
@@ -17,7 +17,7 @@ if not exist node_modules (
     exit /b 1
   )
 )
-echo Bausatz oeffnet sich im Browser. Zum Beenden dieses Fenster schliessen.
+echo Scallion oeffnet sich im Browser. Zum Beenden dieses Fenster schliessen.
 call npm run dev -- --host 127.0.0.1 --port 5180 --strictPort --open
-if errorlevel 1 echo Laeuft Bausatz schon? Dann http://127.0.0.1:5180 im Browser oeffnen.
+if errorlevel 1 echo Laeuft Scallion schon? Dann http://127.0.0.1:5180 im Browser oeffnen.
 pause

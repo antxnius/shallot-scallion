@@ -29,7 +29,7 @@ export function fileName(text: string): string {
     .trim()
     .replace(/\s+/g, "-")
     .slice(0, 60);
-  return clean || "bausatz";
+  return clean || "scallion";
 }
 
 /** Write the structures and return the names of the files. */
@@ -43,7 +43,7 @@ export function exportAs(format: Format, name: string, structures: Structure[]):
   }
   if (format === "obj") {
     // The .obj names its material file, so blanks and special letters are best avoided.
-    const mtlName = "bausatz.mtl";
+    const mtlName = "scallion.mtl";
     const { obj, mtl } = toObj(structures, { library: cache, looks, materialFile: mtlName });
     download(`${base}.obj`, obj, "text/plain");
     download(mtlName, mtl, "text/plain");

@@ -9,7 +9,7 @@
 // Lengths are whole centimetres, points are stored as differences. Numbers are LEB128 varints,
 // signed ones zigzag encoded. The decoder treats every byte as hostile.
 
-import { BausatzError, isSafeId, unwrap } from "./check.ts";
+import { ScallionError, isSafeId, unwrap } from "./check.ts";
 import type { Problem, Result } from "./check.ts";
 import { checkSeed, checkShapeType, generate } from "./generate.ts";
 import { hex8, mix } from "./hash.ts";
@@ -274,7 +274,7 @@ export function validatePlacement(value: unknown, limits?: Partial<Limits>): Res
   };
 }
 
-/** Encode a placement. Throws BausatzError if it is not valid. */
+/** Encode a placement. Throws ScallionError if it is not valid. */
 export function encodePlacement(placement: Placement, limits?: Partial<Limits>): Uint8Array {
   const p = unwrap("invalid placement", validatePlacement(placement, limits));
   const w = new Writer();
@@ -299,7 +299,7 @@ export function encodePlacement(placement: Placement, limits?: Partial<Limits>):
     }
   }
   w.word(checksum(w.bytes, w.bytes.length));
-  if (w.bytes.length > MAX_WIRE_BYTES) throw new BausatzError("invalid placement", [{ path: "", message: `larger than ${MAX_WIRE_BYTES} bytes` }]);
+  if (w.bytes.length > MAX_WIRE_BYTES) throw new ScallionError("invalid placement", [{ path: "", message: `larger than ${MAX_WIRE_BYTES} bytes` }]);
   return new Uint8Array(w.bytes);
 }
 
@@ -394,12 +394,12 @@ export function matchKit(kit: Kit | PreparedKit, placement: Placement): KitMatch
   return ready.hash === placement.kitHash ? "same" : "other-content";
 }
 
-/** Generate a received placement. Throws BausatzError if the local kit differs, unless `force` is set. */
+/** Generate a received placement. Throws ScallionError if the local kit differs, unless `force` is set. */
 export function generatePlacement(kit: Kit | PreparedKit, placement: Placement, options: Pick<GenerateOptions, "terrain" | "limits"> & { force?: boolean } = {}): Layout {
   const ready = prepareKit(kit);
   const match = matchKit(ready, placement);
   if (match === "other-kit" || (match !== "same" && !options.force)) {
-    throw new BausatzError("kit mismatch", [
+    throw new ScallionError("kit mismatch", [
       { path: "kit", message: `made with ${placement.kit} ${placement.kitVersion} (${placement.kitHash}), here is ${ready.kit.id} ${ready.kit.version} (${ready.hash})` },
     ]);
   }

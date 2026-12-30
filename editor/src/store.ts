@@ -13,12 +13,12 @@ export type Settings = { snap: Snap; coarse: boolean; shadows: boolean; welcomed
 export type Focus = { kind: "point"; index: number } | { kind: "opening"; index: number } | { kind: "hole"; index: number } | null;
 
 const HISTORY = 200;
-const PROJECT_KEY = "bausatz.project";
-const PREVIOUS_KEY = "bausatz.previous";
-const UNREAD_KEY = "bausatz.unread";
-const BUILDING_KEY = "bausatz.building";
+const PROJECT_KEY = "scallion.project";
+const PREVIOUS_KEY = "scallion.previous";
+const UNREAD_KEY = "scallion.unread";
+const BUILDING_KEY = "scallion.building";
 const MAX_PREVIOUS = 5;
-const SETTINGS_KEY = "bausatz.settings";
+const SETTINGS_KEY = "scallion.settings";
 
 export const DEFAULT_SETTINGS: Settings = { snap: { grid: true, gridSize: 0.5, angle: true, ends: true }, coarse: false, shadows: true, welcomed: false };
 

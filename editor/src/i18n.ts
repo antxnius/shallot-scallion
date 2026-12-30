@@ -6,7 +6,7 @@
 import type { Localized } from "../../src/index.ts";
 
 const TEXT = {
-  title: ["Bausatz: Zäune, Mauern und Wege zeichnen", "Bausatz: draw fences, walls and paths"],
+  title: ["Scallion: Zäune, Mauern und Wege zeichnen", "Scallion: draw fences, walls and paths"],
   undo: ["Rückgängig", "Undo"],
   redo: ["Wiederholen", "Redo"],
   walk: ["Hindurchgehen", "Walk through"],
@@ -190,7 +190,7 @@ const TEXT = {
   back: ["Zurücknehmen", "Undo this"],
   skipped: ["{n} Teile der Datei waren beschädigt oder unbekannt und fehlen.", "{n} parts of the file were damaged or unknown and are missing."],
   kitsChanged: ["Einige Bausätze haben sich seit dem Sichern geändert. Das Ergebnis kann anders aussehen: {names}", "Some kits have changed since this was saved. The result may look different: {names}"],
-  badFile: ["Das ist keine lesbare Bausatz-Datei.", "This is not a readable Bausatz file."],
+  badFile: ["Das ist keine lesbare Scallion-Datei.", "This is not a readable Scallion file."],
   bigFile: ["Die Datei ist zu groß (über 5 MB).", "The file is too large (over 5 MB)."],
   badLink: ["Der Link ist unvollständig oder beschädigt.", "The link is incomplete or damaged."],
   dropFile: ["Datei hier loslassen", "Drop the file here"],
@@ -199,7 +199,7 @@ const TEXT = {
   copyLink: ["Link zum ganzen Projekt kopieren", "Copy a link to the whole project"],
   copyLinkHint: ["Das Projekt steckt im Link selbst und wird nirgends hochgeladen.", "The project is inside the link itself and is not uploaded anywhere."],
   copyCode: ["Code der Auswahl kopieren", "Copy the code of the selection"],
-  codeHint: ["Ein kurzer Code für ein einzelnes Bauwerk, auch für Spiele, die Bausatz verwenden.", "A short code for one structure, also for games that use Bausatz."],
+  codeHint: ["Ein kurzer Code für ein einzelnes Bauwerk, auch für Spiele, die Scallion verwenden.", "A short code for one structure, also for games that use Scallion."],
   insertCode: ["Code einsetzen", "Insert a code"],
   codeLabel: ["Code eines Bauwerks", "Code of a structure"],
   insert: ["Einsetzen", "Insert"],
@@ -352,7 +352,7 @@ const TEXT = {
 export type Key = keyof typeof TEXT;
 export type Lang = "de" | "en";
 
-const STORE = "bausatz.language";
+const STORE = "scallion.language";
 
 function firstLanguage(): Lang {
   try {

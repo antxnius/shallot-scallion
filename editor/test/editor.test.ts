@@ -90,7 +90,7 @@ test("a project survives the way through a file and a link", async () => {
 
 test("damaged files are refused or cleaned", async () => {
   for (const bad of [null, 3, [], {}, { format: "other" }]) assert.throws(() => fromFile(bad));
-  const mixed = fromFile({ format: "bausatz-project", kits: [null, { id: "__proto__" }], structures: [null, 1, { kit: "constructor" }, { kit: builtinKits[0].id, shape: { type: "line", points: [[0, 0, 0]] } }] });
+  const mixed = fromFile({ format: "scallion-project", kits: [null, { id: "__proto__" }], structures: [null, 1, { kit: "constructor" }, { kit: builtinKits[0].id, shape: { type: "line", points: [[0, 0, 0]] } }] });
   assert.equal(mixed.project.items.length, 0);
   assert.equal(mixed.skipped, 6);
   await assert.rejects(fromFragment("#p=%%%"));
@@ -187,7 +187,7 @@ function browser(room = Infinity): Map<string, string> {
   });
   return data;
 }
-const nameIn = (data: Map<string, string>): unknown => (JSON.parse(data.get("bausatz.project")!) as { name: unknown }).name;
+const nameIn = (data: Map<string, string>): unknown => (JSON.parse(data.get("scallion.project")!) as { name: unknown }).name;
 const rename = (s: Store, name: string): boolean => s.update((p) => ({ ...p, name }));
 
 test("closing an old tab does not overwrite the newer work of another one", () => {
@@ -212,7 +212,7 @@ test("closing an old tab does not overwrite the newer work of another one", () =
   assert.deepEqual([first.conflict, first.project.name], [false, "two"]);
   rename(first, "four");
   first.saveNow();
-  second.otherTab("bausatz.project", data.get("bausatz.project")!);
+  second.otherTab("scallion.project", data.get("scallion.project")!);
   assert.equal(second.conflict, true);
   second.resolve("mine");
   assert.equal(nameIn(data), "two");
@@ -222,7 +222,7 @@ test("closing an old tab does not overwrite the newer work of another one", () =
 test("damaged saved work is put aside before anything is stored over it", () => {
   for (const [raw, skipped] of [["{ broken", null], [JSON.stringify({ ...(toFile(withShapes("mine", line, line)) as { structures: unknown[] }), structures: [{ kit: "nope" }, ...(toFile(withShapes("mine", line)) as { structures: unknown[] }).structures] }), 1]] as const) {
     const data = browser();
-    data.set("bausatz.project", raw);
+    data.set("scallion.project", raw);
     const s = new Store();
     const { loaded, damaged, kept } = s.open();
     assert.deepEqual([loaded?.skipped ?? null, damaged, kept], [skipped, true, true]);
@@ -233,7 +233,7 @@ test("damaged saved work is put aside before anything is stored over it", () => 
     assert.equal(new Store().open().damaged, false);
   }
   const data = browser(300);
-  data.set("bausatz.project", "x".repeat(200));
+  data.set("scallion.project", "x".repeat(200));
   assert.equal(new Store().open().kept, false);
 });
 

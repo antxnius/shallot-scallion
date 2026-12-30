@@ -2,7 +2,7 @@
 // Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
 
 export * from "./types.ts";
-export { BausatzError } from "./check.ts";
+export { ScallionError } from "./check.ts";
 export type { Problem, ProblemCode, Result } from "./check.ts";
 export { DEFAULT_LIMITS, HARD_LIMITS, KIT_LIMITS, MAX_COORDINATE, resolveLimits } from "./limits.ts";
 export { LOCALS, prepareKit, validateKit } from "./validate.ts";

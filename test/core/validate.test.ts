@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BausatzError, generate, KIT_LIMITS, prepareKit, validateKit, validateShape } from "../../src/core/index.ts";
+import { ScallionError, generate, KIT_LIMITS, prepareKit, validateKit, validateShape } from "../../src/core/index.ts";
 import type { Kit, Node, Shape } from "../../src/core/index.ts";
 import { area, examples, fence, kitOf, line, straightLine } from "./fixtures.ts";
 
@@ -117,7 +117,7 @@ test("randomly damaged kits never crash or hang", () => {
       for (const p of l.parts) assert.ok(p.positions.every(Number.isFinite) && p.rotations.every(Number.isFinite) && p.scales.every(Number.isFinite));
       for (const m of l.meshes) assert.ok(m.positions.every(Number.isFinite) && m.normals.every(Number.isFinite) && m.uvs.every(Number.isFinite));
     } catch (e) {
-      if (!(e instanceof BausatzError)) throw new Error(`run ${i}`, { cause: e });
+      if (!(e instanceof ScallionError)) throw new Error(`run ${i}`, { cause: e });
       assert.ok(e.errors.length > 0);
     }
     slowest = Math.max(slowest, performance.now() - start);
@@ -175,12 +175,12 @@ test("shapes are rounded to centimetres and angles to 0..360", () => {
   assert.ok(turned.ok && turned.value.type === "spot" && turned.value.angle === 0);
 });
 
-test("generate refuses wrong input with BausatzError", () => {
+test("generate refuses wrong input with ScallionError", () => {
   assert.throws(() => generate(fence, area([0, 0], [1, 0], [1, 1])), /needs a line, got a area/);
-  assert.throws(() => generate(fence, straightLine(5), { seed: -1 }), BausatzError);
-  assert.throws(() => generate(fence, straightLine(5), { seed: 1.5 }), BausatzError);
-  assert.throws(() => generate({} as Kit, straightLine(5)), BausatzError);
-  assert.throws(() => generate(fence, null as unknown as Shape), BausatzError);
+  assert.throws(() => generate(fence, straightLine(5), { seed: -1 }), ScallionError);
+  assert.throws(() => generate(fence, straightLine(5), { seed: 1.5 }), ScallionError);
+  assert.throws(() => generate({} as Kit, straightLine(5)), ScallionError);
+  assert.throws(() => generate(fence, null as unknown as Shape), ScallionError);
 });
 
 test("the kit hash covers content, not texts or field order", () => {
@@ -199,7 +199,7 @@ test("the kit hash covers content, not texts or field order", () => {
 test("a prepared kit cannot be forged or changed", () => {
   const kit = prepareKit(fence);
   assert.equal(prepareKit(kit), kit);
-  assert.throws(() => prepareKit({ ...kit }), BausatzError);
+  assert.throws(() => prepareKit({ ...kit }), ScallionError);
   assert.throws(() => {
     (kit.kit.parts.post.size as number[])[0] = 5;
   }, TypeError);

@@ -38,18 +38,18 @@ export interface Problem {
 export type Result<T> = { ok: true; value: T } | { ok: false; errors: Problem[] };
 
 /** Thrown by generate() and friends when input is not valid. */
-export class BausatzError extends Error {
+export class ScallionError extends Error {
   readonly errors: Problem[];
 
   constructor(what: string, errors: Problem[]) {
     super(`${what}: ${errors.map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join("; ")}`);
-    this.name = "BausatzError";
+    this.name = "ScallionError";
     this.errors = errors;
   }
 }
 
 export function unwrap<T>(what: string, result: Result<T>): T {
-  if (!result.ok) throw new BausatzError(what, result.errors);
+  if (!result.ok) throw new ScallionError(what, result.errors);
   return result.value;
 }
 

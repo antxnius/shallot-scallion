@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.1
 // Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
 
-import { BausatzError, unwrap } from "./check.ts";
+import { ScallionError, unwrap } from "./check.ts";
 import { addCost, cost, emptyCost, pickPart } from "./query.ts";
 import type { Cost, Hit, Ray } from "./query.ts";
 import type { Kit, Layout, LayoutPart, Limits, Placement, Terrain } from "./types.ts";
@@ -21,7 +21,7 @@ export type CollectionChanges = {
   changed: { id: string; layout: Layout; previous: Layout; change: LayoutChange }[];
   removed: { id: string; previous: Layout }[];
   /** Placements that could not be generated. They keep their previous state. */
-  failed: { id: string; error: BausatzError }[];
+  failed: { id: string; error: ScallionError }[];
 };
 
 export type CollectionOptions = {
@@ -101,16 +101,16 @@ export class Collection {
     return [...this.placements.keys()];
   }
 
-  /** Add or replace a placement. Throws BausatzError if it is not valid or does not fit the kit. */
+  /** Add or replace a placement. Throws ScallionError if it is not valid or does not fit the kit. */
   set(id: string, placement: Placement): void {
     const clean = unwrap("invalid placement", validatePlacement(placement, this.limits));
     const kit = this.kits.get(clean.kit);
-    if (!kit) throw new BausatzError("unknown kit", [{ path: "kit", message: `no kit "${clean.kit}" is loaded` }]);
+    if (!kit) throw new ScallionError("unknown kit", [{ path: "kit", message: `no kit "${clean.kit}" is loaded` }]);
     if (matchKit(kit, clean) !== "same") {
-      throw new BausatzError("kit mismatch", [{ path: "kit", message: `placement uses ${clean.kitVersion} (${clean.kitHash}), loaded is ${kit.kit.version} (${kit.hash})` }]);
+      throw new ScallionError("kit mismatch", [{ path: "kit", message: `placement uses ${clean.kitVersion} (${clean.kitHash}), loaded is ${kit.kit.version} (${kit.hash})` }]);
     }
     if (!this.placements.has(id) && this.placements.size >= this.maxPlacements) {
-      throw new BausatzError("too many placements", [{ path: "", message: `at most ${this.maxPlacements}` }]);
+      throw new ScallionError("too many placements", [{ path: "", message: `at most ${this.maxPlacements}` }]);
     }
     this.placements.set(id, clean);
     this.dirty.add(id);
@@ -119,7 +119,7 @@ export class Collection {
   /** Change shape, params or seed of an existing placement. Given params replace single values. */
   change(id: string, change: Partial<Pick<Placement, "shape" | "params" | "seed">>): void {
     const old = this.placements.get(id);
-    if (!old) throw new BausatzError("unknown placement", [{ path: "", message: `no placement "${id}"` }]);
+    if (!old) throw new ScallionError("unknown placement", [{ path: "", message: `no placement "${id}"` }]);
     const kit = this.kits.get(old.kit)!;
     this.set(id, createPlacement(kit, change.shape ?? old.shape, { seed: change.seed ?? old.seed, params: { ...old.params, ...change.params }, limits: this.limits }));
   }
@@ -171,7 +171,7 @@ export class Collection {
       try {
         layout = generatePlacement(this.kits.get(placement.kit)!, placement, { terrain: this.terrain, limits: this.limits });
       } catch (e) {
-        if (!(e instanceof BausatzError)) throw e;
+        if (!(e instanceof ScallionError)) throw e;
         out.failed.push({ id, error: e });
         continue;
       }
