@@ -32,14 +32,18 @@ import { flushMeshes } from "@dylanebert/shallot/mesh";
 import { Collection } from "@antxnius/scallion";
 import { partLooks } from "@antxnius/scallion/export";
 import { builtinKits } from "@antxnius/scallion/kits";
-import { partLibrary } from "@antxnius/scallion/parts";
+import { readModels } from "@antxnius/scallion/models";
+import { createPartLibrary } from "@antxnius/scallion/parts";
 import { ShallotStructures } from "@antxnius/scallion/shallot";
+
+// Before the game starts. Leave this out, and `models` below, for plain meshes made by code.
+const models = readModels(new Uint8Array(await (await fetch("models.glb")).arrayBuffer()));
 
 // In the `initialize` of your plugin:
 const collection = new Collection({ kits: builtinKits, terrain });
 const structures = new ShallotStructures(world, { ...shallot, flushMeshes }, {
-  library: partLibrary,
-  looks: partLooks(),
+  library: createPartLibrary({ models }),
+  looks: partLooks({ models }),
   colliders: true, // needs StandardPhysicsPlugin
 });
 

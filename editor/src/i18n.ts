@@ -20,6 +20,11 @@ const TEXT = {
   hills: ["Hügel", "Hills"],
   coarse: ["Grobe Pixel", "Coarse pixels"],
   shadows: ["Schatten", "Shadows"],
+  style: ["Aussehen", "Look"],
+  styleGame: ["Spielstil", "Game style"],
+  stylePlain: ["Schlicht", "Plain"],
+  styleLoading: ["Die Modelle für den Spielstil werden noch geladen.", "The models for the game style are still loading."],
+  styleFailed: ["Die Modelle für den Spielstil ließen sich nicht laden. Du siehst die schlichten Formen.", "The models for the game style could not be loaded. You see the plain shapes."],
   view: ["Ansicht", "View"],
   file: ["Projekt", "Project"],
   share: ["Teilen und Export", "Share and export"],
@@ -160,6 +165,7 @@ const TEXT = {
   delete: ["Löschen", "Delete"],
   name: ["Name", "Name"],
   editKit: ["Bausatz in der Werkstatt öffnen", "Open this kit in the workshop"],
+  loadingMesh: ["Das Modell für „{name}“ wird noch geladen.", "The model for “{name}” is still loading."],
   missingMesh: ["Für „{name}“ gibt es noch kein Modell. Du siehst einen einfachen Klotz.", "There is no model for “{name}” yet. You see a plain block."],
 
   // Layers, counts, costs
@@ -260,6 +266,7 @@ const TEXT = {
   exportJson: ["JSON, mit allen Positionen", "JSON, with all positions"],
   exportCsv: ["CSV, Stückliste für Tabellen", "CSV, parts list for spreadsheets"],
   exported: ["{name} gesichert.", "{name} saved."],
+  exportedPlain: ["Das Programm kann bei .obj das Bild der Modelle nicht mitspeichern. Die Datei enthält deshalb die schlichten Formen. Mit .glb bleibt der Spielstil erhalten.", "The program cannot save the picture of the models along with .obj, so the file has the plain shapes. Use .glb to keep the game style."],
   exportFailed: ["Das hat nicht geklappt: {why}", "That did not work: {why}"],
   exportPart: ["{n} Stücke fehlen darin, weil sie nicht gebaut sind.", "{n} pieces are missing in it because they are not built."],
   stillBuilding: ["Das Projekt wird noch aufgebaut. Warte kurz und versuche es dann noch einmal.", "The project is still being built. Wait a moment and try again."],

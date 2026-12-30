@@ -28,6 +28,19 @@ const { width, height, data } = buildTexture("wood"); // 64 x 64 sRGB RGBA
 materials.wood.color; // average colour, linear RGB, if you do not use textures
 ```
 
+## Models made in Blender
+
+`createPartLibrary({ models })` uses the model of the same name instead, if there is one that fits
+(see [docs/SPEC.md](../../docs/SPEC.md)). The mesh then has the material `sheet` or `sheet-cut` and
+keeps it, whatever `material` says. The mesh made by code stays where
+
+- the size in the kit is too far from the model,
+- `material` asks for another material than the one below, like soil for a post, or
+- `options` ask for something no model shows. A model shows it if its variant is called like it:
+  `basket.apples` is used for `"filled": "apples"`.
+
+Names that exist only as a model work as well, but only where the models are loaded.
+
 ## Meshes
 
 ### Timber

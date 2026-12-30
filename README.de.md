@@ -30,6 +30,9 @@ Inoffiziell: Das Projekt gehört nicht zu Shallot und wird von dort nicht unters
 - **Windows:** Doppelklick auf `Scallion starten.cmd`
 - **Sonst:** `npm install`, dann `npm run dev`
 
+Im Menü „Ansicht“ wählst du zwischen „Spielstil“ mit den Modellen aus Blender und „Schlicht“ mit
+einfachen, berechneten Formen.
+
 Projekte bleiben im Browser, bis du sie als Datei speicherst oder als Link teilst. Hochgeladen wird
 nichts.
 

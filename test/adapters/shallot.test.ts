@@ -5,9 +5,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ShallotStructures } from "../../src/adapters/shallot.ts";
 import type { ShallotModule, ShallotOptions, ShallotWorld } from "../../src/adapters/shallot.ts";
-import { Collection, createPlacement } from "../../src/core/index.ts";
-import { partLibrary } from "../../src/parts/index.ts";
+import { Collection, createPlacement, generate } from "../../src/core/index.ts";
+import type { Kit } from "../../src/core/index.ts";
+import { partLooks } from "../../src/export/index.ts";
+import { createPartLibrary, partLibrary } from "../../src/parts/index.ts";
 import { prepared, structure } from "../export/sample.ts";
+import { sampleModels, sheetPng } from "../models/sample.ts";
 
 // A stand-in for the engine that keeps the books. The real engine is used in examples/shallot.
 
@@ -254,4 +257,22 @@ test("textures are registered once per world, however often it is set up", () =>
     next.dispose();
   }
   assert.equal(images(), 1);
+});
+
+test("models get a cut-out material and hand their picture to the engine", async () => {
+  const models = sampleModels();
+  const registered: { source: Blob; settings: { sampler: Data } }[] = [];
+  const plain = setup();
+  const engine = { ...plain.engine, registerImage: (_: unknown, source: Blob, settings: { sampler: Data }) => registered.push({ source, settings }) };
+  const built = new ShallotStructures(plain.world, engine, { library: createPartLibrary({ models }), looks: partLooks({ models }) });
+  const kit: Kit = { id: "m", version: "1.0.0", name: { en: "M" }, shape: "spot", parts: { wagon: { mesh: "wagon", size: [3, 1.5, 1.6] }, nettle: { mesh: "nettle", size: [0.4, 0.6, 0.4], axis: "y" } }, root: { type: "group", children: [{ type: "part", part: "wagon" }, { type: "part", part: "nettle", offset: [2, 0, 0] }] } };
+  built.set("a", generate(kit, { type: "spot", position: [0, 0, 0], size: [4, 2, 2] }), kit);
+  built.flush();
+  const materials = [...plain.resources.get(engine.Materials)!.values()];
+  assert.equal(materials.length, 2);
+  assert.deepEqual(materials.map((m) => [m.alphaMode, m.cullMode, m.doubleSided]), [[undefined, undefined, false], [{ kind: "mask", cutoff: 0.5 }, undefined, false]]);
+  assert.equal(registered.length, 1, "one picture for both");
+  assert.deepEqual(new Uint8Array(await registered[0].source.arrayBuffer()), sheetPng);
+  assert.equal(registered[0].source.type, "image/png");
+  assert.deepEqual(registered[0].settings, { sampler: { addressModeU: 1, addressModeV: 1, magFilter: 0, minFilter: 0, mipmapFilter: 1 } });
 });

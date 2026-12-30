@@ -23,19 +23,22 @@ import {
   RepeatWrapping,
   RGBAFormat,
   SRGBColorSpace,
+  Texture,
 } from "three";
 import type { Material, Object3D } from "three";
 import type { Kit, Layout, LayoutMesh, LayoutPart, PartLibrary, PartMesh } from "../core/types.ts";
 import { prepareKit } from "../core/validate.ts";
 import type { PreparedKit } from "../core/validate.ts";
-import { lookOf, PartCache } from "../export/geometry.ts";
-import type { MaterialLooks, TextureImage } from "../export/geometry.ts";
+import { isPng, lookOf, PartCache } from "../export/geometry.ts";
+import type { MaterialLooks, Texture as LookTexture } from "../export/geometry.ts";
 
 export type ThreeAssetsOptions = {
   library: PartLibrary | PartCache;
   looks?: MaterialLooks;
   /** Supply own materials. They have to use vertex colours. The caller disposes them. */
   material?: (name: string, transparent: boolean) => Material | undefined;
+  /** Called when a texture that had to be decoded first has arrived. Draw again then. */
+  onTexture?: () => void;
 };
 
 /** Geometry, materials and textures shared by any number of views. */
@@ -45,7 +48,9 @@ export class ThreeAssets {
   private readonly geometries = new Map<PartMesh, BufferGeometry>();
   private readonly materials = new Map<string, Material>();
   private readonly owned = new Set<Material>();
-  private readonly textures = new Map<TextureImage, DataTexture>();
+  private readonly textures = new Map<LookTexture, Texture>();
+  private readonly waiting = new Map<Texture, Set<MeshStandardMaterial>>();
+  private readonly loads: Promise<void>[] = [];
 
   constructor(options: ThreeAssetsOptions) {
     this.options = options;
@@ -79,8 +84,10 @@ export class ThreeAssets {
         const look = lookOf(this.options.looks, name);
         const opacity = look.opacity ?? 1;
         const blend = transparent || opacity < 1;
-        const map = look.texture ? this.texture(look.texture, look.smooth ?? false) : null;
-        m = new MeshStandardMaterial({
+        const texture = look.texture ? this.texture(look.texture, look.smooth ?? false) : null;
+        const later = texture ? this.waiting.get(texture) : undefined;
+        const map = later ? null : texture;
+        const made = new MeshStandardMaterial({
           name,
           color: map || !look.color ? new Color(1, 1, 1) : new Color(...look.color),
           map,
@@ -92,34 +99,75 @@ export class ThreeAssets {
           // A see-through surface must not hide what is drawn after it.
           depthWrite: !blend,
           side: look.doubleSided ? DoubleSide : FrontSide,
+          alphaTest: blend ? 0 : (look.alphaCutoff ?? 0),
         });
-        this.owned.add(m);
+        later?.add(made);
+        this.owned.add(made);
+        m = made;
       }
       this.materials.set(key, m);
     }
     return m;
   }
 
-  private texture(image: TextureImage, smooth: boolean): DataTexture {
+  private texture(image: LookTexture, smooth: boolean): Texture {
     let t = this.textures.get(image);
     if (!t) {
-      t = new DataTexture(new Uint8Array(image.data), image.width, image.height, RGBAFormat);
+      if (isPng(image)) {
+        t = new Texture();
+        t.flipY = false;
+        const load = this.decode(image.png, t);
+        // A damaged picture leaves the plain colour; ready() tells about it.
+        load.catch(() => {});
+        this.loads.push(load);
+      } else {
+        t = new DataTexture(new Uint8Array(image.data), image.width, image.height, RGBAFormat);
+        t.needsUpdate = true;
+      }
       t.colorSpace = SRGBColorSpace;
       t.wrapS = t.wrapT = RepeatWrapping;
       t.magFilter = smooth ? LinearFilter : NearestFilter;
       t.minFilter = smooth ? LinearMipmapLinearFilter : NearestMipmapLinearFilter;
       t.generateMipmaps = true;
-      t.needsUpdate = true;
       this.textures.set(image, t);
     }
     return t;
+  }
+
+  /** Until the picture is decoded, its materials show their plain colour. */
+  private async decode(png: Uint8Array, texture: Texture): Promise<void> {
+    const users = new Set<MeshStandardMaterial>();
+    this.waiting.set(texture, users);
+    // Servers and tests have no pictures.
+    if (typeof createImageBitmap !== "function") return;
+    // The bytes are the colours: nothing may be converted, and see-through pixels keep theirs.
+    const picture = await createImageBitmap(new Blob([png as BlobPart], { type: "image/png" }), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    if (!this.waiting.delete(texture)) return picture.close();
+    texture.image = picture;
+    texture.needsUpdate = true;
+    for (const m of users) {
+      m.map = texture;
+      m.color.set(1, 1, 1);
+      m.needsUpdate = true;
+    }
+    this.options.onTexture?.();
+  }
+
+  /** Resolves when all textures asked for so far can be drawn. Rejects if one is damaged. */
+  async ready(): Promise<void> {
+    await Promise.all(this.loads);
   }
 
   /** Frees everything. Dispose the views first. */
   dispose(): void {
     for (const g of this.geometries.values()) g.dispose();
     for (const m of this.owned) m.dispose();
-    for (const t of this.textures.values()) t.dispose();
+    for (const t of this.textures.values()) {
+      t.dispose();
+      if (typeof ImageBitmap === "function" && t.image instanceof ImageBitmap) t.image.close();
+    }
+    this.waiting.clear();
+    this.loads.length = 0;
     this.geometries.clear();
     this.materials.clear();
     this.owned.clear();

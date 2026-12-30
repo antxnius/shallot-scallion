@@ -10,8 +10,8 @@ import type { CollectionChanges } from "../core/collection.ts";
 import type { Collider, Kit, Layout, LayoutMesh, LayoutPart, PartLibrary, PartMesh, Vec3 } from "../core/types.ts";
 import { prepareKit } from "../core/validate.ts";
 import type { PreparedKit } from "../core/validate.ts";
-import { BatchSet, lookOf, PartCache } from "../export/geometry.ts";
-import type { Geometry, MaterialLook, MaterialLooks, TextureImage } from "../export/geometry.ts";
+import { BatchSet, isPng, lookOf, PartCache } from "../export/geometry.ts";
+import type { Geometry, MaterialLook, MaterialLooks, Texture } from "../export/geometry.ts";
 
 type Any = any;
 
@@ -90,7 +90,7 @@ type MaterialEntry = { handle: Any; own: boolean; color: readonly [number, numbe
  * Shallot cannot give images back before the world ends, and a new registration always takes new
  * memory. So every texture is registered once per world, however many ShallotStructures there are.
  */
-const worldImages = new WeakMap<object, Map<TextureImage, Map<boolean, number>>>();
+const worldImages = new WeakMap<object, Map<Texture, Map<boolean, number>>>();
 
 export class ShallotStructures {
   private readonly engine: ShallotModule;
@@ -238,7 +238,7 @@ export class ShallotStructures {
         ...(look.texture ? { baseColorTexture: this.image(look.texture, look.smooth ?? false) } : {}),
       });
       const handle = this.world.resource(this.engine.Materials).add(values, {
-        ...(transparent || opacity < 1 ? { alphaMode: { kind: "blend" } } : {}),
+        ...(transparent || opacity < 1 ? { alphaMode: { kind: "blend" } } : look.alphaCutoff !== undefined ? { alphaMode: { kind: "mask", cutoff: look.alphaCutoff } } : {}),
         ...(look.doubleSided ? { cullMode: "none" } : {}),
       });
       entry = { handle, own: true, color, opacity };
@@ -247,16 +247,23 @@ export class ShallotStructures {
     return entry;
   }
 
-  private image(texture: TextureImage, smooth: boolean): number {
+  private image(texture: Texture, smooth: boolean): number {
     let images = worldImages.get(this.world);
     if (!images) worldImages.set(this.world, (images = new Map()));
     let kinds = images.get(texture);
     if (!kinds) images.set(texture, (kinds = new Map()));
     let id = kinds.get(smooth);
     if (id === undefined) {
-      const levels = [new Uint8Array(texture.data)];
       const filter = smooth ? 1 : 0;
-      id = this.engine.registerImage(this.world, () => ({ format: "rgba8unorm", width: texture.width, height: texture.height, levels }), {
+      let source: Any;
+      // The engine decodes .png files itself, in the background, and makes the smaller levels of both.
+      if (isPng(texture)) source = new Blob([texture.png as BlobPart], { type: "image/png" });
+      else {
+        const { width, height, data } = texture;
+        const levels = [new Uint8Array(data)];
+        source = () => ({ format: "rgba8unorm", width, height, levels });
+      }
+      id = this.engine.registerImage(this.world, source, {
         sampler: { addressModeU: 1, addressModeV: 1, magFilter: filter, minFilter: filter, mipmapFilter: 1 },
       });
       kinds.set(smooth, id);

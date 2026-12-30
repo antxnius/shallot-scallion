@@ -5,7 +5,9 @@
 
 import * as THREE from "three";
 import type { Kit, Layout, LayoutMesh, PartDef, PartMesh } from "../../src/index.ts";
-import { buildTexture, isMaterial, materials as palette, partLibrary } from "../../src/parts/index.ts";
+import { isSheet, SHEET_CUT } from "../../src/models/index.ts";
+import { buildTexture, isMaterial, materials as palette } from "../../src/parts/index.ts";
+import { hasMesh, style } from "./look.ts";
 
 /** A plain box, used if the library does not know a mesh or cannot build it. */
 function boxMesh(def: PartDef): PartMesh {
@@ -26,28 +28,27 @@ function boxMesh(def: PartDef): PartMesh {
   };
 }
 
-const meshes = new WeakMap<PartDef, PartMesh>();
-const missing = new Set<string>();
+let meshes = new WeakMap<PartDef, PartMesh>();
 
 export function partMesh(def: PartDef): PartMesh {
   let mesh = meshes.get(def);
   if (!mesh) {
     try {
-      mesh = partLibrary.has(def.mesh) ? partLibrary.build(def) : boxMesh(def);
+      mesh = hasMesh(def.mesh) ? style.cache.library.build(def) : boxMesh(def);
     } catch {
       mesh = boxMesh(def);
     }
-    if (!partLibrary.has(def.mesh)) missing.add(def.mesh);
     meshes.set(def, mesh);
   }
   return mesh;
 }
 
 export function isMissing(mesh: string): boolean {
-  return !partLibrary.has(mesh);
+  return !hasMesh(mesh);
 }
 
-const geometries = new WeakMap<PartDef, THREE.BufferGeometry>();
+let geometries = new WeakMap<PartDef, THREE.BufferGeometry>();
+let made: THREE.BufferGeometry[] = [];
 
 export function partGeometry(def: PartDef): THREE.BufferGeometry {
   let g = geometries.get(def);
@@ -60,13 +61,48 @@ export function partGeometry(def: PartDef): THREE.BufferGeometry {
     g.setAttribute("color", new THREE.BufferAttribute(m.colors, 3));
     g.setIndex(new THREE.BufferAttribute(m.indices, 1));
     geometries.set(def, g);
+    made.push(g);
   }
   return g;
 }
 
+/**
+ * Forget all meshes because the look has changed. What is on screen has to be built again; then call
+ * the returned function to free the old ones.
+ */
+export function forgetMeshes(): () => void {
+  const old = made;
+  made = [];
+  meshes = new WeakMap();
+  geometries = new WeakMap();
+  for (const [key, m] of cache) {
+    // Made before the picture was there.
+    if (!isSheet(m.name) || m.map) continue;
+    m.dispose();
+    cache.delete(key);
+  }
+  return () => old.forEach((g) => g.dispose());
+}
+
+let sheet: THREE.Texture | null = null;
+
+/** The picture of the models. It lies in rows of different materials, which only repeat sideways. */
+function sheetTexture(): THREE.Texture | null {
+  if (sheet || !style.picture) return sheet;
+  sheet = new THREE.Texture(style.picture);
+  sheet.flipY = false;
+  sheet.colorSpace = THREE.SRGBColorSpace;
+  sheet.wrapS = THREE.RepeatWrapping;
+  sheet.magFilter = THREE.NearestFilter;
+  sheet.minFilter = THREE.NearestMipmapLinearFilter;
+  sheet.needsUpdate = true;
+  return sheet;
+}
+
 const textures = new Map<string, THREE.DataTexture>();
 
-function texture(name: string): THREE.DataTexture | null {
+function texture(name: string): THREE.Texture | null {
+  if (isSheet(name)) return sheetTexture();
   if (!isMaterial(name)) return null;
   let t = textures.get(name);
   if (!t) {
@@ -94,7 +130,9 @@ export function material(name: string, look: Look): THREE.MeshLambertMaterial {
   if (!m) {
     const known = isMaterial(name) ? palette[name] : null;
     const opacity = known?.opacity ?? 1;
-    m = new THREE.MeshLambertMaterial({ map: texture(name), vertexColors: true, color: known ? 0xffffff : 0xb9a98c, side: look === "part" ? THREE.FrontSide : THREE.DoubleSide });
+    const map = texture(name);
+    const cut = name === SHEET_CUT;
+    m = new THREE.MeshLambertMaterial({ name, map, vertexColors: true, color: map ? 0xffffff : 0xb9a98c, side: look === "part" ? THREE.FrontSide : THREE.DoubleSide, alphaTest: cut ? 0.5 : 0 });
     if (look === "soft" || opacity < 1) {
       m.transparent = true;
       m.opacity = opacity;
@@ -140,7 +178,8 @@ export function surface(geometry: THREE.BufferGeometry, like: LayoutMesh): THREE
 
 /** The name of the material a part is drawn with. */
 export function partLook(def: PartDef): string {
-  return def.material ?? partMesh(def).material;
+  const { material: own } = partMesh(def);
+  return isSheet(own) ? own : (def.material ?? own);
 }
 
 /** Everything of one structure: an instanced mesh per part, a mesh per surface. */
@@ -152,9 +191,7 @@ export function buildObject(layout: Layout, kit: Kit): THREE.Group {
   const s = new THREE.Vector3();
   for (const part of layout.parts) {
     const def = kit.parts[part.part];
-    const mesh = partMesh(def);
-    const look = def.material ?? mesh.material;
-    const inst = new THREE.InstancedMesh(partGeometry(def), material(look, "part"), part.count);
+    const inst = new THREE.InstancedMesh(partGeometry(def), material(partLook(def), "part"), part.count);
     for (let i = 0; i < part.count; i++) {
       matrix.compose(p.fromArray(part.positions, i * 3), q.fromArray(part.rotations, i * 4), s.fromArray(part.scales, i * 3));
       inst.setMatrixAt(i, matrix);

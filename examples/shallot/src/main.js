@@ -4,13 +4,16 @@
 // A small walkable field with structures from Scallion.
 // Add ?view=overview to the address for a fixed camera from above.
 
+/// <reference types="vite/client" />
+
 import * as shallot from "@dylanebert/shallot";
 import { flushMeshes } from "@dylanebert/shallot/mesh";
 import { ShallotStructures } from "../../../src/adapters/shallot.ts";
 import { partLooks } from "../../../src/export/index.ts";
 import { Collection } from "../../../src/index.ts";
 import { builtinKits } from "../../../src/kits/index.ts";
-import { partLibrary } from "../../../src/parts/index.ts";
+import { readModels } from "../../../src/models/index.ts";
+import { createPartLibrary } from "../../../src/parts/index.ts";
 import { groundMesh, terrain } from "./ground.js";
 import { place, village } from "./village.js";
 import { addWalker, Walker, walkerSystems } from "./walker.js";
@@ -18,6 +21,19 @@ import { addWalker, Walker, walkerSystems } from "./walker.js";
 const overview = new URLSearchParams(location.search).get("view") === "overview";
 
 /** @typedef {import("@dylanebert/shallot").World} World */
+
+/** The models made in Blender. Without them everything is built from plain meshes. */
+async function loadModels() {
+  const [address] = Object.values(import.meta.glob("../../../models/models.glb", { eager: true, query: "?url", import: "default" }));
+  if (!address) return null;
+  try {
+    return readModels(new Uint8Array(await (await fetch(String(address))).arrayBuffer()));
+  } catch (e) {
+    console.warn("The models cannot be used.", e);
+    return null;
+  }
+}
+const models = await loadModels();
 
 /** Everything that is built: `collection` knows what, `structures` puts it into the world. */
 const Building = {
@@ -67,7 +83,7 @@ function setup(world) {
   }
 
   const building = world.resource(Building);
-  building.structures = new ShallotStructures(world, { ...shallot, flushMeshes }, { library: partLibrary, looks: partLooks(), colliders: true });
+  building.structures = new ShallotStructures(world, { ...shallot, flushMeshes }, { library: createPartLibrary({ models }), looks: partLooks({ models }), colliders: true });
   for (const [id, placement] of village()) building.collection.set(id, placement);
   sync(world);
 }

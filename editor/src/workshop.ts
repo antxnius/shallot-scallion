@@ -187,6 +187,11 @@ export class Workshop {
     this.text.scrollTop = Math.max(0, line * height - this.text.clientHeight / 3);
   }
 
+  /** Draw the picture again, because kits look different now. */
+  redraw(): void {
+    if (this.root.open && !this.problems.length) this.draw();
+  }
+
   private draw(): void {
     if (!this.draft) return;
     try {

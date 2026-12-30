@@ -10,8 +10,11 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { Kit, Shape, ShapeType } from "../../src/core/index.ts";
 import { generate, generatePlacement, prepareKit } from "../../src/core/index.ts";
 import { encodePng, mergeStructure, PartCache, partLooks, toCsv, toGlb, toJson, toObj } from "../../src/export/index.ts";
+import type { TextureImage } from "../../src/export/index.ts";
 import { builtinKits } from "../../src/kits/index.ts";
 import { partLibrary } from "../../src/parts/index.ts";
+import { createPartLibrary } from "../../src/parts/index.ts";
+import { sampleModels, sheetPng } from "../models/sample.ts";
 import { kit, near, prepared, structure } from "./sample.ts";
 
 type Gltf = {
@@ -157,7 +160,7 @@ test("textures are embedded as valid PNG files", () => {
   for (const image of json.images!) {
     const v = json.bufferViews[image.bufferView];
     const png = bin.subarray(v.byteOffset, v.byteOffset + v.byteLength);
-    const source = looks((image as unknown as { name: string }).name)!.texture!;
+    const source = looks((image as unknown as { name: string }).name)!.texture as TextureImage;
     assert.deepEqual(decodePng(png), Array.from(source.data));
   }
 });
@@ -272,4 +275,46 @@ test("every built-in kit survives the export", async () => {
     assert.equal(corners(merged).length, corners(instanced).length, k.id);
     assert.ok(corners(merged).length > 0, k.id);
   }
+});
+
+/** A fence of models: known names, and two that only exist as a model. */
+const modelKit: Kit = {
+  ...kit,
+  id: "model-test",
+  parts: { ...kit.parts, wagon: { mesh: "wagon", size: [3, 1.5, 1.6], cost: { wood: 20 } }, nettle: { mesh: "nettle", size: [0.4, 0.6, 0.4], axis: "y" } },
+  root: { type: "group", children: [kit.root, { type: "part", part: "wagon", offset: [2, 0, 3] }, { type: "part", part: "nettle", offset: [4, 0, 2] }] },
+};
+
+test("models are exported with their one sheet", async () => {
+  const s = { kit: prepareKit(modelKit), layout: generate(modelKit, { type: "line", points: [[0, 0, 0], [9, 0, 0]] }, { seed: 1 }) };
+  const models = sampleModels();
+  const library = new PartCache(createPartLibrary({ models }));
+  const looks = partLooks({ models });
+  assert.throws(() => toGlb(s, { library: partLibrary }), /no mesh "wagon"; .*load models\/models\.glb first/);
+  for (const mode of ["merged", "instanced"] as const) {
+    const { json, bin } = parse(toGlb(s, { library, looks, mode }));
+    checkAccessors(json, bin);
+    const material = (name: string) => json.materials.find((m) => m.name === name)! as Gltf["materials"][0] & { alphaCutoff?: number; doubleSided?: boolean };
+    const [sheet, cut] = [material("sheet"), material("sheet-cut")];
+    assert.deepEqual([sheet.alphaMode, sheet.doubleSided, cut.alphaMode, cut.alphaCutoff, cut.doubleSided], [undefined, undefined, "MASK", 0.5, undefined]);
+    assert.equal(sheet.pbrMetallicRoughness.baseColorTexture!.index, cut.pbrMetallicRoughness.baseColorTexture!.index);
+    const pictures = json.images!.map((i) => json.bufferViews[i.bufferView]).filter((v) => v.byteLength === sheetPng.length && Buffer.from(sheetPng).equals(bin.subarray(v.byteOffset, v.byteOffset + v.byteLength)));
+    assert.equal(pictures.length, 1, "the picture is in there once, byte for byte");
+  }
+  const merged = await load(toGlb(s, { library }));
+  const instanced = await load(toGlb(s, { library, mode: "instanced" }));
+  const found = corners(merged);
+  assert.equal(found.length, corners(instanced).length);
+  assert.ok(toCsv(s).includes(",part,wagon,wagon,1,pcs,3,1.5,1.6"));
+  assert.ok(toCsv(s).includes(",resource,wood,wood,"));
+});
+
+test("OBJ names the picture of the models and hands it over", () => {
+  const s = { kit: prepareKit(modelKit), layout: generate(modelKit, { type: "line", points: [[0, 0, 0], [9, 0, 0]] }, { seed: 1 }) };
+  const models = sampleModels();
+  const { mtl, image } = toObj(s, { library: createPartLibrary({ models }), looks: partLooks({ models }), imageFile: "my yard.png" });
+  assert.deepEqual(image, sheetPng);
+  assert.match(mtl, /newmtl sheet\nKd 1 1 1\n.*\n.*\nillum 1\nmap_Kd my_yard\.png\nnewmtl/);
+  assert.match(mtl, /map_Kd my_yard\.png\nmap_d my_yard\.png/);
+  assert.equal("image" in toObj(structure(), { library: partLibrary, looks: partLooks() }), false);
 });

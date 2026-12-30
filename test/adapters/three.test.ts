@@ -3,12 +3,14 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { InstancedMesh, Matrix4, Mesh, Quaternion, Raycaster, Vector3 } from "three";
+import { FrontSide, InstancedMesh, Matrix4, Mesh, NearestFilter, NearestMipmapLinearFilter, Quaternion, Raycaster, SRGBColorSpace, Vector3 } from "three";
+import type { MeshStandardMaterial } from "three";
 import { LayoutView, ThreeAssets } from "../../src/adapters/three.ts";
 import type { Kit } from "../../src/core/index.ts";
 import { partLooks } from "../../src/export/index.ts";
-import { partLibrary } from "../../src/parts/index.ts";
+import { createPartLibrary, partLibrary } from "../../src/parts/index.ts";
 import { kit, near, prepared, structure } from "../export/sample.ts";
+import { sampleModels } from "../models/sample.ts";
 
 const instancedOf = (view: LayoutView): InstancedMesh[] => view.object.children.filter((c) => c instanceof InstancedMesh);
 
@@ -83,4 +85,43 @@ test("a failing update leaves the old picture", () => {
   const broken: Kit = { ...kit, parts: { ...kit.parts, post: { ...kit.parts.post, mesh: "nope" } } };
   assert.throws(() => view.update(structure(undefined, 3).layout, broken), /nope/);
   assert.deepEqual(view.object.children, before);
+});
+
+test("models share two materials and one picture, which arrives later", async (t) => {
+  const models = sampleModels();
+  let closed = 0;
+  let asked = 0;
+  const g = globalThis as { createImageBitmap?: unknown };
+  const before = g.createImageBitmap;
+  t.after(() => { g.createImageBitmap = before; });
+  g.createImageBitmap = async (blob: Blob, how: object) => {
+    asked++;
+    assert.equal(blob.type, "image/png");
+    assert.deepEqual(how, { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    return { width: 8, height: 4, close: () => closed++ };
+  };
+  let told = 0;
+  const assets = new ThreeAssets({ library: createPartLibrary({ models }), looks: partLooks({ models }), onTexture: () => told++ });
+  const [sheet, cut] = ["sheet", "sheet-cut"].map((name) => assets.material(name) as MeshStandardMaterial);
+  assert.equal(Boolean(sheet.map), false, "a plain colour until then");
+  await assets.ready();
+  assert.equal(asked, 1);
+  assert.equal(told, 1);
+  assert.ok(sheet.map && sheet.map === cut.map);
+  const { map } = sheet;
+  assert.deepEqual([map.magFilter, map.minFilter, map.generateMipmaps, map.flipY, map.colorSpace], [NearestFilter, NearestMipmapLinearFilter, true, false, SRGBColorSpace]);
+  assert.deepEqual([sheet.alphaTest, sheet.side, sheet.transparent, cut.alphaTest, cut.side, cut.transparent], [0, FrontSide, false, 0.5, FrontSide, false]);
+  assert.ok(sheet.color.r === 1 && sheet.vertexColors);
+  const view = new LayoutView(assets);
+  view.update(structure().layout, prepared);
+  assert.ok(instancedOf(view).every((m) => m.material === sheet));
+  view.dispose();
+
+  // Thrown away while it is still being decoded.
+  const early = new ThreeAssets({ library: createPartLibrary({ models }), looks: partLooks({ models }) });
+  early.material("sheet");
+  const ready = early.ready();
+  early.dispose();
+  await ready;
+  assert.equal(closed, 1);
 });

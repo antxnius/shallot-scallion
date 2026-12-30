@@ -4,7 +4,7 @@
 // Wavefront OBJ. Old, but read by nearly every 3D program.
 
 import type { PartLibrary } from "../core/types.ts";
-import { asList, linearToSrgb, lookOf, mergeStructure, PartCache, structureName } from "./geometry.ts";
+import { asList, isPng, linearToSrgb, lookOf, mergeStructure, PartCache, structureName } from "./geometry.ts";
 import type { MaterialLooks, Structure } from "./geometry.ts";
 
 export type ObjOptions = {
@@ -12,15 +12,23 @@ export type ObjOptions = {
   looks?: MaterialLooks;
   /** File name written into the `mtllib` line. Default "scallion.mtl". */
   materialFile?: string;
+  /** File name of the picture that models made in Blender use. Default "scallion.png". */
+  imageFile?: string;
   /** Write "v x y z r g b" with sRGB colours, as Blender and MeshLab understand it. Default true. */
   vertexColors?: boolean;
 };
 
+/** Contents of the files that belong together. `image` is only there if a material uses it. */
+export type ObjFiles = { obj: string; mtl: string; image?: Uint8Array };
+
 const n = (v: number): string => String(Math.round(v * 1e5) / 1e5 || 0);
 const word = (text: string): string => text.replace(/\s+/g, "_");
 
-/** Returns the text of the .obj and of the .mtl file. Soft edges are lost: OBJ has no vertex alpha. */
-export function toObj(structures: Structure | readonly Structure[], options: ObjOptions): { obj: string; mtl: string } {
+/**
+ * Returns the text of the .obj and of the .mtl file, and the sheet of the models if they are used.
+ * The small textures of the built-in materials are left out. Soft edges are lost: OBJ has no vertex alpha.
+ */
+export function toObj(structures: Structure | readonly Structure[], options: ObjOptions): ObjFiles {
   const cache = options.library instanceof PartCache ? options.library : new PartCache(options.library);
   const colors = options.vertexColors ?? true;
   const lines = ["# scallion, metres, Y up", `mtllib ${word(options.materialFile ?? "scallion.mtl")}`];
@@ -48,9 +56,17 @@ export function toObj(structures: Structure | readonly Structure[], options: Obj
     }
   });
   const mtl = ["# scallion"];
+  let image: Uint8Array | undefined;
   for (const name of materials) {
     const look = lookOf(options.looks, name);
-    mtl.push(`newmtl ${word(name)}`, `Kd ${(look.color ?? [1, 1, 1]).map((v) => n(linearToSrgb(v))).join(" ")}`, `Pr ${n(look.roughness ?? 0.9)}`, `Pm ${n(look.metallic ?? 0)}`, "illum 1");
+    // One picture is enough: all models share the same sheet.
+    const mapped = look.texture !== undefined && isPng(look.texture) && (image === undefined || image === look.texture.png);
+    if (mapped) image = (look.texture as { png: Uint8Array }).png;
+    mtl.push(`newmtl ${word(name)}`, `Kd ${(mapped ? [1, 1, 1] : (look.color ?? [1, 1, 1])).map((v) => n(linearToSrgb(v))).join(" ")}`, `Pr ${n(look.roughness ?? 0.9)}`, `Pm ${n(look.metallic ?? 0)}`, "illum 1");
+    if (!mapped) continue;
+    const file = word(options.imageFile ?? "scallion.png");
+    mtl.push(`map_Kd ${file}`);
+    if (look.alphaCutoff !== undefined) mtl.push(`map_d ${file}`);
   }
-  return { obj: `${lines.join("\n")}\n`, mtl: `${mtl.join("\n")}\n` };
+  return { obj: `${lines.join("\n")}\n`, mtl: `${mtl.join("\n")}\n`, ...(image ? { image } : {}) };
 }

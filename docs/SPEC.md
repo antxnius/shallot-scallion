@@ -33,10 +33,12 @@ Target: a coarse, low-poly medieval co-op game on the Shallot engine (WebGPU, Ty
 ## Layout of the repository
 - src/core/      dmath, hash/random, vec/quat, curve, polygon, expression, types, validate, generate, wire
 - src/parts/     procedural low-poly part meshes + materials palette (vertex colours, UVs)
+- src/models/    reader for the models made in Blender, and fitting them to the sizes in kits
 - src/kits/      built-in kits as data; index.ts exports `builtinKits`; one file per kit
 - src/export/    glb.ts (merged and EXT_mesh_gpu_instancing), json, csv, obj
 - src/adapters/  shallot.ts, three.ts
 - src/cli/       scallion command
+- models/        models.glb and sheet.png, made in Blender, with the scripts that make them
 - editor/        browser editor (Vite + three), German and English
 - src-tauri/     casing of the Windows program (Rust, Tauri): window, file dialogs, nothing else
 - scripts/       build of the program and the licence texts
@@ -74,6 +76,25 @@ Also provide: pickPart (which part was hit), cost(layout) → parts needed per k
 costs in a game), and a Session/Collection helper to add, change, remove many placements and get
 only what changed.
 
+## Models made in Blender
+`models/models.glb` is optional. Everything works without it, with the meshes made by code.
+- Metres, Y up, +X length, +Z front, origin at the bottom centre. One node per variant, called `<mesh>`
+  or `<mesh>.<variant>`, neither turned nor scaled. Its place in the file means nothing.
+- Node extras: `size` [x,y,z], `axis`, `nameDe`, `nameEn`, `group`, and if wanted `collider`
+  ("none", "box", a size or {size, offset}) and `tolerance` [min, max].
+- One mesh with one material: `sheet` (opaque) or `sheet-cut` (alpha test 0.5, seen from both sides).
+  Both use the same PNG, at most 2048 px. Its strips repeat along U. COLOR_0 (linear) is multiplied.
+- No other files, extensions, skeletons or sparse accessors. The reader treats the file as hostile: it
+  checks sizes, offsets, counts and every index. `strict` throws at the first problem (tests, `--models`);
+  otherwise a bad model is left out and named in `problems` (editor, command line).
+- Leaves are lit from above on both sides. Engines would turn their normals round on the back, so the
+  reader adds the back as triangles of its own and `sheet-cut` is an ordinary single-sided material.
+- **Fitting** (fit.ts). Along the grain the ends keep their shape, the middle gets longer and the texture
+  continues. Across it the model is scaled, within limits. Timber may be turned to another axis. If it
+  still does not fit, the mesh made by code is used. A model without such a mesh is always scaled.
+- **The look is only a look.** `createPartLibrary({ models, look })` with "game" or "plain" changes no
+  layout, hash, share code, cost or collider, so players with different looks can play together.
+
 ## The Windows program
 The page is the same as in the browser; only editor/src/desktop.ts and documents.ts know the program,
 and builds for the browser do not contain them.
@@ -85,6 +106,8 @@ and builds for the browser do not contain them.
 
 ## Drawing in the editor
 - Equal parts of all structures share meshes (scenery.ts); a structure being changed is drawn alone.
+- The models are loaded while the editor can already be used (look.ts) and drawn as soon as they are
+  there. Changing the look keeps the layouts and only changes meshes and pictures.
 - Nothing is drawn at rest. The camera glides by time, not by pictures (camera.ts). Whoever sets the
   camera for every picture, like the walk, stops the gliding first.
 - Fewer pixels only while something moves and only if it helps (graphics.ts).

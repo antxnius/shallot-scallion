@@ -5,8 +5,8 @@
 
 import { addCost, cost, defaultParams, emptyCost } from "../../src/index.ts";
 import type { Cost, FaceOpening, Kit, LineOpening, Param, Params, ParamValue, Shape, ShapeType, Vec3 } from "../../src/index.ts";
-import { isMaterial, materials as palette, partInfo } from "../../src/parts/index.ts";
-import { isMissing } from "./assets.ts";
+import { isMaterial, materials as palette } from "../../src/parts/index.ts";
+import { hasMesh, meshName, style } from "./look.ts";
 import { button, h, icon, iconButton, mark } from "./dom.ts";
 import type { IconName } from "./dom.ts";
 import { language, loc, number, t } from "./i18n.ts";
@@ -257,7 +257,7 @@ export class Inspector {
     const kit = m.type === "draw" ? m.kit : item ? findKit(store.project, item.kit) : undefined;
     const shape = m.type === "draw" ? undefined : item?.shape;
     const openings = shape && "openings" in shape ? (shape.openings?.length ?? 0) : 0;
-    const key = JSON.stringify([language(), m.type === "draw", m.type === "opening" && m.kind, m.type === "hole", kit && ready(kit).hash, kit?.name, item?.id, store.focus, openings, shape?.type === "area" && shape.holes?.length, shape && "points" in shape && shape.points.length]);
+    const key = JSON.stringify([language(), style.state, m.type === "draw", m.type === "opening" && m.kind, m.type === "hole", kit && ready(kit).hash, kit?.name, item?.id, store.focus, openings, shape?.type === "area" && shape.holes?.length, shape && "points" in shape && shape.points.length]);
     if (key !== this.key) {
       this.key = key;
       const label = (document.activeElement as HTMLElement | null)?.closest("#tab-adjust") ? document.activeElement?.getAttribute("aria-label") : null;
@@ -303,7 +303,7 @@ export class Inspector {
     };
     syncName();
     f.syncs.push(syncName);
-    const missing = Object.values(kit.parts).filter((p) => isMissing(p.mesh));
+    const missing = Object.values(kit.parts).filter((p) => !hasMesh(p.mesh));
     return [
       h("header", { class: "kit-head" }, name, h("p", { text: now().name ? `${kitName(kit)}. ${loc(kit.description)}` : loc(kit.description) })),
       this.notes,
@@ -327,7 +327,7 @@ export class Inspector {
         button(t("reset"), { class: "quiet wide", onclick: () => store.changeItem(item.id, (i) => ({ ...i, params: defaultParams(ready(kit).kit) })) }),
       ),
       this.size(item, kit),
-      ...missing.slice(0, 3).map((p) => h("p", { class: "hint", text: t("missingMesh", { name: p.mesh }) })),
+      ...missing.slice(0, 3).map((p) => h("p", { class: "hint", text: t(style.state === "loading" ? "loadingMesh" : "missingMesh", { name: p.mesh }) })),
       h("div", { class: "panel-end" }, button(t("editKit"), { class: "quiet wide", onclick: () => this.onEditKit(kit) }, "hammer")),
     ];
   }
@@ -521,7 +521,7 @@ export class Costs {
       const c = cost(b.layout, ready(b.kit));
       addCost(total, c);
       for (const [part, n] of Object.entries(c.parts)) {
-        const name = loc(b.kit.parts[part]?.name ?? partInfo(b.kit.parts[part]?.mesh ?? "")?.name, capital(part));
+        const name = loc(b.kit.parts[part]?.name ?? meshName(b.kit.parts[part]?.mesh ?? ""), capital(part));
         pieces.set(name, (pieces.get(name) ?? 0) + n);
       }
     }

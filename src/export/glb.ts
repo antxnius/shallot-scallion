@@ -5,7 +5,7 @@
 
 import type { PartLibrary, PartMesh } from "../core/types.ts";
 import { prepareKit } from "../core/validate.ts";
-import { asList, lookOf, mergeStructure, PartCache, structureName } from "./geometry.ts";
+import { asList, isPng, lookOf, mergeStructure, PartCache, structureName } from "./geometry.ts";
 import type { Geometry, MaterialLooks, Structure } from "./geometry.ts";
 import { encodePng } from "./png.ts";
 
@@ -99,13 +99,14 @@ class Writer {
       texture = this.textures.get(look.texture);
       if (texture === undefined) {
         this.json.samplers.push(look.smooth ? { magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 } : { magFilter: 9728, minFilter: 9986, wrapS: 10497, wrapT: 10497 });
-        this.json.images.push({ name, bufferView: this.view(encodePng(look.texture)), mimeType: "image/png" });
+        this.json.images.push({ name, bufferView: this.view(isPng(look.texture) ? look.texture.png : encodePng(look.texture)), mimeType: "image/png" });
         this.json.textures.push({ sampler: this.json.samplers.length - 1, source: this.json.images.length - 1 });
         texture = this.json.textures.length - 1;
         this.textures.set(look.texture, texture);
       }
     }
     const opacity = look.opacity ?? 1;
+    const cutoff = look.alphaCutoff;
     const color = look.texture ? [1, 1, 1] : (look.color ?? [1, 1, 1]);
     this.json.materials.push({
       name: transparent ? `${name} (soft edge)` : name,
@@ -115,7 +116,8 @@ class Writer {
         metallicFactor: look.metallic ?? 0,
         roughnessFactor: look.roughness ?? 0.9,
       },
-      alphaMode: transparent || opacity < 1 ? "BLEND" : undefined,
+      alphaMode: transparent || opacity < 1 ? "BLEND" : cutoff !== undefined ? "MASK" : undefined,
+      alphaCutoff: transparent || opacity < 1 ? undefined : cutoff,
       doubleSided: look.doubleSided || undefined,
     });
     this.materials.set(key, this.json.materials.length - 1);

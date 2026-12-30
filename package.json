@@ -1,6 +1,6 @@
 {
   "name": "@antxnius/scallion",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Construction kits for games: draw a line, face or area and get a fence, wall, path, floor or roof made of many placed parts, by rule.",
   "type": "module",
   "private": true,
@@ -32,6 +32,12 @@
       "types": "./dist/parts/index.d.ts",
       "default": "./dist/parts/index.js"
     },
+    "./models": {
+      "types": "./dist/models/index.d.ts",
+      "default": "./dist/models/index.js"
+    },
+    "./models/models.glb": "./models/models.glb",
+    "./models/sheet.png": "./models/sheet.png",
     "./export": {
       "types": "./dist/export/index.d.ts",
       "default": "./dist/export/index.js"
@@ -49,6 +55,8 @@
   "files": [
     "dist",
     "docs",
+    "models/models.glb",
+    "models/sheet.png",
     "LICENSE",
     "README.md"
   ],

@@ -19,7 +19,9 @@ import type { Kit, Localized, Param, Placement, PreparedKit, Problem, Shape } fr
 import { PartCache, partLooks, toCsv, toGlb, toJson, toObj } from "../export/index.ts";
 import type { Structure } from "../export/index.ts";
 import { builtinKits } from "../kits/index.ts";
-import { partCatalog, partLibrary } from "../parts/index.ts";
+import { ModelError, readModels } from "../models/index.ts";
+import type { ModelLibrary } from "../models/index.ts";
+import { createPartLibrary, partCatalog } from "../parts/index.ts";
 
 export type Output = { out(text: string): void; err(text: string): void };
 
@@ -41,7 +43,9 @@ Usage:
 Options:
   --kits <file.json>   load own kits too (one kit or a list); may be repeated
   --mode <mode>        GLB: "merged" (default) or "instanced" (EXT_mesh_gpu_instancing)
-  --no-textures        GLB: plain colours instead of small textures
+  --no-textures        GLB: plain colours instead of textures
+  --look <game|plain>  GLB, OBJ: models made in Blender (default, if they are there) or plain meshes
+  --models <file.glb>  use this file with models instead of models/models.glb
   --separator <char>   CSV: "," (default) or ";"
   --lang <en|de>       language of kit and part names
   --json               machine-readable output for list, info, parts, validate and build
@@ -117,6 +121,8 @@ type Values = {
   out?: string[];
   kits?: string[];
   mode?: string;
+  look?: string;
+  models?: string;
   separator?: string;
   lang?: string;
   shape?: string;
@@ -127,9 +133,9 @@ type Values = {
 const ALLOWED: Record<string, readonly string[]> = {
   list: ["json", "lang", "shape", "tag", "kits"],
   info: ["json", "lang", "kits"],
-  validate: ["json", "kits"],
-  build: ["json", "lang", "kits", "out", "mode", "no-textures", "separator", "strict", "force"],
-  parts: ["json", "lang"],
+  validate: ["json", "kits", "models"],
+  build: ["json", "lang", "kits", "out", "mode", "no-textures", "look", "models", "separator", "strict", "force"],
+  parts: ["json", "lang", "models"],
   share: ["kits", "out", "force"],
 };
 
@@ -148,6 +154,8 @@ function parse(args: string[]): { values: Values; positionals: string[] } {
         out: { type: "string", short: "o", multiple: true },
         kits: { type: "string", multiple: true },
         mode: { type: "string" },
+        look: { type: "string" },
+        models: { type: "string" },
         separator: { type: "string" },
         lang: { type: "string" },
         shape: { type: "string" },
@@ -177,6 +185,27 @@ function loadKits(files: readonly string[]): Map<string, PreparedKit> {
     }
   }
   return kits;
+}
+
+/** Where the models lie, seen from src/cli and from dist/cli alike. */
+const MODELS = new URL("../../models/models.glb", import.meta.url);
+
+/** A file the user names has to be right. The one that comes with Scallion may be missing or damaged. */
+function loadModels(values: Values, io: Output, standard: URL | null): ModelLibrary | null {
+  const file = values.models ?? standard;
+  if (file === null || (values.models === undefined && !existsSync(file))) return null;
+  try {
+    const models = readModels(readFileSync(file), { strict: values.models !== undefined });
+    if (models.problems.length) io.err(`warning: models/models.glb has ${models.problems.length} problems, the first one: ${[models.problems[0].model, models.problems[0].message].filter(Boolean).join(": ")}`);
+    return models;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (!(e instanceof ModelError) && code === undefined) throw e;
+    const why = code === "ENOENT" ? "no such file" : (e as Error).message;
+    if (values.models !== undefined) throw new Failure(`cannot use the models in ${values.models}: ${why}`);
+    io.err(`warning: models/models.glb cannot be used, plain meshes are used instead: ${why}`);
+    return null;
+  }
 }
 
 function findKit(kits: Map<string, PreparedKit>, id: string): PreparedKit {
@@ -239,19 +268,21 @@ function table(rows: string[][]): string {
 
 const kb = (n: number): string => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
-function build(source: string, values: Values, io: Output): number {
+function build(source: string, values: Values, io: Output, standard: URL | null): number {
   const outs = values.out ?? [];
   if (!outs.length) throw new UsageError("build needs --out <file>, e.g. --out fence.glb");
   const mode = oneOf("mode", values.mode, ["merged", "instanced"], "merged");
   const separator = oneOf("separator", values.separator, [",", ";"], ",");
+  // Without their texture the models would all be brown, and leaves would be boards.
+  const look = oneOf("look", values.look, ["game", "plain"], values["no-textures"] ? "plain" : "game");
   const language = oneOf("lang", values.lang, ["en", "de"], "en");
   const kinds = outs.map((path) => {
     const kind = extname(path).toLowerCase();
     if (![".glb", ".obj", ".json", ".csv"].includes(kind)) throw new UsageError(`${path}: use the ending .glb, .obj, .json or .csv`);
-    return { path, kind, side: kind === ".obj" ? `${path.slice(0, -4)}.mtl` : null };
+    return { path, kind, side: kind === ".obj" ? path.slice(0, -4) : null };
   });
   const force = values.force ?? false;
-  checkTargets(kinds.flatMap((k) => (k.side ? [k.path, k.side] : [k.path])), force);
+  checkTargets(kinds.flatMap((k) => (k.side !== null ? [k.path, `${k.side}.mtl`] : [k.path])), force);
 
   const kits = loadKits(values.kits ?? []);
   const structures: Structure[] = readPlacements(source, kits).map(({ placement, name }) => {
@@ -262,14 +293,17 @@ function build(source: string, values: Values, io: Output): number {
   if (!values.json) for (const w of warnings) io.err(`warning: ${w.structure}: ${w.message}${w.count > 1 ? ` (${w.count} times)` : ""}`);
   if (values.strict && warnings.length) throw new Failure(`${warnings.length} warnings and --strict is set, nothing was written`);
 
-  const library = new PartCache(partLibrary);
+  const drawn = kinds.some((k) => k.kind === ".glb" || k.kind === ".obj");
+  const models = drawn ? loadModels(values, io, standard) : null;
+  if (values.look === "game" && drawn && !models) throw new Failure("there are no models for --look game, name a file with --models <file.glb>");
+  const library = new PartCache(createPartLibrary({ models, look }));
   const files = kinds.flatMap(({ path, kind, side }): { path: string; data: string | Uint8Array }[] => {
-    if (kind === ".glb") return [{ path, data: toGlb(structures, { library, mode, looks: partLooks({ textures: !values["no-textures"] }) }) }];
+    if (kind === ".glb") return [{ path, data: toGlb(structures, { library, mode, looks: partLooks({ textures: !values["no-textures"], models }) }) }];
     if (kind === ".json") return [{ path, data: `${JSON.stringify(toJson(structures))}\n` }];
     // The byte order mark makes Excel read umlauts correctly.
     if (kind === ".csv") return [{ path, data: `\uFEFF${toCsv(structures, { language, separator })}` }];
-    const { obj, mtl } = toObj(structures, { library, looks: partLooks(), materialFile: basename(side!) });
-    return [{ path, data: obj }, { path: side!, data: mtl }];
+    const { obj, mtl, image } = toObj(structures, { library, looks: partLooks({ models }), materialFile: basename(`${side}.mtl`), imageFile: basename(`${side}.png`) });
+    return [{ path, data: obj }, { path: `${side}.mtl`, data: mtl }, ...(image ? [{ path: `${side}.png`, data: image }] : [])];
   });
   writeAll(files, force);
 
@@ -288,7 +322,7 @@ function build(source: string, values: Values, io: Output): number {
   return 0;
 }
 
-function validate(file: string, values: Values, io: Output): number {
+function validate(file: string, values: Values, io: Output, standard: URL | null): number {
   const data = readJson(file);
   let kind = "kit";
   let errors: Problem[] = [];
@@ -305,13 +339,14 @@ function validate(file: string, values: Values, io: Output): number {
   } else {
     const list = Array.isArray(data) ? data : [data];
     if (!list.length) errors.push({ path: "", message: "the list is empty" });
+    const library = createPartLibrary({ models: loadModels(values, io, standard) });
     list.forEach((raw, i) => {
       const at = Array.isArray(data) ? `[${i}]` : "";
       const result = validateKit(raw);
       if (!result.ok) errors.push(...result.errors.map((e) => ({ ...e, path: [at, e.path].filter(Boolean).join(".") })));
       else {
         for (const [name, def] of Object.entries(result.value.parts)) {
-          if (!partLibrary.has(def.mesh)) errors.push({ path: [at, `parts.${name}.mesh`].filter(Boolean).join("."), message: `the part library has no mesh "${def.mesh}", see "scallion parts"` });
+          if (!library.has(def.mesh)) errors.push({ path: [at, `parts.${name}.mesh`].filter(Boolean).join("."), message: `the part library has no mesh "${def.mesh}", see "scallion parts"; models made in Blender need --models <file.glb>` });
         }
       }
     });
@@ -377,9 +412,18 @@ function info(id: string, values: Values, io: Output, text: (t: Localized | unde
   return 0;
 }
 
-function parts(values: Values, io: Output, text: (t: Localized | undefined, fallback: string) => string): number {
-  if (values.json) io.out(JSON.stringify(partCatalog, null, 2));
-  else io.out(table([["MESH", "GROUP", "SIZE (m)", "MATERIAL", "NAME"], ...partCatalog.map((p) => [p.mesh, p.group, p.size.join(" x "), p.material, text(p.name, p.mesh)])]));
+function parts(values: Values, io: Output, text: (t: Localized | undefined, fallback: string) => string, standard: URL | null): number {
+  const models = loadModels(values, io, standard);
+  // Models with a name of their own come after the built-in meshes.
+  const own = (models?.meshes ?? []).filter((m) => !partCatalog.some((p) => p.mesh === m.mesh));
+  if (values.json) {
+    const list = partCatalog.map((p) => (models?.has(p.mesh) ? { ...p, model: models.info(p.mesh) } : p));
+    io.out(JSON.stringify([...list, ...own.map((m) => ({ ...m, variants: m.variants.length, model: m }))], null, 2));
+    return 0;
+  }
+  const count = (mesh: string): string => String(models?.models(mesh).length || "-");
+  const rows = [...partCatalog, ...own].map((p) => [p.mesh, p.group, p.size.join(" x "), p.material, ...(models ? [count(p.mesh)] : []), text(p.name, p.mesh)]);
+  io.out(table([["MESH", "GROUP", "SIZE (m)", "MATERIAL", ...(models ? ["MODELS"] : []), "NAME"], ...rows]));
   return 0;
 }
 
@@ -388,7 +432,7 @@ function version(): string {
   return pkg.version;
 }
 
-function run(args: string[], io: Output): number {
+function run(args: string[], io: Output, standard: URL | null): number {
   const { values, positionals } = parse(args);
   const [command, ...rest] = positionals;
   if (values.version) {
@@ -412,20 +456,20 @@ function run(args: string[], io: Output): number {
   switch (command) {
     case "list": return list(values, io, text);
     case "info": return info(single("kit id"), values, io, text);
-    case "validate": return validate(single("file"), values, io);
-    case "build": return build(single("placement file or share code"), values, io);
-    case "parts": return parts(values, io, text);
+    case "validate": return validate(single("file"), values, io, standard);
+    case "build": return build(single("placement file or share code"), values, io, standard);
+    case "parts": return parts(values, io, text, standard);
     default: return share(rest, values, io);
   }
 }
 
-/** Runs one command and returns the exit code. */
-export function main(args: string[], output: Output): number {
+/** Runs one command and returns the exit code. `models` is the file used without --models, if it exists. */
+export function main(args: string[], output: Output, models: URL | null = MODELS): number {
   // Names in kits may come from strangers: no control characters for the terminal.
   const clean = (t: string): string => t.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
   const io: Output = { out: (t) => output.out(clean(t)), err: (t) => output.err(clean(t)) };
   try {
-    return run(args, io);
+    return run(args, io, models);
   } catch (e) {
     if (e instanceof UsageError) {
       io.err(`scallion: ${e.message}\nRun "scallion --help" for help.`);

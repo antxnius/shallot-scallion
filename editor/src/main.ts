@@ -14,11 +14,13 @@ import { exportAs, fileName, saveAs } from "./exporting.ts";
 import type { Format } from "./exporting.ts";
 import { language, number, setLanguage, t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
+import { chooseLook, loadModels, style } from "./look.ts";
 import { changeShape, Costs, duplicate, Gallery, Inspector, itemName, kitName, Layers, newVariant } from "./panels.ts";
 import { emptyProject, findKit, fragmentIn, fromFile, fromFragment, isBuiltin, makeItem, MAX_FILE, MAX_ITEMS, projectText, ready, toFragment } from "./project.ts";
 import type { Loaded, Project } from "./project.ts";
 import { mirrorShape, moveShape } from "./shapes.ts";
 import { store } from "./store.ts";
+import { forgetThumbnails } from "./thumbs.ts";
 import { Tools } from "./tools.ts";
 import { makeView } from "./view.ts";
 import type { View } from "./view.ts";
@@ -44,6 +46,9 @@ const writeFlag = (key: string): void => {
     // Then the note comes again next time.
   }
 };
+
+/** The address of the models, if this copy was built with them. */
+const [MODELS] = Object.values(import.meta.glob<string>("../../models/models.glb", { eager: true, query: "?url", import: "default" }));
 
 type Tab = "adjust" | "layers" | "material";
 
@@ -424,9 +429,30 @@ class Editor {
     return [
       this.pair<"day" | "evening">(t("light"), [["day", t("day"), "day"], ["evening", t("evening"), "evening"]], () => store.project.light, (light) => store.update((p) => ({ ...p, light }))),
       this.pair<"flat" | "hills">(t("ground"), [["flat", t("flat"), "flat"], ["hills", t("hills"), "hills"]], () => store.project.terrain, (terrain) => store.update((p) => ({ ...p, terrain }))),
+      ...(style.state === "absent" ? [] : [this.pair<"game" | "plain">(t("style"), [["game", t("styleGame")], ["plain", t("stylePlain")]], () => store.settings.look, (look) => this.setLook(look))]),
+      ...(style.state === "loading" || style.state === "failed" ? [h("p", { class: "hint", text: t(style.state === "loading" ? "styleLoading" : "styleFailed") })] : []),
       this.switch(t("coarse"), () => store.settings.coarse, (coarse) => store.set({ coarse })),
       this.switch(t("shadows"), () => store.settings.shadows, (shadows) => store.set({ shadows })),
     ];
+  }
+
+  private setLook(look: "game" | "plain"): void {
+    if (chooseLook(look)) this.restyle();
+    store.set({ look });
+  }
+
+  /** The same structures with other meshes: draw everything again that shows them. */
+  private restyle(): void {
+    this.view.restyle();
+    forgetThumbnails();
+    this.gallery.render(true);
+    this.workshop.redraw();
+  }
+
+  /** Fetch the models while the page can already be used. */
+  private async fetchModels(): Promise<void> {
+    if (await loadModels(MODELS)) this.restyle();
+    store.notify();
   }
 
   private snapMenu(): HTMLElement[] {
@@ -793,6 +819,8 @@ class Editor {
   }
 
   async start(): Promise<void> {
+    chooseLook(store.settings.look);
+    void this.fetchModels();
     const { loaded, raw, damaged, kept } = store.open();
     if (loaded && store.wasBuilding()) {
       this.unfinished = true;

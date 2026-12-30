@@ -62,7 +62,7 @@ export function drawKit(canvas: HTMLCanvasElement, kit: Kit, options: { seed?: n
   return layout;
 }
 
-const done = new WeakMap<Kit, HTMLCanvasElement>();
+let done = new WeakMap<Kit, HTMLCanvasElement>();
 const queue: { kit: Kit; canvas: HTMLCanvasElement }[] = [];
 let running = false;
 
@@ -78,6 +78,12 @@ function work(): void {
     console.warn(`no picture for ${next.kit.id}`, e);
   }
   setTimeout(work, 8);
+}
+
+/** Draw all pictures again when they are asked for, because the kits look different now. */
+export function forgetThumbnails(): void {
+  done = new WeakMap();
+  queue.length = 0;
 }
 
 /** The picture for the gallery. It is drawn when the page has time. */

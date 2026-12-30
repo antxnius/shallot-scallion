@@ -3,11 +3,13 @@
 
 // State of the editor with undo and redo. Views subscribe and compare what they need.
 
+import type { PartLook } from "../../src/parts/index.ts";
 import { emptyProject, fromFile, MAX_FILE, refuse, toFile } from "./project.ts";
 import type { Item, Loaded, Project, Refusal } from "./project.ts";
 
 export type Snap = { grid: boolean; gridSize: number; angle: boolean; ends: boolean };
-export type Settings = { snap: Snap; coarse: boolean; shadows: boolean; welcomed: boolean };
+/** `look`: the models made in Blender, or plain meshes. */
+export type Settings = { snap: Snap; look: PartLook; coarse: boolean; shadows: boolean; welcomed: boolean };
 
 /** Which detail of the selected structure is being edited. */
 export type Focus = { kind: "point"; index: number } | { kind: "opening"; index: number } | { kind: "hole"; index: number } | null;
@@ -20,7 +22,7 @@ const BUILDING_KEY = "scallion.building";
 const MAX_PREVIOUS = 5;
 const SETTINGS_KEY = "scallion.settings";
 
-export const DEFAULT_SETTINGS: Settings = { snap: { grid: true, gridSize: 0.5, angle: true, ends: true }, coarse: false, shadows: true, welcomed: false };
+export const DEFAULT_SETTINGS: Settings = { snap: { grid: true, gridSize: 0.5, angle: true, ends: true }, look: "game", coarse: false, shadows: true, welcomed: false };
 
 function readSettings(): Settings {
   try {
@@ -28,7 +30,7 @@ function readSettings(): Settings {
     const snap = { ...DEFAULT_SETTINGS.snap };
     for (const key of ["grid", "angle", "ends"] as const) if (typeof raw.snap?.[key] === "boolean") snap[key] = raw.snap[key];
     if ([0.25, 0.5, 1].includes(raw.snap?.gridSize ?? 0)) snap.gridSize = raw.snap!.gridSize;
-    return { snap, coarse: raw.coarse === true, shadows: raw.shadows !== false, welcomed: raw.welcomed === true };
+    return { snap, look: raw.look === "plain" ? "plain" : "game", coarse: raw.coarse === true, shadows: raw.shadows !== false, welcomed: raw.welcomed === true };
   } catch {
     return DEFAULT_SETTINGS;
   }

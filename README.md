@@ -49,6 +49,9 @@ uploaded.
 | ![Drawing a rampart](docs/images/draw.png) | ![The yard on hills](docs/images/hills.png) |
 | ![Walking through the yard in the evening](docs/images/walk.png) | ![The workshop for own kits](docs/images/workshop.png) |
 
+In the menu “View” you choose between “Game style”, which uses the models made in Blender, and
+“Plain”, which uses simple shapes made by code.
+
 ## The program for Windows
 
 The same editor also comes as a small program with its own window, for Windows 10 and 11 (64 bit). It
@@ -101,6 +104,20 @@ layout.colliders; // boxes for physics
 layout.warnings;  // what did not fit
 ```
 
+Some parts also exist as models made in Blender, all in one file with one shared texture. Load it, and
+kits, exports and adapters use them; everything else keeps its plain mesh:
+
+```ts
+import { partLooks, toGlb } from "@antxnius/scallion/export";
+import { readModels } from "@antxnius/scallion/models";
+import { createPartLibrary } from "@antxnius/scallion/parts";
+
+const models = readModels(new Uint8Array(await (await fetch("models/models.glb")).arrayBuffer()));
+const file = toGlb({ layout, kit }, { library: createPartLibrary({ models }), looks: partLooks({ models }) });
+```
+
+`look: "plain"` in `createPartLibrary` turns them off. Layouts and share codes are the same either way.
+
 Pass `terrain: { height: (x, z) => number }` to follow uneven ground.
 
 ## The command line
@@ -111,7 +128,7 @@ node dist/cli/index.js list
 node dist/cli/index.js build examples/placements/farm.json --out farm.glb --out farm.csv
 ```
 
-`--help` shows everything.
+`--help` shows everything. The models in `models/` are used if they are there; `--look plain` leaves them out.
 
 ## Development
 

@@ -7,6 +7,8 @@ import { ScallionError } from "../core/check.ts";
 import type { Kit, Layout, LayoutMesh, LayoutPart, PartLibrary, PartMesh, Vec3 } from "../core/types.ts";
 import { prepareKit } from "../core/validate.ts";
 import type { PreparedKit } from "../core/validate.ts";
+import { isSheet } from "../models/sheet.ts";
+import type { PngImage } from "../models/sheet.ts";
 
 /** One generated structure together with the kit it was made with. */
 export type Structure = {
@@ -19,9 +21,14 @@ export type Structure = {
 /** sRGB bytes, RGBA. The first row is v = 0. The texture repeats in both directions. */
 export type TextureImage = { width: number; height: number; data: Uint8Array | Uint8ClampedArray };
 
+/** A texture as pixels, or as a .png file that is decoded where it is shown. */
+export type Texture = TextureImage | PngImage;
+
+export const isPng = (texture: Texture): texture is PngImage => "png" in texture;
+
 /** How a material looks. Everything is optional; vertex colours are multiplied on top. */
 export type MaterialLook = {
-  /** Linear RGB, used where there is no `texture`. Default white. */
+  /** Linear RGB, used where there is no `texture`, or none yet. Default white. */
   color?: readonly [number, number, number];
   /** 0 to 1. Default 0.9. */
   roughness?: number;
@@ -31,8 +38,10 @@ export type MaterialLook = {
   /** 0 to 1. Default 1. */
   opacity?: number;
   /** Replaces `color`. Drawn with hard pixels unless `smooth` is set. */
-  texture?: TextureImage;
+  texture?: Texture;
   smooth?: boolean;
+  /** Leave out pixels with less opacity than this, 0 to 1. For leaves; the rest is drawn opaque. */
+  alphaCutoff?: number;
 };
 
 /** Looks up a material by its name in the palette. */
@@ -76,13 +85,13 @@ export class PartCache {
     let mesh = this.byDefinition.get(def);
     if (mesh) return mesh;
     if (!this.library.has(def.mesh)) {
-      throw new ScallionError("missing mesh", [{ path: `parts.${part}.mesh`, message: `the part library has no mesh "${def.mesh}"` }]);
+      throw new ScallionError("missing mesh", [{ path: `parts.${part}.mesh`, message: `the part library has no mesh "${def.mesh}"; if it is a model made in Blender, load models/models.glb first` }]);
     }
     const key = JSON.stringify([def.mesh, def.size, def.axis, def.material, def.options]);
     mesh = this.byContent.get(key);
     if (!mesh) {
       mesh = this.library.build(def);
-      if (def.material && def.material !== mesh.material) mesh = { ...mesh, material: def.material };
+      if (def.material && def.material !== mesh.material && !isSheet(mesh.material)) mesh = { ...mesh, material: def.material };
       this.byContent.set(key, mesh);
     }
     this.byDefinition.set(def, mesh);

@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { ScallionError, generate, pickPart } from "../../src/index.ts";
 import type { FaceShape, Kit, Layout, Shape, SpotShape, Terrain, Vec3 } from "../../src/index.ts";
-import { buildObject, disposeObject, trianglesOf } from "./assets.ts";
+import { buildObject, disposeObject, forgetMeshes, trianglesOf } from "./assets.ts";
 import { Glide, GLIDE, nearestTurn } from "./camera.ts";
 import type { Pose } from "./camera.ts";
 import { isSoftware, Pace, rendererName } from "./graphics.ts";
@@ -521,6 +521,34 @@ export class View {
     this.built.delete(id);
   }
 
+  /** Show everything with other meshes. The layouts stay as they are. */
+  restyle(): void {
+    const free = forgetMeshes();
+    for (const id of this.built.keys()) this.scenery.remove(id);
+    this.live.clear();
+    for (const [id, b] of this.built) {
+      addLoad(this.load, b.load, -1);
+      b.load = loadOf(b.layout, trianglesOf(b.layout, b.kit));
+      addLoad(this.load, b.load);
+      if (!b.item.hidden) this.scenery.set(id, b.layout, b.kit, this.order.get(id) ?? 0, false);
+    }
+    if (this.draft) {
+      const { object, layout, kit } = this.draft;
+      this.scene.remove(object);
+      disposeObject(object);
+      this.draft = this.makeDraft(layout, kit);
+    }
+    free();
+    this.redraw(true);
+  }
+
+  private makeDraft(layout: Layout, kit: Kit): NonNullable<View["draft"]> {
+    const object = buildObject(layout, kit);
+    for (const child of object.children) child.renderOrder = 800;
+    this.scene.add(object);
+    return { object, layout, kit };
+  }
+
   /** Structures that have not changed for a while share their parts again. */
   private settle(now: number): void {
     let any = false;
@@ -540,10 +568,7 @@ export class View {
     if (kit && shape) {
       try {
         const layout = generate(ready(kit), onGround(shape, this.terrain, undefined, usesHeights(kit)), { ...options, terrain: this.terrain });
-        const object = buildObject(layout, kit);
-        for (const child of object.children) child.renderOrder = 800;
-        this.scene.add(object);
-        this.draft = { object, layout, kit };
+        this.draft = this.makeDraft(layout, kit);
       } catch (e) {
         if (!(e instanceof ScallionError)) throw e;
       }

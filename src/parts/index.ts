@@ -6,6 +6,7 @@
 import { toleranceOf } from "../core/builder.ts";
 import { hashString, mix } from "../core/hash.ts";
 import type { Axis, PartDef, PartLibrary, PartMesh, Range } from "../core/types.ts";
+import type { ModelLibrary } from "../models/index.ts";
 import { partInfo } from "./catalog.ts";
 import { bake, Geo, Rng } from "./geometry.ts";
 import { materials } from "./materials.ts";
@@ -20,9 +21,12 @@ export { paint } from "./meshes.ts";
 
 const COLUMN: Record<Axis, number> = { x: 0, y: 1, z: 2 };
 
+/** What to do about a mesh name that is not known. */
+export const UNKNOWN_MESH = "The built-in ones are listed in src/parts/README.md; if it is a model made in Blender, load models/models.glb first.";
+
 function buildPart(def: PartDef): PartMesh {
   const info = partInfo(def.mesh);
-  if (!info || !Object.hasOwn(recipes, def.mesh)) throw new Error(`Unknown part mesh "${def.mesh}". The known ones are listed in src/parts/README.md.`);
+  if (!info || !Object.hasOwn(recipes, def.mesh)) throw new Error(`Unknown part mesh "${def.mesh}". ${UNKNOWN_MESH}`);
   const recipe = recipes[def.mesh];
   const options = def.options ?? {};
   const wanted = Number(options.variant ?? 0);
@@ -63,16 +67,36 @@ export const partLibrary: PartLibrary = {
   has: (mesh) => partInfo(mesh) !== undefined,
 };
 
+/** "game": the models made in Blender wherever there is a fitting one. "plain": the meshes made by code. */
+export type PartLook = "game" | "plain";
+
+export type PartLibraryOptions = {
+  /** Models from `readModels()` in "@antxnius/scallion/models". Without them every look is plain. */
+  models?: ModelLibrary | null;
+  /** Default "game". It only changes the picture: layouts, hashes and share codes stay the same. */
+  look?: PartLook;
+};
+
 /** Part library that remembers its meshes. Treat the arrays as read-only. */
-export function createPartLibrary(): PartLibrary {
+export function createPartLibrary({ models, look = "game" }: PartLibraryOptions = {}): PartLibrary {
   const cache = new Map<string, PartMesh>();
+  const build = (def: PartDef): PartMesh => {
+    const info = partInfo(def.mesh);
+    // Names that only exist as a model are drawn with it in every look.
+    if (models?.has(def.mesh) && (!info || look === "game")) {
+      // Whoever asks for another material wants something else than the model.
+      const mesh = !info || (def.material ?? info.material) === info.material ? models.build(def, !info) : null;
+      if (mesh) return mesh;
+    }
+    return buildPart(def);
+  };
   return {
-    has: partLibrary.has,
+    has: (mesh) => partLibrary.has(mesh) || models?.has(mesh) === true,
     build(def) {
       const options = Object.entries(def.options ?? {}).sort(([a], [b]) => (a < b ? -1 : 1));
       const key = JSON.stringify([def.mesh, def.size, def.axis, def.tolerance, def.material, def.collider, options]);
       let mesh = cache.get(key);
-      if (!mesh) cache.set(key, (mesh = buildPart(def)));
+      if (!mesh) cache.set(key, (mesh = build(def)));
       return mesh;
     },
   };

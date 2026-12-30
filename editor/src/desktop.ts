@@ -67,6 +67,8 @@ async function deliver(kind: FileKind, name: string, make: Make): Promise<string
   };
   if (made.materials !== undefined && place.materials) await write(made.materials, "materials");
   await write(made.data, "file");
+  // The casing has no place for a third file yet.
+  if (made.plain) desktop.note(t("exportedPlain"));
   return made.materials !== undefined && place.materials ? [place.name, place.materials] : [place.name];
 }
 
@@ -108,6 +110,10 @@ class Desktop {
       else void this.close(this.page);
     };
     this.version = await invoke<string>("start", { news });
+  }
+
+  note(text: string): void {
+    this.toast(text);
   }
 
   private toast(text: string): void {

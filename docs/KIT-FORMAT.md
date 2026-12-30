@@ -85,7 +85,7 @@ fields does not matter, except in `params`, `parts` and `vars`, where it can cha
 
 | Field | Default | Meaning |
 |---|---|---|
-| `mesh` | required | Name in the part library. |
+| `mesh` | required | Name in the part library, or of a model in `models/models.glb`. |
 | `size` | required | `[length X, height Y, width Z]` in metres. |
 | `axis` | `"x"` | Main axis: the one that is fitted and tiled. Use `"y"` for posts and pickets. |
 | `tolerance` | `[0.85, 1.15]` | Allowed scale. `[min, max]` is for the main axis. `{ "length": [..], "height": [..], "width": [..] }` sets single axes; unnamed ones keep the default. All other axes are fixed at 1. |

@@ -7,9 +7,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { main } from "../src/cli/main.ts";
 import { builtinKits } from "../src/kits/index.ts";
+import { sampleGlb, samples } from "./models/sample.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "scallion-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -20,7 +21,8 @@ const fence = example("fence.json");
 function run(...args: string[]): { code: number; out: string; err: string } {
   let out = "";
   let err = "";
-  const code = main(args, { out: (t) => (out += `${t}\n`), err: (t) => (err += `${t}\n`) });
+  // Without the models that may lie in the repository, so that the result does not depend on them.
+  const code = main(args, { out: (t) => (out += `${t}\n`), err: (t) => (err += `${t}\n`) }, null);
   return { code, out, err };
 }
 
@@ -180,4 +182,48 @@ test("--strict fails on warnings", () => {
   assert.match(relaxed.err, /warning:/);
   assert.equal(run("build", tight, "--out", target, "--strict").code, 1);
   assert.equal(existsSync(target), false);
+});
+
+const wagons = { id: "wagons", version: "1.0.0", name: { en: "Wagons" }, shape: "line", parts: { a: { mesh: "wagon", size: [3, 1.5, 1.6] } }, root: { type: "along", spacing: 4, post: { type: "part", part: "a" } } };
+
+test("models made in Blender are used if they are there", () => {
+  const models = join(dir, "own.glb");
+  writeFileSync(models, sampleGlb(samples));
+  const kit = file("wagons.json", wagons);
+  const row = file("row.json", { kit: "wagons", shape: { type: "line", points: [[0, 0, 0], [12, 0, 0]] } });
+  assert.match(run("validate", kit).err, /no mesh "wagon".*--models/);
+  assert.equal(run("validate", kit, "--models", models).code, 0);
+  assert.match(run("build", row, "--kits", kit, "--out", join(dir, "w.glb")).err, /no mesh "wagon"/);
+  const target = join(dir, "wagons.obj");
+  const { code, out, err } = run("build", row, "--kits", kit, "--models", models, "--out", target, "--out", join(dir, "w.csv"));
+  assert.equal(code, 0, err);
+  assert.match(out, /wagons\.png/);
+  assert.match(readFileSync(join(dir, "wagons.mtl"), "utf8"), /map_Kd wagons\.png/);
+  assert.ok(existsSync(join(dir, "wagons.png")));
+  // The picture is not written over anything either.
+  rmSync(target);
+  rmSync(join(dir, "wagons.mtl"));
+  assert.match(run("build", row, "--kits", kit, "--models", models, "--out", target).err, /already exists.*wagons\.png/);
+  assert.equal(existsSync(target), false);
+
+  const bytes = (look: string): Buffer => {
+    const path = join(dir, `${look}.glb`);
+    assert.equal(run("build", fence, "--models", models, "--look", look, "--out", path).code, 0);
+    return readFileSync(path);
+  };
+  assert.ok(bytes("game").includes('"sheet"'));
+  assert.ok(run("build", fence, "--out", join(dir, "before.glb")).code === 0 && bytes("plain").equals(readFileSync(join(dir, "before.glb"))), "plain is as before");
+  assert.match(run("parts", "--models", models).out, /wagon\s+goods\s+3 x 1.5 x 1.6\s+sheet\s+1\s+wagon/);
+  assert.equal(JSON.parse(run("parts", "--json", "--models", models).out).at(-1).mesh, "nettle");
+});
+
+test("damaged models stop the command only if they were asked for", () => {
+  const broken = file("broken.glb", "glTF");
+  assert.match(run("build", fence, "--models", broken, "--out", join(dir, "x.glb")).err, /cannot use the models in/);
+  assert.match(run("build", fence, "--models", join(dir, "none.glb"), "--out", join(dir, "x.glb")).err, /no such file/);
+  assert.match(run("build", fence, "--look", "game", "--out", join(dir, "x.glb")).err, /no models/);
+  assert.equal(existsSync(join(dir, "x.glb")), false);
+  let err = "";
+  assert.equal(main(["build", fence, "--out", join(dir, "x.glb")], { out: () => {}, err: (t) => (err += t) }, pathToFileURL(broken)), 0);
+  assert.match(err, /plain meshes are used instead/);
 });
