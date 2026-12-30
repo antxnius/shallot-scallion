@@ -7,10 +7,14 @@ import * as THREE from "three";
 import { ScallionError, generate, pickPart } from "../../src/index.ts";
 import type { FaceShape, Kit, Layout, Shape, SpotShape, Terrain, Vec3 } from "../../src/index.ts";
 import { buildObject, disposeObject, trianglesOf } from "./assets.ts";
+import { Glide, GLIDE, nearestTurn } from "./camera.ts";
+import type { Pose } from "./camera.ts";
+import { isSoftware, Pace, rendererName } from "./graphics.ts";
 import { addLoad, isFull, loadOf, noLoad } from "./load.ts";
 import type { Load } from "./load.ts";
 import { findKit, ready } from "./project.ts";
 import type { Item, Project } from "./project.ts";
+import { Scenery } from "./scenery.ts";
 import { usesHeights } from "./shapes.ts";
 import { store } from "./store.ts";
 import { footprint, groundBelow, houseGround, onGround, terrainOf } from "./terrain.ts";
@@ -21,6 +25,18 @@ const SLICE_NOW = 60;
 const SLICE_FRAME = 30;
 /** Milliseconds between two pictures while a project is built. */
 const PICTURE_PAUSE = 250;
+/** Milliseconds without a change until a structure shares its parts with the others again. */
+const SETTLE = 500;
+/** With more structures than this to build, they are not being dragged but loaded. */
+const FEW = 4;
+/** Milliseconds without a picture until nothing moves any more. */
+const REST = 160;
+/** Milliseconds between two shadow pictures while something is dragged on a slow computer. */
+const SHADOW_PAUSE = 100;
+/** Half the width of the ground that has shadows, in metres. */
+const SHADOW_SIZES = [14, 16.9, 20.3, 24.5, 29.5, 35.6, 43, 55];
+/** Height above the ground the camera looks at. */
+const LOOK = 0.6;
 
 export type Built = {
   item: Item;
@@ -28,7 +44,6 @@ export type Built = {
   terrain: string;
   base: number | undefined;
   layout: Layout;
-  object: THREE.Group;
   load: Load;
 };
 
@@ -61,11 +76,18 @@ export class View {
   onProgress: () => void = () => {};
   readonly camera = new THREE.PerspectiveCamera(48, 1, 0.1, 500);
   terrain: Terrain = terrainOf("flat");
-  /** Called before every picture while something moves. */
+  /** Called before every picture. Returns whether something has moved. */
   onFrame: ((seconds: number) => boolean) | null = null;
+  /** Called first in every frame, to work through what the pointer did. */
+  onInput: ((now: number) => void) | null = null;
+  /** Fewer calls are needed for the picture now, because a change has ended. */
+  onSettled: () => void = () => {};
   handles: Handle[] = [];
 
-  readonly target = new THREE.Vector3(0, 0.6, 0);
+  /** The graphics card is not used: the processor draws everything, slowly. */
+  readonly software: boolean;
+
+  readonly target = new THREE.Vector3(0, LOOK, 0);
   yaw = -0.6;
   pitch = 0.62;
   range = 19;
@@ -75,7 +97,7 @@ export class View {
   private readonly sun = new THREE.DirectionalLight();
   private readonly sky = new THREE.HemisphereLight();
   private readonly dome = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 24), new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false, depthTest: false }));
-  private readonly structures = new THREE.Group();
+  private readonly scenery = new Scenery();
   private readonly overlay = new THREE.Group();
   private readonly guide = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ vertexColors: true, depthTest: false, transparent: true }));
   private readonly handleMesh: THREE.InstancedMesh;
@@ -99,11 +121,23 @@ export class View {
   private dirty = true;
   private last = 0;
   private coarse = false;
-  private pan: { from: THREE.Vector3; to: THREE.Vector3; range: [number, number]; start: number } | null = null;
+  private readonly glide = new Glide({ x: 0, y: LOOK, z: 0, yaw: this.yaw, pitch: this.pitch, range: this.range }, GROUND * 0.6, (x, z) => this.terrain.height(x, z) + LOOK);
+  /** A place on the ground that stays at the same place on the screen while the camera moves. */
+  private grip: { at: THREE.Vector3; x: number; y: number } | null = null;
+  /** The pointer holds the ground, so the grip stays even if nothing moves. */
+  private holding = false;
+  private hand = { x: 0, y: 0 };
+  private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
+  private readonly pace = new Pace();
+  private pixels = 0;
+  /** Structures drawn on their own because they are being changed, with the time of the last change. */
+  private readonly live = new Map<string, number>();
+  private shadows = { stale: true, time: 0, size: 0, light: "" };
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    this.software = isSoftware(rendererName(this.renderer.getContext()));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -122,9 +156,13 @@ export class View {
     this.overlay.add(this.guide, this.handleMesh, this.marker);
     this.dome.renderOrder = -1;
     this.dome.frustumCulled = false;
-    this.scene.add(this.dome, this.structures, this.overlay, this.sun, this.sun.target, this.sky);
+    this.scene.add(this.dome, this.scenery.object, this.overlay, this.sun, this.sun.target, this.sky);
     canvas.addEventListener("webglcontextrestored", () => this.redraw(true));
-    new ResizeObserver(() => this.resize()).observe(canvas);
+    // A new size empties the canvas, so it is filled again before the page is shown.
+    new ResizeObserver(() => {
+      this.resize();
+      this.draw(performance.now());
+    }).observe(canvas);
     this.resize();
     requestAnimationFrame(this.tick);
   }
@@ -134,31 +172,62 @@ export class View {
 
   redraw(shadows = false): void {
     this.dirty = true;
-    if (shadows) this.renderer.shadowMap.needsUpdate = true;
+    if (shadows) this.shadows.stale = true;
   }
 
   private readonly tick = (now: number): void => {
     requestAnimationFrame(this.tick);
-    const seconds = Math.min(0.1, (now - this.last) / 1000);
+    const started = performance.now();
+    const gap = now - this.last;
+    const seconds = Math.min(0.1, gap / 1000);
     this.last = now;
-    if (this.onFrame?.(seconds)) this.dirty = true;
-    if (this.pan) this.stepPan(now);
     if (document.hidden) return;
+    this.onInput?.(now);
+    if (this.onFrame?.(seconds)) this.dirty = true;
+    // The walk has the camera for itself.
+    if (this.glide.moving && !this.onFrame) this.follow(seconds);
     if (this.queue.length) this.carryOn();
+    // Changes by the pointer reach the picture in a microtask (see Store.notify), so that this comes after them.
+    queueMicrotask(() => this.picture(now, gap, started));
+  };
+
+  /** Draw if something has changed. */
+  private picture(now: number, gap: number, started: number): void {
+    this.settle(now);
+    if (this.shadows.stale && now - this.shadows.time >= SHADOW_PAUSE) this.dirty = true;
     // A picture of a large project takes a while, so there are few of them while it is built.
-    if (!this.dirty || (this.progress && now - this.lastPicture < PICTURE_PAUSE)) return;
+    if (this.progress && now - this.lastPicture < PICTURE_PAUSE) return;
+    if (!this.dirty) {
+      // At rest the picture always has all its pixels.
+      if (now - this.lastPicture < REST || !this.pace.rest()) return;
+      this.resize();
+    }
+    const follows = !this.progress && now - this.lastPicture < gap * 1.5;
+    this.draw(now);
+    if (follows) this.pace.picture(gap, performance.now() - started, now);
+  }
+
+  private draw(now: number): void {
     this.dirty = false;
     this.lastPicture = now;
-    this.placeSun();
+    if (!this.coarse && this.pixels !== this.ratio()) this.resize();
+    this.dirty = false;
+    this.scenery.flush();
+    this.placeSun(now);
     this.placeHandles();
     this.dome.position.copy(this.camera.position);
     this.renderer.render(this.scene, this.camera);
-  };
+  }
+
+  private ratio(): number {
+    return this.coarse ? Math.min(1, 300 / this.canvas.clientHeight) : Math.min(2, devicePixelRatio) * this.pace.share;
+  }
 
   private resize(): void {
     const { clientWidth: w, clientHeight: height } = this.canvas;
     if (!w || !height) return;
-    this.renderer.setPixelRatio(this.coarse ? Math.min(1, 300 / height) : Math.min(2, devicePixelRatio));
+    this.pixels = this.ratio();
+    this.renderer.setPixelRatio(this.pixels);
     this.renderer.setSize(w, height, false);
     this.camera.aspect = w / height;
     this.camera.updateProjectionMatrix();
@@ -209,22 +278,44 @@ export class View {
     this.redraw(true);
   }
 
-  private placeSun(): void {
+  /**
+   * The shadow picture covers the surroundings of the place looked at. It is only made again when a
+   * structure changes or the camera has gone on a good way. It then moves by whole points, so that
+   * the edges of the shadows stay where they are.
+   */
+  private placeSun(now: number): void {
+    if (!this.sun.castShadow) {
+      this.shadows.stale = false;
+      if (this.shadows.light === this.light) return;
+    }
     const day = this.light === "day";
-    // The shadow map follows the place looked at, in steps, so that shadows do not crawl.
-    const size = Math.max(14, Math.min(55, this.range * 1.1));
-    const step = size / 6;
-    const [x, z] = [Math.round(this.target.x / step) * step, Math.round(this.target.z / step) * step];
-    const cam = this.sun.shadow.camera;
-    if (this.sun.target.position.x !== x || this.sun.target.position.z !== z || Math.abs(cam.right - size) > size * 0.12 || !cam.userData.set || cam.userData.set !== this.light) {
-      this.sun.target.position.set(x, 0, z);
-      this.sun.position.set(x + (day ? 28 : -46), day ? 48 : 21, z + (day ? 30 : 26));
+    const wanted = Math.max(14, Math.min(55, this.range * 1.1));
+    const { shadows } = this;
+    let { size } = shadows;
+    if (!size || wanted > size * 1.14 || wanted < size / 1.14) size = SHADOW_SIZES.reduce((a, b) => (Math.abs(Math.log(b / wanted)) < Math.abs(Math.log(a / wanted)) ? b : a));
+    const { position: middle } = this.sun.target;
+    const moved = size !== shadows.size || this.light !== shadows.light || Math.hypot(middle.x - this.target.x, middle.z - this.target.z) > size / 8;
+    if (moved) {
+      const from = new THREE.Vector3(day ? 28 : -46, day ? 48 : 21, day ? 30 : 26);
+      const back = from.clone().normalize();
+      const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
+      const up = back.clone().cross(right);
+      const point = (2 * size) / this.sun.shadow.mapSize.x;
+      const at = new THREE.Vector3(this.target.x, 0, this.target.z);
+      const [a, b, c] = [Math.round(at.dot(right) / point) * point, Math.round(at.dot(up) / point) * point, at.dot(back)];
+      middle.set(0, 0, 0).addScaledVector(right, a).addScaledVector(up, b).addScaledVector(back, c);
+      this.sun.position.copy(middle).add(from);
+      const cam = this.sun.shadow.camera;
       Object.assign(cam, { left: -size, right: size, top: size, bottom: -size, near: 1, far: 160 });
-      cam.userData.set = this.light;
       cam.updateProjectionMatrix();
       this.sun.target.updateMatrixWorld();
-      this.renderer.shadowMap.needsUpdate = true;
+      Object.assign(shadows, { size, light: this.light, stale: true });
     }
+    // On a slow computer the shadow follows a dragged structure in larger steps. At rest it is always right.
+    if (!shadows.stale || (!moved && this.pace.slow && now - shadows.time < SHADOW_PAUSE)) return;
+    shadows.stale = false;
+    shadows.time = now;
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private setTerrain(kind: "flat" | "hills"): void {
@@ -335,6 +426,7 @@ export class View {
   private work(time: number): boolean {
     const end = performance.now() + time;
     let changed = false;
+    const few = !this.progress && this.queue.length <= FEW;
     do {
       const source = this.queue.shift()!;
       const { item, kit, base } = source;
@@ -345,11 +437,14 @@ export class View {
       }
       try {
         const layout = generate(ready(kit), onGround(item.shape, this.terrain, base, usesHeights(kit)), { seed: item.seed, params: item.params, terrain: this.terrain });
-        this.remove(item.id);
-        const built: Built = { ...source, layout, object: buildObject(layout, kit), load: loadOf(layout, trianglesOf(layout, kit)) };
-        this.structures.add(built.object);
+        if (old) addLoad(this.load, old.load, -1);
+        const built: Built = { ...source, layout, load: loadOf(layout, trianglesOf(layout, kit)) };
         this.built.set(item.id, built);
         addLoad(this.load, built.load);
+        // Something that is changed again probably changes once more soon.
+        if (old && few) this.live.set(item.id, performance.now());
+        else this.live.delete(item.id);
+        if (!item.hidden) this.scenery.set(item.id, layout, kit, this.order.get(item.id) ?? 0, this.live.has(item.id));
         this.arrange(built);
         this.failed.delete(item.id);
         this.held.delete(item.id);
@@ -404,21 +499,38 @@ export class View {
 
   /** Visibility and drawing order of a structure. Returns whether it was shown or hidden. */
   private arrange(b: Built): boolean {
-    const visible = !b.item.hidden;
-    const changed = b.object.visible !== visible;
-    b.object.visible = visible;
-    const order = this.order.get(b.item.id) ?? 0;
-    for (const child of b.object.children) child.renderOrder = order;
-    return changed;
+    const { id } = b.item;
+    const hidden = b.item.hidden === true;
+    const order = this.order.get(id) ?? 0;
+    if (this.scenery.has(id) !== hidden) {
+      if (!hidden) this.scenery.place(id, order);
+      return false;
+    }
+    if (hidden) this.scenery.remove(id);
+    else this.scenery.set(id, b.layout, b.kit, order, false);
+    this.live.delete(id);
+    return true;
   }
 
   private remove(id: string): void {
     const old = this.built.get(id);
     if (!old) return;
-    this.structures.remove(old.object);
-    disposeObject(old.object);
+    this.scenery.remove(id);
+    this.live.delete(id);
     addLoad(this.load, old.load, -1);
     this.built.delete(id);
+  }
+
+  /** Structures that have not changed for a while share their parts again. */
+  private settle(now: number): void {
+    let any = false;
+    for (const [id, time] of this.live) {
+      if (now - time < SETTLE) continue;
+      this.live.delete(id);
+      this.scenery.settle(id);
+      any = true;
+    }
+    if (any) this.onSettled();
   }
 
   /** Show something that is not yet part of the project. Returns the layout, or null if nothing can be built. */
@@ -430,14 +542,14 @@ export class View {
         const layout = generate(ready(kit), onGround(shape, this.terrain, undefined, usesHeights(kit)), { ...options, terrain: this.terrain });
         const object = buildObject(layout, kit);
         for (const child of object.children) child.renderOrder = 800;
-        this.structures.add(object);
+        this.scene.add(object);
         this.draft = { object, layout, kit };
       } catch (e) {
         if (!(e instanceof ScallionError)) throw e;
       }
     }
     if (old) {
-      this.structures.remove(old.object);
+      this.scene.remove(old.object);
       disposeObject(old.object);
     }
     if (old || this.draft) this.redraw(true);
@@ -446,14 +558,13 @@ export class View {
 
   /** Numbers for everything visible. */
   counts(): { parts: number; triangles: number; draws: number } {
-    let [parts, triangles, draws] = [0, 0, 0];
+    let [parts, triangles] = [0, 0];
     for (const b of this.built.values()) {
       if (b.item.hidden) continue;
       parts += b.layout.stats.instances;
       triangles += b.load.triangles;
-      draws += b.load.draws;
     }
-    return { parts, triangles, draws };
+    return { parts, triangles, draws: this.scenery.draws };
   }
 
   // -------------------------------------------------------------------------------------------
@@ -515,6 +626,9 @@ export class View {
   }
 
   private placeHandles(): void {
+    if (this.marker.visible) this.marker.scale.setScalar(this.pixel(this.marker.position) * 12);
+    this.handleMesh.visible = this.handles.length > 0;
+    if (!this.handles.length) return;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const color = new THREE.Color();
@@ -524,9 +638,11 @@ export class View {
       this.handleMesh.setMatrixAt(i, m.compose(handle.position, q, new THREE.Vector3(r, r, r)));
       this.handleMesh.setColorAt(i, color.set(handle.active ? 0x2f6d93 : HANDLE_COLOR[handle.kind]));
     });
-    this.handleMesh.instanceMatrix.needsUpdate = true;
-    if (this.handleMesh.instanceColor) this.handleMesh.instanceColor.needsUpdate = true;
-    if (this.marker.visible) this.marker.scale.setScalar(this.pixel(this.marker.position) * 12);
+    for (const attribute of [this.handleMesh.instanceMatrix, this.handleMesh.instanceColor!]) {
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, this.handleMesh.count * attribute.itemSize);
+      attribute.needsUpdate = true;
+    }
   }
 
   handleAt(x: number, y: number, radius: number): Handle | null {
@@ -601,39 +717,159 @@ export class View {
   // -------------------------------------------------------------------------------------------
   // Camera
 
+  /** Go at once to where `target`, `yaw`, `pitch` and `range` say. */
   placeCamera(): void {
-    this.pitch = Math.max(0.06, Math.min(1.56, this.pitch));
-    this.range = Math.max(1.5, Math.min(120, this.range));
-    const limit = GROUND * 0.6;
-    this.target.x = Math.max(-limit, Math.min(limit, this.target.x));
-    this.target.z = Math.max(-limit, Math.min(limit, this.target.z));
-    this.target.y = this.terrain.height(this.target.x, this.target.z) + 0.6;
-    const flat = Math.cos(this.pitch) * this.range;
-    const [x, z] = [this.target.x + Math.sin(this.yaw) * flat, this.target.z + Math.cos(this.yaw) * flat];
-    this.camera.position.set(x, Math.max(this.target.y + Math.sin(this.pitch) * this.range, this.terrain.height(x, z) + 0.4), z);
+    this.grip = null;
+    this.glide.jump({ x: this.target.x, z: this.target.z, yaw: this.yaw, pitch: this.pitch, range: this.range });
+    this.show(this.glide.now);
+  }
+
+  private show(p: Pose): void {
+    this.target.set(p.x, p.y, p.z);
+    this.yaw = p.yaw;
+    this.pitch = p.pitch;
+    this.range = p.range;
+    const flat = Math.cos(p.pitch) * p.range;
+    const [x, z] = [p.x + Math.sin(p.yaw) * flat, p.z + Math.cos(p.yaw) * flat];
+    this.camera.position.set(x, Math.max(p.y + Math.sin(p.pitch) * p.range, this.terrain.height(x, z) + 0.4), z);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld();
     this.redraw();
   }
 
-  orbit(dx: number, dy: number): void {
-    this.yaw -= dx * 0.006;
-    this.pitch += dy * 0.005;
-    this.placeCamera();
+  /** One step of a gliding camera. */
+  private follow(seconds: number): void {
+    this.glide.smooth = !this.calm.matches;
+    this.glide.step(seconds);
+    this.show(this.glide.now);
+    if (this.grip) this.keepGrip();
+    if (!this.glide.moving && !this.holding) this.grip = null;
   }
 
-  shift(dx: number, dy: number): void {
+  /** Move the camera so that the gripped place is where it belongs on the screen. */
+  private keepGrip(): boolean {
+    const grip = this.grip!;
+    // On hills the lowest height of the camera can change on the way, so look a few times.
+    for (let i = 0; i < 4; i++) {
+      const { origin: o, direction: d } = this.ray(grip.x, grip.y);
+      const far = (grip.at.y - o.y) / d.y;
+      // Near the horizon a pixel is many metres wide.
+      if (!(d.y < 0) || !(far > 0) || far > Math.max(60, this.range * 8)) return false;
+      const [x, z] = [grip.at.x - o.x - d.x * far, grip.at.z - o.z - d.z * far];
+      if (Math.hypot(x, z) < this.range * 1e-4) break;
+      const [beforeX, beforeZ, moving] = [this.target.x, this.target.z, this.glide.moving];
+      this.glide.push({ x, z });
+      this.show(this.glide.now);
+      if (this.target.x === beforeX && this.target.z === beforeZ) {
+        // The edge of the world is reached.
+        this.glide.moving = moving;
+        break;
+      }
+    }
+    return true;
+  }
+
+  /** The place on the ground under the pointer. Far away it is brought closer, or the camera would fly off. */
+  private gripAt(x: number, y: number): void {
+    const at = this.groundAt(x, y);
+    this.grip = null;
+    if (!at) return;
+    const place = new THREE.Vector3(at[0], this.terrain.height(at[0], at[2]), at[2]);
+    const away = Math.hypot(place.x - this.target.x, place.z - this.target.z);
+    if (away > this.range * 2) {
+      const share = (this.range * 2) / away;
+      place.x = this.target.x + (place.x - this.target.x) * share;
+      place.z = this.target.z + (place.z - this.target.z) * share;
+      place.y = this.terrain.height(place.x, place.z);
+      const rect = this.canvas.getBoundingClientRect();
+      const on = place.clone().project(this.camera);
+      [x, y] = [rect.left + ((on.x + 1) / 2) * rect.width, rect.top + ((1 - on.y) / 2) * rect.height];
+    }
+    this.grip = { at: place, x, y };
+  }
+
+  /** Turn the view with the hand, in pixels. */
+  orbit(dx: number, dy: number): void {
+    this.glide.push({ yaw: -dx * 0.006, pitch: dy * 0.005 });
+    this.show(this.glide.now);
+    this.glide.track(performance.now());
+  }
+
+  private across(dx: number, dy: number): { x: number; z: number } {
     const k = this.pixel(this.target);
     const across = dx * k;
     const deep = (dy * k) / Math.max(0.35, Math.sin(this.pitch));
-    this.target.x -= Math.cos(this.yaw) * across + Math.sin(this.yaw) * deep;
-    this.target.z -= -Math.sin(this.yaw) * across + Math.cos(this.yaw) * deep;
-    this.placeCamera();
+    return { x: -Math.cos(this.yaw) * across - Math.sin(this.yaw) * deep, z: Math.sin(this.yaw) * across - Math.cos(this.yaw) * deep };
   }
 
-  zoom(factor: number): void {
-    this.range *= factor;
-    this.placeCamera();
+  /** Move the view at once, in pixels. */
+  shift(dx: number, dy: number): void {
+    this.grip = null;
+    this.glide.push(this.across(dx, dy));
+    this.show(this.glide.now);
+  }
+
+  /** Glide sideways, in pixels. */
+  slide(dx: number, dy: number): void {
+    this.grip = null;
+    const { x, z } = this.across(dx, dy);
+    this.glide.aim({ x: this.glide.goal.x + x, z: this.glide.goal.z + z }, GLIDE.key);
+  }
+
+  /** Take hold of the ground at a place on the screen, to drag it from there. */
+  grab(x: number, y: number): void {
+    this.stopPan();
+    this.gripAt(x, y);
+    // Beyond the point where the ground can be held, the view moves along by pixels.
+    if (this.grip && Math.hypot(this.grip.x - x, this.grip.y - y) > 1) this.grip = null;
+    this.holding = this.grip !== null;
+    this.hand = { x, y };
+    this.glide.track(performance.now());
+  }
+
+  /** Drag the ground to another place on the screen. Two fingers also turn and zoom around it. */
+  drag(x: number, y: number, zoom = 1, turn = 0): void {
+    if (zoom !== 1 || turn) {
+      this.glide.push({ range: zoom, yaw: turn });
+      this.show(this.glide.now);
+    }
+    if (this.grip) Object.assign(this.grip, { x, y });
+    if (!this.grip || !this.keepGrip()) {
+      this.holding = false;
+      this.shift(x - this.hand.x, y - this.hand.y);
+    }
+    this.hand = { x, y };
+    this.glide.track(performance.now());
+  }
+
+  /** The hand lets go of the view, which runs out a little. */
+  release(): void {
+    this.holding = false;
+    this.grip = null;
+    this.glide.smooth = !this.calm.matches;
+    this.glide.release(performance.now());
+  }
+
+  /** Glide closer or further away, towards a place on the screen or the middle. */
+  zoom(factor: number, at?: { x: number; y: number }, seconds = GLIDE.key): void {
+    const { now, goal } = this.glide;
+    if (at && !this.holding) {
+      // The same place as before still is under the pointer.
+      if (!this.grip || Math.hypot(this.grip.x - at.x, this.grip.y - at.y) > 0.5) this.gripAt(at.x, at.y);
+      this.glide.aim({ x: now.x, z: now.z }, seconds);
+    } else if (!at) this.grip = null;
+    this.glide.aim({ range: goal.range * factor }, seconds);
+  }
+
+  /** Glide to another direction. */
+  look(yaw: number, pitch: number): void {
+    this.grip = null;
+    this.glide.aim({ yaw: nearestTurn(yaw, this.glide.now.yaw), pitch }, GLIDE.view);
+  }
+
+  /** The direction the camera is going to have. */
+  get heading(): { yaw: number; pitch: number } {
+    return { yaw: this.glide.goal.yaw, pitch: this.glide.goal.pitch };
   }
 
   /** Look at one structure, or at everything. */
@@ -653,25 +889,19 @@ export class View {
     const size = box.getSize(new THREE.Vector3()).length();
     const narrow = Math.min(1, this.camera.aspect);
     const range = (size * 0.72 + 2.6) / narrow;
-    if (!smooth || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    this.grip = null;
+    if (!smooth) {
       this.target.copy(to);
       this.range = range;
       this.placeCamera();
-    } else this.pan = { from: this.target.clone(), to, range: [this.range, range], start: performance.now() };
+    } else this.glide.aim({ x: to.x, z: to.z, range }, GLIDE.view);
   }
 
+  /** Stop where the camera is. */
   stopPan(): void {
-    this.pan = null;
-  }
-
-  private stepPan(now: number): void {
-    const p = this.pan!;
-    const u = Math.min(1, (now - p.start) / 380);
-    const e = 1 - (1 - u) ** 4;
-    this.target.lerpVectors(p.from, p.to, e);
-    this.range = p.range[0] + (p.range[1] - p.range[0]) * e;
-    this.placeCamera();
-    if (u >= 1) this.pan = null;
+    this.grip = null;
+    this.holding = false;
+    this.glide.stop();
   }
 
   // -------------------------------------------------------------------------------------------

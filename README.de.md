@@ -33,6 +33,30 @@ Inoffiziell: Das Projekt gehört nicht zu Shallot und wird von dort nicht unters
 Projekte bleiben im Browser, bis du sie als Datei speicherst oder als Link teilst. Hochgeladen wird
 nichts.
 
+## Als Programm für Windows
+
+Denselben Editor gibt es auch als kleines Programm mit eigenem Fenster, für Windows 10 und 11
+(64 Bit). Es öffnet und sichert `.scallion`-Dateien direkt und braucht kein Internet. Fertige
+Versionen stehen künftig unter [Releases](https://github.com/antxnius/shallot-scallion/releases);
+solange dort noch nichts liegt, kannst du es selbst bauen.
+
+- `Scallion_…_x64-setup.exe` richtet das Programm für dein Benutzerkonto ein. Danach öffnet ein
+  Doppelklick deine `.scallion`-Dateien.
+- `Scallion_…_x64-portable.exe` läuft ohne Installation. Es braucht WebView2 von Microsoft, das auf
+  den meisten Windows-Rechnern schon da ist. Die Setup-Datei holt es, falls es fehlt.
+
+**Beim ersten Start warnt Windows wahrscheinlich** („Der Computer wurde durch Windows geschützt“). Die
+Dateien sind nicht signiert, weil ein Zertifikat jedes Jahr Geld kostet. Windows weiß deshalb nicht,
+von wem sie stammen. Die Warnung heißt nicht, dass etwas gefunden wurde, sie beweist aber auch nicht
+das Gegenteil. Lade nur von der Seite oben und vergleiche die Prüfsumme mit `SHA256SUMS.txt`
+(`Get-FileHash <Datei>` in der PowerShell). Stimmt sie und vertraust du dem Projekt, wähle „Weitere
+Informationen“ und „Trotzdem ausführen“. Sonst nimm den Editor im Browser, er kann dasselbe.
+
+Zum Bauen brauchst du Node.js 24, [Rust](https://rustup.rs) und die C++-Werkzeuge von Visual Studio
+(„Desktopentwicklung mit C++“). Dann `npm install` und `npm run desktop:build`; die Dateien liegen
+danach in `dist/release`. Bricht der Bau in einem sehr tiefen Ordner mit Dateifehlern ab, setze
+`CARGO_TARGET_DIR` auf einen kurzen Pfad.
+
 Alles Weitere, auch zur Bibliothek und Kommandozeile, steht in der [englischen Anleitung](README.md).
 
 ## Lizenz

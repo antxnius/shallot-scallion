@@ -8,5 +8,6 @@ Commit-Titel: `vX.Y.Z Name`, Buchhaltung ohne Nummer.
 
 | Version | Name | Datum | Inhalt |
 |---|---|---|---|
+| 0.0.3 | Eigenes Fenster | 30.12.2026 | Scallion gibt es jetzt auch als kleines Windows-Programm (Hülle in Rust mit Tauri, der Editor bleibt TypeScript), mit eigenen `.scallion`-Dateien. Die Kamera gleitet, große Projekte werden gebündelt gezeichnet. Die Browser-Version bleibt |
 | 0.0.2 | Scallion | 30.12.2026 | Das Werkzeug heißt jetzt Scallion (vorher Bausatz), das Repo `shallot-scallion`. „Bausatz“ bleibt das Wort für die einzelnen Vorlagen |
 | 0.0.1 | Erster Zaun | 30.12.2026 | Kern, 28 Bausätze, Editor (Deutsch und Englisch), Export, Kommandozeile, Anbindung an three.js und Shallot |

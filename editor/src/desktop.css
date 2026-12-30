@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: LicenseRef-MITNC-1.1 */
+/* Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE */
+
+/* Only in the desktop program. */
+.about .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+dialog.licences {
+  width: min(52rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 4rem);
+}
+
+dialog.licences pre {
+  max-height: calc(100vh - 11rem);
+  margin: 0;
+  padding: 1rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  user-select: text;
+}

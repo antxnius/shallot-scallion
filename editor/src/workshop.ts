@@ -6,7 +6,7 @@
 import { ScallionError, validateKit } from "../../src/index.ts";
 import type { Kit, Problem } from "../../src/index.ts";
 import { ask, button, h, icon, iconButton } from "./dom.ts";
-import { download, fileName } from "./exporting.ts";
+import { fileName, saveAs } from "./exporting.ts";
 import { loc, t } from "./i18n.ts";
 import { locate, pretty, scan } from "./json.ts";
 import { kitName } from "./panels.ts";
@@ -66,6 +66,15 @@ export class Workshop {
 
   private get dirty(): boolean {
     return this.kit !== null && !isBuiltin(this.kit.id) && this.text.value !== pretty(this.kit);
+  }
+
+  /** Close the workshop if it is open, after asking if typed text would be lost. */
+  settle(go: () => void): void {
+    if (!this.root.open) return go();
+    this.leave(() => {
+      this.root.close();
+      go();
+    });
   }
 
   /** Continue, after asking if typed text would be lost. */
@@ -244,7 +253,7 @@ export class Workshop {
 
   private save(): void {
     const kit = this.draft ?? this.kit;
-    if (kit) download(`${fileName(kit.id)}.kit.json`, `${pretty(kit)}\n`, "application/json");
+    if (kit) saveAs("kit", `${fileName(kit.id)}.kit.json`, `${pretty(kit)}\n`).catch((e: unknown) => this.toast(t("exportFailed", { why: e instanceof Error ? e.message : String(e) })));
   }
 
   private async upload(file: File): Promise<void> {

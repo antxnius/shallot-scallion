@@ -142,6 +142,14 @@ export function toFile(project: Project): unknown {
   };
 }
 
+/** The text of a project file, easy to read if there is room for it. Null if it could not be opened again. */
+export function projectText(project: Project): string | null {
+  const file = toFile(project);
+  const readable = JSON.stringify(file, null, 1);
+  const text = readable.length > MAX_FILE ? JSON.stringify(file) : readable;
+  return text.length > MAX_FILE ? null : text;
+}
+
 const text = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -221,6 +229,12 @@ export async function toFragment(project: Project): Promise<string> {
   let binary = "";
   for (const b of packed) binary += String.fromCharCode(b);
   return LINK + btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+}
+
+/** The part of a pasted text that holds a whole project, or null. Mail programs may have broken the line. */
+export function fragmentIn(text: string): string | null {
+  const at = text.indexOf(LINK);
+  return at < 0 ? null : text.slice(at).replace(/\s+/g, "");
 }
 
 export async function fromFragment(fragment: string): Promise<Loaded | null> {

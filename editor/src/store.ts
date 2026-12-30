@@ -136,6 +136,11 @@ export class Store {
     this.lastKey = "";
   }
 
+  /** Whether the project holds work of the user. */
+  get owned(): boolean {
+    return this.own;
+  }
+
   get canUndo(): boolean {
     return this.past.length > 0;
   }

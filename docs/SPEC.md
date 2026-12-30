@@ -38,6 +38,8 @@ Target: a coarse, low-poly medieval co-op game on the Shallot engine (WebGPU, Ty
 - src/adapters/  shallot.ts, three.ts
 - src/cli/       scallion command
 - editor/        browser editor (Vite + three), German and English
+- src-tauri/     casing of the Windows program (Rust, Tauri): window, file dialogs, nothing else
+- scripts/       build of the program and the licence texts
 - test/, docs/, examples/
 
 ## Core model
@@ -71,6 +73,21 @@ input as hostile. Placement also carries a kit content hash so mismatched kits a
 Also provide: pickPart (which part was hit), cost(layout) → parts needed per kind (for building
 costs in a game), and a Session/Collection helper to add, change, remove many placements and get
 only what changed.
+
+## The Windows program
+The page is the same as in the browser; only editor/src/desktop.ts and documents.ts know the program,
+and builds for the browser do not contain them.
+- The page never sees a path. The program hands out a number per file and only accepts known numbers.
+- A file is replaced as a whole or not at all, and never without asking if it was changed elsewhere
+  since it was last read or written.
+- Every state of the project remembers its file, so that saving after an undo hits the right one.
+- What was double-clicked waits while a question is open. One project at a time; others are named.
+
+## Drawing in the editor
+- Equal parts of all structures share meshes (scenery.ts); a structure being changed is drawn alone.
+- Nothing is drawn at rest. The camera glides by time, not by pictures (camera.ts). Whoever sets the
+  camera for every picture, like the walk, stops the gliding first.
+- Fewer pixels only while something moves and only if it helps (graphics.ts).
 
 ## Built-in kits (about 24)
 line: dirt path, cobbled street, corduroy (log) road, wattle fence, post-and-rail fence, plank fence,

@@ -1,6 +1,6 @@
 {
   "name": "@antxnius/scallion",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "Construction kits for games: draw a line, face or area and get a fence, wall, path, floor or roof made of many placed parts, by rule.",
   "type": "module",
   "private": true,
@@ -58,6 +58,10 @@
     "build": "tsc -p tsconfig.build.json",
     "dev": "vite editor",
     "build:editor": "vite build editor --base ./ --outDir ../dist/editor --emptyOutDir",
+    "desktop:page": "vite build editor --mode desktop --base ./ --outDir ../dist/desktop --emptyOutDir",
+    "desktop:page-dev": "vite editor --mode desktop --port 5190 --strictPort",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "node scripts/desktop-build.mjs",
     "check": "npm run typecheck && npm test && npm run build && npm run build:editor"
   },
   "peerDependencies": {
@@ -74,6 +78,8 @@
   },
   "devDependencies": {
     "@dylanebert/shallot": "0.11.3",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/cli": "2.13.1",
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "three": "^0.188.0",

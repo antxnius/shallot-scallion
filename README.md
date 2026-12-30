@@ -49,6 +49,36 @@ uploaded.
 | ![Drawing a rampart](docs/images/draw.png) | ![The yard on hills](docs/images/hills.png) |
 | ![Walking through the yard in the evening](docs/images/walk.png) | ![The workshop for own kits](docs/images/workshop.png) |
 
+## The program for Windows
+
+The same editor also comes as a small program with its own window, for Windows 10 and 11 (64 bit). It
+opens and saves `.scallion` files directly and works without internet. Finished versions will be on
+the [Releases](https://github.com/antxnius/shallot-scallion/releases) page; until one is published
+there, build it yourself:
+
+- `Scallion_…_x64-setup.exe` installs it for your user account and opens `.scallion` files with a
+  double-click.
+- `Scallion_…_x64-portable.exe` runs without installing. It needs WebView2 by Microsoft, which most
+  Windows computers already have; the setup file fetches it if it is missing.
+
+**Windows will probably warn you at the first start** (“Windows protected your PC”). The files are
+not signed, because a certificate costs money every year, so Windows cannot tell who made them. The
+warning does not mean that something was found, and it does not prove the opposite either. Only
+download from the page above and compare the checksum with `SHA256SUMS.txt`
+(`Get-FileHash <file>` in PowerShell). If it matches and you trust this project, choose “More info”
+and “Run anyway”. If you would rather not, use the editor in the browser: it can do the same.
+
+To build it you need Node.js 24, [Rust](https://rustup.rs) and the C++ build tools of Visual Studio
+(“Desktop development with C++”):
+
+```sh
+npm install
+npm run desktop:build   # writes both files and their checksums to dist/release
+npm run desktop:dev     # starts the program while you work on it
+```
+
+If the build stops with file errors in a very deep folder, set `CARGO_TARGET_DIR` to a short path.
+
 ## The library
 
 The core has no dependencies and runs in browsers and in Node.js. The package is not on npm; build it
@@ -85,7 +115,8 @@ node dist/cli/index.js build examples/placements/farm.json --out farm.glb --out 
 
 ## Development
 
-`npm run check` runs the type checks, all tests and both builds. How the parts belong together is
+`npm run check` runs the type checks, all tests and both builds. The casing of the Windows program
+has its own tests: `cargo test` in `src-tauri`, after `npm run desktop:page`. How the parts belong together is
 described in [docs/SPEC.md](docs/SPEC.md).
 
 ## License

@@ -40,7 +40,16 @@ const TEXT = {
   otherTab: ["In einem anderen Tab wurde an deinem Projekt weitergebaut. Hier wird deshalb gerade nichts gesichert.", "Your project was changed in another tab, so nothing is being saved here right now."],
   takeOther: ["Den anderen Stand laden", "Load the other version"],
   keepMine: ["Diesen Stand behalten", "Keep this version"],
+  notSavedApp: ["Dein Stand kann gerade nicht laufend gesichert werden. Sichere das Projekt als Datei.", "Your work cannot be saved as you go right now. Save the project as a file."],
   notSaved: ["Der Browser speichert hier nichts. Sichere das Projekt als Datei.", "This browser does not store anything here. Save the project as a file."],
+
+  slowGraphics: ["Die Ansicht läuft ohne Grafikkarte und kann ruckeln.", "The view runs without your graphics card and may stutter."],
+  slowGraphicsMore: ["Was hilft?", "What helps?"],
+  slowGraphicsHelpApp: ["Erneuere den Treiber der Grafikkarte und starte den Rechner neu. Über Fernzugriff ist es oft normal.", "Update the driver of the graphics card and restart the computer. Over a remote connection this is often normal."],
+  slowGraphicsHelp: [
+    "Öffne die Einstellungen des Browsers, suche nach „Grafikbeschleunigung“, schalte sie ein und starte ihn neu. Hilft das nicht, dann erneuere den Treiber der Grafikkarte.",
+    "Open the settings of the browser, search for “graphics acceleration”, switch it on and restart it. If that does not help, update the graphics driver.",
+  ],
 
   // Gallery
   kits: ["Bausätze", "Kits"],
@@ -172,6 +181,8 @@ const TEXT = {
   newProject: ["Neues, leeres Projekt", "New, empty project"],
   openFile: ["Datei öffnen", "Open a file"],
   saveFile: ["Als Datei sichern", "Save as a file"],
+  saveFileApp: ["Sichern", "Save"],
+  saveFileAs: ["Sichern unter …", "Save as …"],
   demo: ["Beispielhof laden", "Load the sample yard"],
   previous: ["Frühere Projekte zurückholen", "Bring back earlier projects"],
   previousHint: ["{time}, Bauwerke: {n}", "{time}, structures: {n}"],
@@ -179,8 +190,11 @@ const TEXT = {
   unreadFound: ["Dein gesicherter Stand ist beschädigt und ließ sich nicht öffnen. Eine Kopie bleibt aufgehoben.", "Your saved work is damaged and could not be opened. A copy of it is kept."],
   unreadPart: ["Ein Teil deines gesicherten Stands ist beschädigt oder unbekannt und fehlt ({n}). Eine Kopie bleibt aufgehoben.", "Some of your saved work is damaged or unknown and missing ({n}). A copy of it is kept."],
   unreadLost: ["Dein gesicherter Stand ist beschädigt. Für eine Kopie im Browser fehlt der Platz, sichere ihn jetzt als Datei.", "Your saved work is damaged. There is no room for a copy in the browser, so save it as a file now."],
+  unreadLostApp: ["Dein gesicherter Stand ist beschädigt. Für eine Kopie fehlt der Platz, sichere ihn jetzt als Datei.", "Your saved work is damaged. There is no room for a copy, so save it as a file now."],
+  notKeptApp: ["Für eine Kopie deines vorigen Projekts fehlt der Platz. Nimm den Schritt zurück und sichere es als Datei, wenn du es behalten willst.", "There is no room for a copy of your previous project. Undo this and save it as a file if you want to keep it."],
   notKept: ["Für eine Kopie deines vorigen Projekts fehlt im Browser der Platz. Nimm den Schritt zurück und sichere es als Datei, wenn du es behalten willst.", "There is no room in the browser for a copy of your previous project. Undo this and save it as a file if you want to keep it."],
   autosave: ["Dein Stand wird in diesem Browser laufend gesichert.", "Your work is saved in this browser as you go."],
+  autosaveApp: ["Scallion merkt sich deinen Stand laufend auf diesem Rechner.", "Scallion remembers your work on this computer as you go."],
   startDemo: ["Beispielhof ansehen", "See the sample yard"],
   loaded: ["Projekt geöffnet.", "Project opened."],
   loadedLink: ["Projekt aus dem Link geöffnet.", "Project opened from the link."],
@@ -193,18 +207,43 @@ const TEXT = {
   badFile: ["Das ist keine lesbare Scallion-Datei.", "This is not a readable Scallion file."],
   bigFile: ["Die Datei ist zu groß (über 5 MB).", "The file is too large (over 5 MB)."],
   badLink: ["Der Link ist unvollständig oder beschädigt.", "The link is incomplete or damaged."],
+  // Only in the desktop program
+  askSave: ["Änderungen an „{name}“ sichern?", "Save the changes to “{name}”?"],
+  askSaveOpen: ["Sie stehen noch in keiner Datei. Ohne Sichern findest du den Stand nur noch unter „Frühere Projekte“, bis neuere ihn verdrängen.", "They are not in a file yet. If you do not save, you will only find this version under “Earlier projects” until newer ones push it out."],
+  askSaveClose: ["Sie stehen noch in keiner Datei. Scallion merkt sich den letzten Stand auf diesem Rechner, sicher aufgehoben ist er aber erst in einer Datei.", "They are not in a file yet. Scallion remembers the last version on this computer, but only a file keeps it safe."],
+  askChanged: ["„{name}“ wurde inzwischen woanders geändert", "“{name}” was changed elsewhere in the meantime"],
+  askChangedText: ["Ein anderes Programm oder ein anderer Rechner hat die Datei verändert. Überschreibst du sie, gehen diese Änderungen verloren. Unter einem anderen Namen bleibt beides erhalten.", "Another program or computer has changed the file. If you overwrite it, those changes are lost. Under another name both are kept."],
+  askOverwrite: ["Überschreiben", "Overwrite"],
+  filesMissed: ["Es kann immer nur ein Projekt offen sein. Nicht geöffnet: {names}", "Only one project can be open at a time. Not opened: {names}"],
+  askDiscard: ["Nicht sichern", "Do not save"],
+  fileGone: ["Die Datei oder ihr Ordner ist nicht mehr da.", "The file or its folder is no longer there."],
+  fileDenied: ["Windows lässt das hier nicht zu. Vielleicht ist die Datei schreibgeschützt oder in einem anderen Programm offen. Nimm „Sichern unter“ und einen anderen Ort.", "Windows does not allow this here. The file may be write-protected or open in another program. Use “Save as” and another place."],
+  diskFull: ["Auf dem Laufwerk ist kein Platz mehr.", "There is no room left on the drive."],
+  dialogOpen: ["Es ist noch ein Fenster zum Öffnen oder Sichern offen.", "A window for opening or saving is still open."],
+  fileFailed: ["Mit der Datei hat etwas nicht geklappt. An der alten Datei wurde nichts geändert.", "Something went wrong with the file. The old file was not changed."],
+  linkFailed: ["Der Browser ließ sich nicht öffnen.", "The browser could not be opened."],
+  about: ["Über Scallion", "About Scallion"],
+  aboutText: ["Version {version}. Kein offizielles Projekt von Shallot.", "Version {version}. Not an official Shallot project."],
+  aboutSource: ["Scallion auf GitHub", "Scallion on GitHub"],
+  aboutShallot: ["Shallot auf GitHub", "Shallot on GitHub"],
+  aboutLicences: ["Lizenzen", "Licences"],
   dropFile: ["Datei hier loslassen", "Drop the file here"],
 
   // Share
   copyLink: ["Link zum ganzen Projekt kopieren", "Copy a link to the whole project"],
   copyLinkHint: ["Das Projekt steckt im Link selbst und wird nirgends hochgeladen.", "The project is inside the link itself and is not uploaded anywhere."],
+  shareFile: ["Als Datei zum Weitergeben", "As a file to pass on"],
+  shareFileHint: ["Die Datei öffnet sich im Programm und im Browser.", "The file opens in the program and in the browser."],
+  copyProject: ["Ganzes Projekt als Code kopieren", "Copy the whole project as a code"],
+  copyProjectHint: ["Ein langer Text. Wer ihn bekommt, fügt ihn unten ein.", "A long text. Whoever gets it pastes it below."],
   copyCode: ["Code der Auswahl kopieren", "Copy the code of the selection"],
   codeHint: ["Ein kurzer Code für ein einzelnes Bauwerk, auch für Spiele, die Scallion verwenden.", "A short code for one structure, also for games that use Scallion."],
   insertCode: ["Code einsetzen", "Insert a code"],
-  codeLabel: ["Code eines Bauwerks", "Code of a structure"],
+  codeLabel: ["Code oder Link einfügen", "Paste a code or link"],
   insert: ["Einsetzen", "Insert"],
   copied: ["Kopiert.", "Copied."],
   copyByHand: ["Kopiere den Text von Hand:", "Copy the text by hand:"],
+  longLinkApp: ["Kopiert. Der Code ist sehr lang ({n} Zeichen); manche Programme kürzen ihn. Eine Datei ist sicherer.", "Copied. The code is very long ({n} characters) and some programs cut it. A file is safer."],
   longLink: ["Kopiert. Der Link ist sehr lang ({n} Zeichen); manche Programme kürzen ihn. Eine Datei ist sicherer.", "Copied. The link is very long ({n} characters) and some programs cut it. A file is safer."],
   badCode: ["Dieser Code ist unvollständig oder beschädigt.", "This code is incomplete or damaged."],
   codeUnknownKit: ["Der Code braucht den Bausatz „{name}“, den du nicht hast.", "The code needs the kit “{name}”, which you do not have."],
@@ -240,6 +279,7 @@ const TEXT = {
   openingOffLine: ["Klicke näher an das ausgewählte Bauwerk.", "Click closer to the selected structure."],
   openingOffWall: ["Klicke auf die ausgewählte Wand.", "Click on the selected wall."],
   holeOutside: ["Die Stelle liegt außerhalb der Fläche.", "That place is outside the area."],
+  webglApp: ["Hier lassen sich keine 3D-Bilder zeigen. Ein neuer Treiber für die Grafikkarte hilft oft.", "3D pictures cannot be shown here. A new driver for the graphics card often helps."],
   webgl: ["Dein Browser kann hier keine 3D-Bilder zeigen. Schalte die Hardwarebeschleunigung ein oder nimm einen anderen Browser.", "Your browser cannot show 3D pictures here. Turn on hardware acceleration or try another browser."],
 
   // Warnings
@@ -378,8 +418,16 @@ export function setLanguage(next: Lang): void {
   }
 }
 
+let app = false;
+
+/** In the desktop program some texts differ: there "autosaveApp" takes the place of "autosave". */
+export function setApp(): void {
+  app = true;
+}
+
 export function t(key: Key, values: Record<string, string | number> = {}): string {
-  return TEXT[key][lang === "de" ? 0 : 1].replace(/\{(\w+)\}/g, (all, name: string) => (name in values ? String(values[name]) : all));
+  const own = `${key}App`;
+  return TEXT[app && own in TEXT ? (own as Key) : key][lang === "de" ? 0 : 1].replace(/\{(\w+)\}/g, (all, name: string) => (name in values ? String(values[name]) : all));
 }
 
 /** Text from a kit in the current language. */

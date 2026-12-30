@@ -13,6 +13,8 @@ const HEIGHT = 1.75;
 const EYE = 1.62;
 const STEP = 0.42;
 const CELL = 4;
+/** Seconds of one step of the calculation. */
+const TICK = 1 / 120;
 
 type Box = { c: Collider; inverse: Quat };
 
@@ -31,6 +33,10 @@ export class Walk {
   private readonly fingers = new Map<number, { x: number; y: number; startX: number; startY: number; move: boolean }>();
   private readonly stick = { x: 0, y: 0 };
   private jump = false;
+  /** Where the body was one step of the calculation ago, and the time that is still to be calculated. */
+  private readonly before = new THREE.Vector3();
+  private rest = 0;
+  private shown = "";
 
   constructor(view: View) {
     this.view = view;
@@ -109,9 +115,13 @@ export class Walk {
     }
     this.at.y = this.view.terrain.height(this.at.x, this.at.z);
     this.speedY = 0;
+    this.before.copy(this.at);
+    this.rest = 0;
+    this.shown = "";
+    this.view.stopPan();
     this.view.showOverlay(false);
     if (matchMedia("(pointer: fine)").matches) this.lock();
-    this.view.onFrame = (seconds) => this.step(seconds);
+    this.view.onFrame = (seconds) => this.frame(seconds);
   }
 
   end(): void {
@@ -203,7 +213,30 @@ export class Walk {
     return false;
   }
 
-  private step(seconds: number): boolean {
+  /**
+   * Walking is calculated in even steps, however often pictures are drawn, and the picture shows the
+   * place between the last two. So the way does not depend on the computer. Returns whether to draw.
+   */
+  private frame(seconds: number): boolean {
+    this.rest += seconds;
+    for (; this.rest >= TICK; this.rest -= TICK) {
+      this.before.copy(this.at);
+      this.step(TICK);
+    }
+    const { camera, target } = this.view;
+    camera.position.lerpVectors(this.before, this.at, this.rest / TICK);
+    camera.position.y += EYE;
+    const { x, y, z } = camera.position;
+    const shown = [x, y, z, this.yaw, this.pitch].map((v) => v.toFixed(4)).join();
+    if (shown === this.shown) return false;
+    this.shown = shown;
+    camera.rotation.set(this.pitch, this.yaw, 0, "YXZ");
+    camera.updateMatrixWorld();
+    target.set(x, target.y, z);
+    return true;
+  }
+
+  private step(seconds: number): void {
     const k = (code: string): number => (this.keys.has(code) ? 1 : 0);
     let side = k("KeyD") + k("ArrowRight") - k("KeyA") - k("ArrowLeft") + this.stick.x;
     let ahead = k("KeyW") + k("ArrowUp") - k("KeyS") - k("ArrowDown") - this.stick.y;
@@ -235,12 +268,5 @@ export class Walk {
       if (this.at.y < floor - STEP) this.at.y = floor;
       this.speedY = 0;
     } else this.at.y = y;
-    const { camera } = this.view;
-    const eye = this.at.y + EYE;
-    camera.position.set(this.at.x, eye, this.at.z);
-    camera.rotation.set(this.pitch, this.yaw, 0, "YXZ");
-    camera.updateMatrixWorld();
-    this.view.target.set(this.at.x, this.view.target.y, this.at.z);
-    return true;
   }
 }

@@ -1,2 +1,3 @@
-* text=auto
+# The same line ends on every computer: the tests compare texts, and so do the hashes of kits.
+* text=auto eol=lf
 *.cmd text eol=crlf

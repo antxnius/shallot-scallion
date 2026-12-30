@@ -84,7 +84,7 @@ function texture(name: string): THREE.DataTexture | null {
   return t;
 }
 
-type Look = "part" | "surface" | "ground" | "soft";
+export type Look = "part" | "surface" | "ground" | "soft";
 const cache = new Map<string, THREE.MeshLambertMaterial>();
 
 /** Shared materials: one per name in the palette and kind of use. */
@@ -111,20 +111,36 @@ export function material(name: string, look: Look): THREE.MeshLambertMaterial {
   return m;
 }
 
-function surface(m: LayoutMesh): THREE.Mesh {
+type SurfaceData = Pick<LayoutMesh, "positions" | "normals" | "uvs" | "colors" | "indices">;
+
+export function surfaceGeometry(m: SurfaceData): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute("position", new THREE.BufferAttribute(m.positions, 3));
   g.setAttribute("normal", new THREE.BufferAttribute(m.normals, 3));
   g.setAttribute("uv", new THREE.BufferAttribute(m.uvs, 2));
   g.setAttribute("color", new THREE.BufferAttribute(m.colors, 4));
   g.setIndex(new THREE.BufferAttribute(m.indices, 1));
+  return g;
+}
+
+/** How a surface is drawn. */
+export function lookOf(m: LayoutMesh): Look {
+  if (m.transparent) return "soft";
   // Upright surfaces are the cores of walls. Pulled forward, they would show through the stones.
-  let flat = true;
-  for (let i = 1; flat && i < m.normals.length; i += 3) flat = m.normals[i] > 0.5;
-  const mesh = new THREE.Mesh(g, material(m.material, m.transparent ? "soft" : flat ? "ground" : "surface"));
+  for (let i = 1; i < m.normals.length; i += 3) if (m.normals[i] <= 0.5) return "surface";
+  return "ground";
+}
+
+export function surface(geometry: THREE.BufferGeometry, like: LayoutMesh): THREE.Mesh {
+  const mesh = new THREE.Mesh(geometry, material(like.material, lookOf(like)));
   mesh.receiveShadow = true;
-  mesh.castShadow = !m.transparent;
+  mesh.castShadow = !like.transparent;
   return mesh;
+}
+
+/** The name of the material a part is drawn with. */
+export function partLook(def: PartDef): string {
+  return def.material ?? partMesh(def).material;
 }
 
 /** Everything of one structure: an instanced mesh per part, a mesh per surface. */
@@ -148,7 +164,7 @@ export function buildObject(layout: Layout, kit: Kit): THREE.Group {
     inst.receiveShadow = true;
     group.add(inst);
   }
-  for (const m of layout.meshes) group.add(surface(m));
+  for (const m of layout.meshes) group.add(surface(surfaceGeometry(m), m));
   return group;
 }
 

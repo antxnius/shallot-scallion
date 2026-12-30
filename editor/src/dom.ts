@@ -39,6 +39,17 @@ export function ask(title: string, text: string, keep: string, go: string, actio
   dialog.showModal();
 }
 
+/**
+ * Take over what is being typed. A field only reports its value when it is left, but saving with the
+ * keyboard or closing the window does not leave it. The field keeps the focus.
+ */
+export function commitField(): void {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return;
+  field.blur();
+  field.focus({ preventScroll: true });
+}
+
 /** Drawn icons on a 24 x 24 field, one stroke weight. */
 const ICONS = {
   undo: "M4 9h10a5.5 5.5 0 0 1 0 11H8M8 5 4 9l4 4",

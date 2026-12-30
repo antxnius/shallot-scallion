@@ -9,16 +9,46 @@ import { partLibrary } from "../../src/parts/index.ts";
 import { language } from "./i18n.ts";
 
 export type Format = "glb" | "glb-small" | "obj" | "json" | "csv";
+export type FileKind = "project" | "glb" | "obj" | "json" | "csv" | "kit" | "unread";
+
+/** What is written. An .obj file comes with its materials, which it knows by the name it was given. */
+export type Made = { data: string | Uint8Array; materials?: string };
+export type Make = (materialFile?: string) => Made;
+
+/** Brings a file to the user and returns the names, or null if the user changed their mind. */
+export type Deliver = (kind: FileKind, name: string, make: Make) => Promise<string[] | null>;
 
 const cache = new PartCache(partLibrary);
 
-export function download(name: string, data: string | Uint8Array, type: string): void {
+// With "application/json" some browsers would add their own ending to a project.
+const TYPES: Record<FileKind, string> = { project: "application/octet-stream", glb: "model/gltf-binary", obj: "text/plain", json: "application/json", csv: "text/csv", kit: "application/json", unread: "application/json" };
+
+function download(name: string, data: string | Uint8Array, type: string): void {
   const url = URL.createObjectURL(new Blob([data as BlobPart], { type }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+let deliver: Deliver = async (kind, name, make) => {
+  // The .obj names its material file, so blanks and special letters are best avoided.
+  const materialFile = "scallion.mtl";
+  const { data, materials } = make(materialFile);
+  download(name, data, TYPES[kind]);
+  if (materials === undefined) return [name];
+  download(materialFile, materials, "text/plain");
+  return [name, materialFile];
+};
+
+/** The desktop program asks for a place instead of downloading. */
+export function setDelivery(other: Deliver): void {
+  deliver = other;
+}
+
+export function saveAs(kind: FileKind, name: string, data: string): Promise<string[] | null> {
+  return deliver(kind, name, () => ({ data }));
 }
 
 /** A file name that works on every system. */
@@ -32,29 +62,22 @@ export function fileName(text: string): string {
   return clean || "scallion";
 }
 
-/** Write the structures and return the names of the files. */
-export function exportAs(format: Format, name: string, structures: Structure[]): string[] {
+/** Write the structures and return the names of the files, or null if the user changed their mind. */
+export function exportAs(format: Format, name: string, structures: Structure[]): Promise<string[] | null> {
   const base = fileName(name);
   const looks = partLooks();
   if (format === "glb" || format === "glb-small") {
-    const file = format === "glb" ? `${base}.glb` : `${base}-instanced.glb`;
-    download(file, toGlb(structures, { library: cache, looks, mode: format === "glb" ? "merged" : "instanced" }), "model/gltf-binary");
-    return [file];
+    const mode = format === "glb" ? "merged" : "instanced";
+    return deliver("glb", format === "glb" ? `${base}.glb` : `${base}-instanced.glb`, () => ({ data: toGlb(structures, { library: cache, looks, mode }) }));
   }
   if (format === "obj") {
-    // The .obj names its material file, so blanks and special letters are best avoided.
-    const mtlName = "scallion.mtl";
-    const { obj, mtl } = toObj(structures, { library: cache, looks, materialFile: mtlName });
-    download(`${base}.obj`, obj, "text/plain");
-    download(mtlName, mtl, "text/plain");
-    return [`${base}.obj`, mtlName];
+    return deliver("obj", `${base}.obj`, (materialFile) => {
+      const { obj, mtl } = toObj(structures, { library: cache, looks, materialFile });
+      return { data: obj, materials: mtl };
+    });
   }
-  if (format === "json") {
-    download(`${base}-layout.json`, JSON.stringify(toJson(structures)), "application/json");
-    return [`${base}-layout.json`];
-  }
-  const de = language() === "de";
+  if (format === "json") return deliver("json", `${base}-layout.json`, () => ({ data: JSON.stringify(toJson(structures)) }));
+  const separator = language() === "de" ? ";" : ",";
   // The mark at the start tells spreadsheets that this is UTF-8.
-  download(`${base}.csv`, `\uFEFF${toCsv(structures, { language: language(), separator: de ? ";" : "," })}`, "text/csv");
-  return [`${base}.csv`];
+  return deliver("csv", `${base}.csv`, () => ({ data: `\uFEFF${toCsv(structures, { language: language(), separator })}` }));
 }

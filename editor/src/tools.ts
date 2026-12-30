@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { buildCurve, sampleCurve } from "../../src/core/curve.ts";
 import { defaultParams } from "../../src/index.ts";
 import type { AreaShape, FaceOpening, FaceShape, Kit, LineOpening, LineShape, Params, Shape, SpotShape, Vec3 } from "../../src/index.ts";
+import { wheelZoom } from "./camera.ts";
 import { t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { makeItem, MAX_ITEMS, newSeed, ready } from "./project.ts";
@@ -58,7 +59,6 @@ export class Tools {
   private pinch: { x: number; y: number; size: number; angle: number } | null = null;
   private cursor: Vec3 | null = null;
   private pending: { x: number; y: number } | null = null;
-  private frame = 0;
   private free = false;
   /** Milliseconds the last preview took, and when. Heavy previews are made less often. */
   private cost = 0;
@@ -66,6 +66,7 @@ export class Tools {
 
   constructor(view: View) {
     this.view = view;
+    view.onInput = (now) => this.step(now);
     const c = view.canvas;
     c.addEventListener("pointerdown", (e) => this.down(e));
     c.addEventListener("pointermove", (e) => this.move(e));
@@ -80,8 +81,8 @@ export class Tools {
       (e) => {
         if (this.mode.type === "walk") return;
         e.preventDefault();
-        view.stopPan();
-        view.zoom(Math.exp(clamp(e.deltaY * (e.deltaMode === 1 ? 30 : 1), -300, 300) * 0.0011));
+        const { factor, glide } = wheelZoom(e);
+        view.zoom(factor, { x: e.clientX, y: e.clientY }, glide);
       },
       { passive: false },
     );
@@ -275,6 +276,8 @@ export class Tools {
 
   private down(e: PointerEvent): void {
     if (this.mode.type === "walk") return;
+    // A movement from before the press is no drag.
+    this.pending = null;
     this.view.stopPan();
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
@@ -287,6 +290,7 @@ export class Tools {
       if (this.press?.moved && (this.press.action === "handle" || this.press.action === "move")) store.seal();
       this.press = null;
       this.pinch = this.pinchState();
+      this.view.grab(this.pinch.x, this.pinch.y);
       this.view.setMarker(null);
       return;
     }
@@ -323,13 +327,10 @@ export class Tools {
     }
     if (this.pinch && this.pointers.size >= 2) {
       const now = this.pinchState();
-      this.view.shift(now.x - this.pinch.x, now.y - this.pinch.y);
-      this.view.zoom(this.pinch.size / now.size);
       let turn = now.angle - this.pinch.angle;
       if (turn > Math.PI) turn -= 2 * Math.PI;
       if (turn < -Math.PI) turn += 2 * Math.PI;
-      this.view.yaw += turn;
-      this.view.placeCamera();
+      this.view.drag(now.x, now.y, this.pinch.size / now.size, turn);
       this.pinch = now;
       return;
     }
@@ -340,27 +341,22 @@ export class Tools {
     }
     if (p.id !== e.pointerId) return;
     if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) < (p.touch ? 10 : 4)) return;
+    if (!p.moved && p.action === "pan") this.view.grab(p.x, p.y);
     p.moved = true;
     if (p.action === "camera" && before) this.view.orbit(e.clientX - before.x, e.clientY - before.y);
-    else if (p.action === "pan" && before) this.view.shift(e.clientX - before.x, e.clientY - before.y);
+    else if (p.action === "pan") this.view.drag(e.clientX, e.clientY);
     else this.later(e.clientX, e.clientY);
   }
 
   /** Handle pointer movements at most once per picture, slower if the preview is heavy. */
   private later(x: number, y: number): void {
     this.pending = { x, y };
-    if (!this.frame) this.frame = requestAnimationFrame(this.step);
   }
 
-  private readonly step = (now: number): void => {
-    this.frame = 0;
-    if (!this.pending) return;
-    if (this.cost > 24 && now - this.drawnAt < this.cost * 2) {
-      this.frame = requestAnimationFrame(this.step);
-      return;
-    }
+  private step(now: number): void {
+    if (!this.pending || (this.cost > 24 && now - this.drawnAt < this.cost * 2)) return;
     this.flush();
-  };
+  }
 
   private flush(): void {
     const at = this.pending;
@@ -371,14 +367,20 @@ export class Tools {
     if (p?.action === "handle") this.dragHandle(p, at.x, at.y);
     else if (p?.action === "move") this.dragItem(p, at.x, at.y);
     else this.hover({ clientX: at.x, clientY: at.y });
-    this.drawnAt = performance.now();
-    this.cost = this.drawnAt - started;
+    // The structures are built in a microtask that was asked for before this one (see Store.notify).
+    queueMicrotask(() => {
+      this.drawnAt = performance.now();
+      this.cost = this.drawnAt - started;
+    });
   }
 
   private up(e: PointerEvent): void {
     this.pointers.delete(e.pointerId);
     if (this.pinch) {
-      if (this.pointers.size < 2) this.pinch = null;
+      if (this.pointers.size < 2) {
+        this.pinch = null;
+        this.view.release();
+      }
       return;
     }
     const p = this.press;
@@ -393,8 +395,11 @@ export class Tools {
       else store.select(store.selected);
       return;
     }
+    if (p.moved && (p.action === "camera" || p.action === "pan")) {
+      this.view.release();
+      return;
+    }
     if (p.action === "camera") {
-      if (p.moved) return;
       if (this.mode.type !== "select") {
         this.canFinish ? this.finish() : this.escape();
         return;
@@ -415,6 +420,7 @@ export class Tools {
     this.pointers.delete(e.pointerId);
     if (this.pointers.size < 2) this.pinch = null;
     if (this.press?.id === e.pointerId) this.press = null;
+    this.view.stopPan();
     this.view.setMarker(null);
   }
 
@@ -443,8 +449,10 @@ export class Tools {
       return;
     }
     const from = m.kit.shape === "line" || m.kit.shape === "face" || m.how === "polygon" ? (m.points.at(-1) ?? null) : null;
+    const before = this.cursor;
     this.cursor = ground ? this.snap(ground, from, null, m.points.slice(0, m.kit.shape === "face" ? 0 : 1)) : null;
-    this.preview();
+    // On the grid the pointer often moves without anything changing.
+    if (!before || !this.cursor || before[0] !== this.cursor[0] || before[2] !== this.cursor[2]) this.preview();
   }
 
   private isSame(a: Vec3 | undefined | null, b: Vec3 | null): boolean {
@@ -766,8 +774,13 @@ export class Tools {
       }
       if (!end && snap.grid) [dx, dz] = [Math.round(dx / snap.gridSize) * snap.gridSize, Math.round(dz / snap.gridSize) * snap.gridSize];
     }
-    const from = p.item.shape;
-    store.changeItem(p.item.id, (i) => ({ ...i, shape: moveShape(from, dx, dz) }), "move");
+    const to = moveShape(p.item.shape, dx, dz);
+    store.changeItem(p.item.id, (i) => ({ ...i, shape: this.unlessSame(i.shape, to) }), "move");
+  }
+
+  /** On the grid the pointer often moves without anything changing. The old shape is not built again. */
+  private unlessSame(old: Shape, next: Shape): Shape {
+    return JSON.stringify(old) === JSON.stringify(next) ? old : next;
   }
 
   private dragHandle(p: Press, x: number, y: number): void {
@@ -776,7 +789,7 @@ export class Tools {
     // The shape as it was when the drag began; points keep their heights.
     let { shape } = item;
     const set = (next: Shape, focus?: Focus): void => {
-      if (store.changeItem(item.id, (i) => ({ ...i, shape: next }), "drag") && focus !== undefined) store.focus = focus;
+      if (store.changeItem(item.id, (i) => ({ ...i, shape: this.unlessSame(i.shape, next) }), "drag") && focus !== undefined) store.focus = focus;
     };
     if (drag.on === "height" && shape.type === "face") {
       const height = shape.height + (p.y - y) * this.view.pixel(p.handle!.position);

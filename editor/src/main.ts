@@ -7,14 +7,15 @@ import { fromShareCode, matchKit, toShareCode, createPlacement } from "../../src
 import { resolveParams } from "../../src/index.ts";
 import type { Kit } from "../../src/index.ts";
 import { demoProject } from "./demo.ts";
-import { button, h, icon, iconButton, mark } from "./dom.ts";
+import { button, commitField, h, icon, iconButton, mark } from "./dom.ts";
 import type { IconName } from "./dom.ts";
-import { download, exportAs, fileName } from "./exporting.ts";
+import type { Desktop } from "./desktop.ts";
+import { exportAs, fileName, saveAs } from "./exporting.ts";
 import type { Format } from "./exporting.ts";
 import { language, number, setLanguage, t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { changeShape, Costs, duplicate, Gallery, Inspector, itemName, kitName, Layers, newVariant } from "./panels.ts";
-import { emptyProject, findKit, fromFile, fromFragment, isBuiltin, makeItem, MAX_FILE, MAX_ITEMS, ready, toFile, toFragment } from "./project.ts";
+import { emptyProject, findKit, fragmentIn, fromFile, fromFragment, isBuiltin, makeItem, MAX_FILE, MAX_ITEMS, projectText, ready, toFragment } from "./project.ts";
 import type { Loaded, Project } from "./project.ts";
 import { mirrorShape, moveShape } from "./shapes.ts";
 import { store } from "./store.ts";
@@ -28,7 +29,26 @@ const app = document.getElementById("app")!;
 const touch = matchMedia("(pointer: coarse)");
 const small = matchMedia("(max-width: 899px)");
 
+/** Small notes of this browser that are not worth a setting. */
+const readFlag = (key: string): boolean => {
+  try {
+    return localStorage.getItem(key) !== null;
+  } catch {
+    return false;
+  }
+};
+const writeFlag = (key: string): void => {
+  try {
+    localStorage.setItem(key, "1");
+  } catch {
+    // Then the note comes again next time.
+  }
+};
+
 type Tab = "adjust" | "layers" | "material";
+
+/** Files and window of the desktop program. In a browser this is null, and the code is not even loaded. */
+const desk: Desktop | null = import.meta.env.MODE === "desktop" ? (await import("./desktop.ts")).desktop : null;
 
 class Editor {
   private readonly canvas = h("canvas", { class: "view", tabindex: "0" });
@@ -72,6 +92,7 @@ class Editor {
     this.tools.onMessage = (key, values) => this.toast(t(key, values));
     store.onRefused = ({ key, n }) => this.toast(t(key, { n }));
     this.view.onProgress = () => this.progress();
+    this.view.onSettled = () => this.showCounts();
     this.tools.onFinished = () => {
       if (small.matches) this.sheet = null;
     };
@@ -87,7 +108,10 @@ class Editor {
     this.keys();
     this.dropping();
     small.addEventListener("change", () => this.update());
-    addEventListener("pagehide", () => store.leave());
+    addEventListener("pagehide", () => {
+      commitField();
+      store.leave();
+    });
     addEventListener("storage", (e) => store.otherTab(e.key, e.newValue));
     addEventListener("hashchange", () => void this.openLink());
     this.view.placeCamera();
@@ -117,11 +141,11 @@ class Editor {
     this.unsaved = h("p", { class: "unsaved", hidden: true }, icon("warning"), h("span", { text: t("notSaved") }));
     this.notice = h("div", { class: "notice", hidden: true });
     this.noticeKey = "";
-    this.messages = h("div", { class: "messages" }, this.unsaved, this.notice, this.toasts);
+    this.messages = h("div", { class: "messages" }, this.unsaved, this.notice, this.slowHint(), this.toasts);
     this.bar = h("div", { class: "bar" });
     this.counts = h("dl", { class: "counts" });
     this.tabs = h("div", { class: "tabs", role: "tablist" });
-    this.welcome = h("div", { class: "welcome" }, h("p", { text: t(small.matches ? "hintEmptySmall" : "hintEmpty") }), button(t("startDemo"), { class: "primary", onclick: () => this.demo() }));
+    this.welcome = h("div", { class: "welcome" }, h("p", { text: t(small.matches ? "hintEmptySmall" : "hintEmpty") }), button(t("startDemo"), { class: "primary", onclick: () => this.leave(() => this.demo()) }));
 
     const tab = (id: Tab, label: Key, name: IconName): HTMLElement => h("button", { type: "button", role: "tab", id: `t-${id}`, "data-tab": id, "aria-controls": `tab-${id}`, onclick: () => { this.tab = id; this.update(); } }, icon(name), h("span", { text: t(label) }));
     this.tabs.append(tab("adjust", "adjust", "sliders"), tab("layers", "layers", "layers"), tab("material", "material", "shelf"));
@@ -218,6 +242,17 @@ class Editor {
     this.showBar();
   }
 
+  /** Tells once that the graphics card is not used, until it is closed. */
+  private slowHint(): HTMLElement | null {
+    const key = "scallion.slowHint";
+    if (!this.view.software || readFlag(key)) return null;
+    const text = h("p", { text: t("slowGraphics") });
+    // What to do about it is long, and on a phone it would cover the view.
+    const more = button(t("slowGraphicsMore"), { onclick: () => { text.textContent = t("slowGraphicsHelp"); more.remove(); } });
+    const el = h("div", { class: "toast", role: "status" }, text, more, iconButton(t("close"), "close", { onclick: () => { writeFlag(key); el.remove(); } }));
+    return el;
+  }
+
   private showCounts(): void {
     const c = this.view.counts();
     const row = (label: Key, v: number, hint?: Key): HTMLElement => h("div", { title: hint && t(hint) }, h("dt", { text: t(label) }), h("dd", { text: number(v) }));
@@ -306,13 +341,12 @@ class Editor {
   }
 
   private toggleTop(): void {
-    if (this.fromAbove && this.view.pitch > 1.4) Object.assign(this.view, this.fromAbove);
+    const { yaw, pitch } = this.view.heading;
+    if (this.fromAbove && pitch > 1.4) this.view.look(this.fromAbove.yaw, this.fromAbove.pitch);
     else {
-      this.fromAbove = { yaw: this.view.yaw, pitch: Math.min(0.9, this.view.pitch) };
-      this.view.pitch = 1.56;
-      this.view.yaw = 0;
+      this.fromAbove = { yaw, pitch: Math.min(0.9, pitch) };
+      this.view.look(0, 1.56);
     }
-    this.view.placeCamera();
   }
 
   private startWalk(): void {
@@ -416,18 +450,19 @@ class Editor {
       ...(small.matches ? [h("label", { class: "field rename" }, h("span", { text: t("projectName") }), name), h("hr")] : []),
       this.entry(t("openFile"), undefined, () => this.pickFile()),
       this.entry(t("saveFile"), undefined, () => this.saveFile()),
+      ...(desk ? [this.entry(t("saveFileAs"), undefined, () => this.saveFile(true))] : []),
       h("hr"),
-      this.entry(t("demo"), undefined, () => this.demo()),
-      this.entry(t("newProject"), undefined, () => this.replace(emptyProject(), t("loadedNew"))),
+      this.entry(t("demo"), undefined, () => this.leave(() => this.demo())),
+      this.entry(t("newProject"), undefined, () => this.leave(() => this.replace(emptyProject(), t("loadedNew")))),
       ...(earlier.length ? [h("hr"), h("h3", { text: t("previous") })] : []),
       ...earlier.map((p) =>
-        this.entry(p.name || t("unnamed"), undefined, () => {
+        this.entry(p.name || t("unnamed"), undefined, () => this.leave(() => {
           try {
             this.take(p.open(), t("loadedPrevious"), true);
           } catch {
             this.toast(t("badFile"));
           }
-        }, t("previousHint", { time: when(p.time), n: number(p.count) })),
+        }), t("previousHint", { time: when(p.time), n: number(p.count) })),
       ),
       ...(unread === null ? [] : [h("hr"), this.entry(t("unreadSave"), undefined, () => this.saveUnread(unread))]),
       h("p", { class: "hint", text: store.saved ? t("autosave") : t("notSaved") }),
@@ -439,14 +474,17 @@ class Editor {
     if (!item) this.exportScope = "all";
     const code = h("input", { type: "text", "aria-label": t("codeLabel"), placeholder: t("codeLabel"), autocomplete: "off", spellcheck: "false" });
     const insert = (): void => {
-      if (this.insertCode(code.value)) code.closest<HTMLElement>("[popover]")?.hidePopover();
+      if (this.insert(code.value)) code.closest<HTMLElement>("[popover]")?.hidePopover();
     };
     code.addEventListener("keydown", (e) => {
       if (e.key === "Enter") insert();
     });
-    const file = (label: Key, format: Format): HTMLElement => this.entry(t(label), undefined, () => this.export(format));
+    const file = (label: Key, format: Format): HTMLElement => this.entry(t(label), undefined, () => void this.export(format));
     return [
-      this.entry(t("copyLink"), "share", () => void this.copyLink(), t("copyLinkHint")),
+      // A link would lead into the program, where nobody else can follow it.
+      ...(desk
+        ? [this.entry(t("shareFile"), "share", () => this.saveFile(true), t("shareFileHint")), this.entry(t("copyProject"), "copy", () => void this.copyLink(), t("copyProjectHint"))]
+        : [this.entry(t("copyLink"), "share", () => void this.copyLink(), t("copyLinkHint"))]),
       item ? this.entry(t("copyCode"), "copy", () => void this.copyCode(), t("codeHint")) : null,
       h("form", { class: "code", onsubmit: (e: Event) => { e.preventDefault(); insert(); } }, code, button(t("insert"), { onclick: insert })),
       h("hr"),
@@ -478,8 +516,9 @@ class Editor {
           "section",
           {},
           h("h3", { text: t("helpKeys") }),
-          h("dl", { class: "keys" }, row(key(t("keyEnter")), "kFinish"), row(key("Esc"), "kEscape"), row(key(t("keyBack")), "kLast"), row(key(t("keyDelete")), "kDelete"), row(key(ctrl, "Z"), "undo"), row(key(ctrl, "Y"), "redo"), row(key(ctrl, "D"), "duplicate"), row(key(ctrl, "S"), "saveFile"), row(key("R"), "kTurn"), row(key("M"), "mirror"), row(key("N"), "variant"), row(key(t("keyArrows")), "kNudge"), row(key("F"), "kFrame"), row(key("T"), "kTop"), row(key("G"), "kGrid"), row(key("/"), "kSearch"), row(key("?"), "help"), row(key(shift, "W"), "walk")),
+          h("dl", { class: "keys" }, row(key(t("keyEnter")), "kFinish"), row(key("Esc"), "kEscape"), row(key(t("keyBack")), "kLast"), row(key(t("keyDelete")), "kDelete"), row(key(ctrl, "Z"), "undo"), row(key(ctrl, "Y"), "redo"), row(key(ctrl, "D"), "duplicate"), row(key(ctrl, "O"), "openFile"), row(key(ctrl, "S"), "saveFile"), desk && row(key(ctrl, shift, "S"), "saveFileAs"), row(key("R"), "kTurn"), row(key("M"), "mirror"), row(key("N"), "variant"), row(key(t("keyArrows")), "kNudge"), row(key("F"), "kFrame"), row(key("T"), "kTop"), row(key("G"), "kGrid"), row(key("/"), "kSearch"), row(key("?"), "help"), row(key(shift, "W"), "walk")),
         ),
+        desk?.about(),
       ),
     );
     dialog.addEventListener("close", () => dialog.remove());
@@ -493,12 +532,20 @@ class Editor {
   // -------------------------------------------------------------------------------------------
   // Projects
 
+  /** Go on to another project. The desktop program asks first if changes are in no file yet. */
+  private leave(go: () => void): void {
+    commitField();
+    if (desk) desk.leave(go);
+    else go();
+  }
+
   /** Put another project in place of the current one. It can be undone. */
   private replace(project: Project, message: string, own = false): void {
     const had = store.project.items.length > 0;
     this.tools.select();
     store.select(null);
     const kept = store.replace(project, own);
+    desk?.replaced(project, own);
     store.building(true);
     // Build at once, so that the camera knows where everything is.
     this.view.sync(store.project);
@@ -515,9 +562,7 @@ class Editor {
   }
 
   private saveUnread(text: string): void {
-    const name = "scallion-unread.json";
-    download(name, text, "application/json");
-    this.toast(t("exported", { name }));
+    void this.written(saveAs("unread", "scallion-unread.json", text));
   }
 
   private report(loaded: Loaded): void {
@@ -535,7 +580,9 @@ class Editor {
   }
 
   private pickFile(): void {
-    const input = h("input", { type: "file", accept: ".json,application/json" });
+    if (desk) return desk.open();
+    // Phones do not know the ending and would not let the file be chosen.
+    const input = h("input", { type: "file", accept: touch.matches ? undefined : ".scallion,.json,application/json" });
     input.addEventListener("change", () => {
       const file = input.files?.[0];
       if (file) void this.openFile(file);
@@ -546,16 +593,31 @@ class Editor {
   private async openFile(file: File): Promise<void> {
     if (file.size > MAX_FILE) return this.toast(t("bigFile"));
     try {
-      this.take(fromFile(JSON.parse(await file.text())), t("loaded"));
+      const loaded = fromFile(JSON.parse(await file.text()));
+      this.leave(() => this.take(loaded, t("loaded")));
     } catch {
       this.toast(t("badFile"));
     }
   }
 
-  private saveFile(): void {
-    const name = `${fileName(store.project.name || t("unnamed"))}.scallion.json`;
-    download(name, JSON.stringify(toFile(store.project), null, 1), "application/json");
-    this.toast(t("exported", { name }));
+  private saveFile(as = false): void {
+    commitField();
+    if (desk) return void desk.save(as);
+    const text = projectText(store.project);
+    if (text === null) return this.toast(t("bigFile"));
+    void this.written(saveAs("project", `${fileName(store.project.name || t("unnamed"))}.scallion`, text));
+  }
+
+  /** Report the files that were written, if the user did not change their mind. */
+  private async written(files: Promise<string[] | null>): Promise<boolean> {
+    try {
+      const names = await files;
+      if (names) this.toast(t("exported", { name: names.join(", ") }));
+      return names !== null;
+    } catch (e) {
+      this.toast(t("exportFailed", { why: e instanceof Error ? e.message : String(e) }));
+      return false;
+    }
   }
 
   private dropping(): void {
@@ -583,9 +645,13 @@ class Editor {
     const fragment = location.hash;
     // Take it out of the address, or reloading would bring back the old state.
     history.replaceState(null, "", location.pathname + location.search);
+    return this.openFragment(fragment);
+  }
+
+  private async openFragment(fragment: string): Promise<boolean> {
     try {
       const loaded = await fromFragment(fragment);
-      if (loaded) this.take(loaded, t("loadedLink"));
+      if (loaded) this.leave(() => this.take(loaded, t("loadedLink")));
       return loaded !== null;
     } catch {
       this.toast(t("badLink"));
@@ -610,7 +676,8 @@ class Editor {
 
   private async copyLink(): Promise<void> {
     if (!store.project.items.length) return this.toast(t("nothingToExport"));
-    const url = location.href.split("#")[0] + (await toFragment(store.project));
+    // In the desktop program the part after "#" is enough; it can be pasted here and in a browser.
+    const url = (desk ? "" : location.href.split("#")[0]) + (await toFragment(store.project));
     await this.copy(url, url.length > 8000 ? t("longLink", { n: number(url.length) }) : t("copied"));
   }
 
@@ -620,6 +687,14 @@ class Editor {
     if (!item || !kit) return;
     const code = toShareCode(createPlacement(ready(kit), item.shape, { seed: item.seed, params: item.params }));
     await this.copy(code, isBuiltin(kit.id) ? t("copied") : t("codeOwnKit", { name: kitName(kit) }));
+  }
+
+  /** Take over pasted text: a link or code of a whole project, or the code of one structure. */
+  private insert(text: string): boolean {
+    const fragment = fragmentIn(text);
+    if (fragment === null) return this.insertCode(text);
+    void this.openFragment(fragment);
+    return true;
   }
 
   private insertCode(text: string): boolean {
@@ -644,19 +719,14 @@ class Editor {
     return true;
   }
 
-  private export(format: Format): void {
+  private async export(format: Format): Promise<void> {
     const one = this.exportScope === "one" && store.selected;
     const list = [...this.view.built.values()].filter((b) => (one ? b.item.id === store.selected : !b.item.hidden));
     if (this.view.progress) return this.toast(t("stillBuilding"));
     if (!list.length) return this.toast(t("nothingToExport"));
-    try {
-      const files = exportAs(format, one ? itemName(list[0].item) : store.project.name || t("unnamed"), list.map((b) => ({ layout: b.layout, kit: ready(b.kit), name: itemName(b.item) })));
-      this.toast(t("exported", { name: files.join(", ") }));
-      const missing = one ? 0 : this.view.missing("many") + this.view.missing("held") + this.view.missing("shape");
-      if (missing) this.toast(t("exportPart", { n: number(missing) }));
-    } catch (e) {
-      this.toast(t("exportFailed", { why: e instanceof Error ? e.message : String(e) }));
-    }
+    const missing = one ? 0 : this.view.missing("many") + this.view.missing("held") + this.view.missing("shape");
+    const files = exportAs(format, one ? itemName(list[0].item) : store.project.name || t("unnamed"), list.map((b) => ({ layout: b.layout, kit: ready(b.kit), name: itemName(b.item) })));
+    if ((await this.written(files)) && missing) this.toast(t("exportPart", { n: number(missing) }));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -673,7 +743,8 @@ class Editor {
         e.preventDefault();
         go();
       };
-      if (ctrl && key === "s") return act(() => this.saveFile());
+      if (ctrl && key === "s") return act(() => this.saveFile(e.shiftKey));
+      if (ctrl && key === "o") return act(() => this.pickFile());
       if (typing) {
         if (key === "Escape") target.blur();
         return;
@@ -695,7 +766,7 @@ class Editor {
         const quarter = Math.round(this.view.yaw / (Math.PI / 2)) * (Math.PI / 2);
         const [c, s] = [Math.round(Math.cos(quarter)), Math.round(Math.sin(quarter))];
         if (store.item) changeShape((shape) => moveShape(shape, (right * c + down * s) * step, (-right * s + down * c) * step), "nudge");
-        else this.view.shift(-right * 40, -down * 40);
+        else this.view.slide(-right * 60, -down * 60);
       };
       const list: Record<string, () => void> = {
         Enter: () => this.tools.finish(),
@@ -737,6 +808,14 @@ class Editor {
     if (loaded) this.report({ ...loaded, skipped: 0 });
     if (!(await this.openLink()) && store.project.items.length) this.view.frame(null, false);
     store.notify();
+    await desk?.begin({
+      toast: (text) => this.toast(text),
+      show: (project, message) => this.take(project, message),
+      settle: (go) => {
+        this.walk.end();
+        this.workshop.settle(go);
+      },
+    });
   }
 }
 
@@ -749,3 +828,5 @@ try {
   console.error(e);
   app.replaceChildren(h("p", { class: "fatal", role: "alert", text: t("webgl") }));
 }
+// The window of the desktop program stays hidden until there is something to see.
+void desk?.show();

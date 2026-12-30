@@ -1,0 +1,71 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Scallion",
+  "mainBinaryName": "Scallion",
+  "version": "../package.json",
+  "identifier": "io.github.antxnius.scallion",
+  "build": {
+    "beforeDevCommand": "npm run desktop:page-dev",
+    "devUrl": "http://127.0.0.1:5190",
+    "beforeBuildCommand": "npm run desktop:page",
+    "frontendDist": "../dist/desktop",
+    "removeUnusedCommands": true
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "Scallion",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 720,
+        "minHeight": 520,
+        "center": true,
+        "visible": false,
+        "backgroundColor": "#eff0e8",
+        "dragDropEnabled": false,
+        "zoomHotkeysEnabled": false,
+        "browserAcceleratorKeys": false,
+        "generalAutofillEnabled": false
+      }
+    ],
+    "security": {
+      "capabilities": ["main"],
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "antxnius",
+    "homepage": "https://github.com/antxnius/shallot-scallion",
+    "copyright": "Copyright (c) antxnius",
+    "category": "GraphicsAndDesign",
+    "shortDescription": "Construction kits for games",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
+    "resources": {
+      "../LICENSE": "LICENSE.txt",
+      "../dist/desktop/THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt"
+    },
+    "fileAssociations": [
+      {
+        "ext": ["scallion"],
+        "name": "Scallion project",
+        "description": "Scallion project",
+        "mimeType": "application/json",
+        "role": "Editor"
+      }
+    ],
+    "windows": {
+      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "languages": ["English", "German"],
+        "displayLanguageSelector": false
+      }
+    }
+  }
+}

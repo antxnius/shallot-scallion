@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: LicenseRef-MITNC-1.1
+# Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
+
+# The casing of the desktop program: a window around the editor, and the way to files.
+# The version of the program is the one in package.json, see tauri.conf.json.
+[package]
+name = "scallion-desktop"
+description = "Scallion as a program for Windows"
+authors = ["antxnius"]
+license-file = "../LICENSE"
+edition = "2024"
+rust-version = "1.94"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+open = { version = "5.4.5", features = ["shellexecute-on-windows"] }
+rfd = { version = "0.18.0", default-features = false, features = ["common-controls-v6"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "=2.13.1", default-features = false, features = ["wry", "compression", "common-controls-v6"] }
+tauri-plugin-single-instance = "=2.5.5"
+tauri-plugin-window-state = "=2.5.1"
+tempfile = "3.27.0"
+
+# A small file and little memory matter more here than the last bit of speed: the work is done by the page.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
+
+[profile.dev]
+debug = false
+incremental = false
