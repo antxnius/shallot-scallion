@@ -1,0 +1,79 @@
+{
+  "name": "bausatz",
+  "version": "0.0.1",
+  "description": "Construction kits for games: draw a line, face or area and get a fence, wall, path, floor or roof made of many placed parts, by rule.",
+  "type": "module",
+  "private": true,
+  "author": "antxnius",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "bausatz": "./dist/cli/index.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./kits": {
+      "types": "./dist/kits/index.d.ts",
+      "default": "./dist/kits/index.js"
+    },
+    "./parts": {
+      "types": "./dist/parts/index.d.ts",
+      "default": "./dist/parts/index.js"
+    },
+    "./export": {
+      "types": "./dist/export/index.d.ts",
+      "default": "./dist/export/index.js"
+    },
+    "./shallot": {
+      "types": "./dist/adapters/shallot.d.ts",
+      "default": "./dist/adapters/shallot.js"
+    },
+    "./three": {
+      "types": "./dist/adapters/three.d.ts",
+      "default": "./dist/adapters/three.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "docs",
+    "LICENSE",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test \"test/**/*.test.ts\" \"editor/test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.core.json && tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "vite editor",
+    "build:editor": "vite build editor --base ./ --outDir ../dist/editor --emptyOutDir",
+    "check": "npm run typecheck && npm test && npm run build && npm run build:editor"
+  },
+  "peerDependencies": {
+    "@dylanebert/shallot": ">=0.11.3",
+    "three": ">=0.160.0"
+  },
+  "peerDependenciesMeta": {
+    "@dylanebert/shallot": {
+      "optional": true
+    },
+    "three": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@dylanebert/shallot": "0.11.3",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

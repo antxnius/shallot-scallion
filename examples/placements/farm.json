@@ -1,0 +1,8 @@
+{
+  "structures": [
+    { "name": "Road", "kit": "dirt-path", "shape": { "type": "line", "smooth": true, "points": [[-10, 0, 6], [2, 0, 5], [16, 0, 7]] }, "seed": 1 },
+    { "name": "Pasture", "kit": "wattle-fence", "shape": { "type": "line", "closed": true, "points": [[-8, 0, 2], [4, 0, 2], [4, 0, -8], [-8, 0, -8]] }, "seed": 2 },
+    { "name": "Boundary wall", "kit": "dry-stone-wall", "shape": { "type": "line", "points": [[-10, 0, 10], [6, 0, 10], [14, 0, 12]] }, "seed": 3 },
+    { "name": "House front", "kit": "timber-frame-wall", "shape": { "type": "face", "origin": [6, 0, 2], "length": 6, "height": 2.6, "openings": [{ "x": 2.5, "y": 0, "width": 1, "height": 2, "kind": "door" }] }, "seed": 4 }
+  ]
+}

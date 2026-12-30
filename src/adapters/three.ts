@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.1
+// Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
+
+// Shows layouts with three.js: one InstancedMesh per part, updated in place.
+
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DataTexture,
+  DynamicDrawUsage,
+  FrontSide,
+  Group,
+  DoubleSide,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  Mesh,
+  MeshStandardMaterial,
+  NearestFilter,
+  NearestMipmapLinearFilter,
+  RepeatWrapping,
+  RGBAFormat,
+  SRGBColorSpace,
+} from "three";
+import type { Material, Object3D } from "three";
+import type { Kit, Layout, LayoutMesh, LayoutPart, PartLibrary, PartMesh } from "../core/types.ts";
+import { prepareKit } from "../core/validate.ts";
+import type { PreparedKit } from "../core/validate.ts";
+import { lookOf, PartCache } from "../export/geometry.ts";
+import type { MaterialLooks, TextureImage } from "../export/geometry.ts";
+
+export type ThreeAssetsOptions = {
+  library: PartLibrary | PartCache;
+  looks?: MaterialLooks;
+  /** Supply own materials. They have to use vertex colours. The caller disposes them. */
+  material?: (name: string, transparent: boolean) => Material | undefined;
+};
+
+/** Geometry, materials and textures shared by any number of views. */
+export class ThreeAssets {
+  private readonly cache: PartCache;
+  private readonly options: ThreeAssetsOptions;
+  private readonly geometries = new Map<PartMesh, BufferGeometry>();
+  private readonly materials = new Map<string, Material>();
+  private readonly owned = new Set<Material>();
+  private readonly textures = new Map<TextureImage, DataTexture>();
+
+  constructor(options: ThreeAssetsOptions) {
+    this.options = options;
+    this.cache = options.library instanceof PartCache ? options.library : new PartCache(options.library);
+  }
+
+  part(kit: Kit | PreparedKit, name: string): PartMesh {
+    return this.cache.get(kit, name);
+  }
+
+  geometry(mesh: PartMesh): BufferGeometry {
+    let g = this.geometries.get(mesh);
+    if (!g) {
+      g = new BufferGeometry();
+      g.setAttribute("position", new BufferAttribute(mesh.positions, 3));
+      g.setAttribute("normal", new BufferAttribute(mesh.normals, 3));
+      g.setAttribute("uv", new BufferAttribute(mesh.uvs, 2));
+      g.setAttribute("color", new BufferAttribute(mesh.colors, 3));
+      g.setIndex(new BufferAttribute(mesh.indices, 1));
+      this.geometries.set(mesh, g);
+    }
+    return g;
+  }
+
+  material(name: string, transparent = false): Material {
+    const key = `${name}|${transparent}`;
+    let m = this.materials.get(key);
+    if (!m) {
+      m = this.options.material?.(name, transparent);
+      if (!m) {
+        const look = lookOf(this.options.looks, name);
+        const opacity = look.opacity ?? 1;
+        const blend = transparent || opacity < 1;
+        const map = look.texture ? this.texture(look.texture, look.smooth ?? false) : null;
+        m = new MeshStandardMaterial({
+          name,
+          color: map || !look.color ? new Color(1, 1, 1) : new Color(...look.color),
+          map,
+          roughness: look.roughness ?? 0.9,
+          metalness: look.metallic ?? 0,
+          opacity,
+          vertexColors: true,
+          transparent: blend,
+          // A see-through surface must not hide what is drawn after it.
+          depthWrite: !blend,
+          side: look.doubleSided ? DoubleSide : FrontSide,
+        });
+        this.owned.add(m);
+      }
+      this.materials.set(key, m);
+    }
+    return m;
+  }
+
+  private texture(image: TextureImage, smooth: boolean): DataTexture {
+    let t = this.textures.get(image);
+    if (!t) {
+      t = new DataTexture(new Uint8Array(image.data), image.width, image.height, RGBAFormat);
+      t.colorSpace = SRGBColorSpace;
+      t.wrapS = t.wrapT = RepeatWrapping;
+      t.magFilter = smooth ? LinearFilter : NearestFilter;
+      t.minFilter = smooth ? LinearMipmapLinearFilter : NearestMipmapLinearFilter;
+      t.generateMipmaps = true;
+      t.needsUpdate = true;
+      this.textures.set(image, t);
+    }
+    return t;
+  }
+
+  /** Frees everything. Dispose the views first. */
+  dispose(): void {
+    for (const g of this.geometries.values()) g.dispose();
+    for (const m of this.owned) m.dispose();
+    for (const t of this.textures.values()) t.dispose();
+    this.geometries.clear();
+    this.materials.clear();
+    this.owned.clear();
+    this.textures.clear();
+  }
+}
+
+export type ThreePick = { kind: "part" | "mesh"; name: string; index: number; node: string };
+
+type PartView = { mesh: InstancedMesh; capacity: number; source: PartMesh; layout: LayoutPart };
+
+/** One structure. Add `object` to the scene and call update() whenever the layout changes. */
+export class LayoutView {
+  readonly object = new Group();
+  private readonly assets: ThreeAssets;
+  private readonly parts = new Map<string, PartView>();
+  private surfaces: Mesh<BufferGeometry>[] = [];
+  private layout: Layout | null = null;
+  private readonly castShadow: boolean;
+  private readonly receiveShadow: boolean;
+
+  constructor(assets: ThreeAssets, options: { castShadow?: boolean; receiveShadow?: boolean } = {}) {
+    this.assets = assets;
+    this.castShadow = options.castShadow ?? true;
+    this.receiveShadow = options.receiveShadow ?? true;
+  }
+
+  /** Shows this layout. Meshes and buffers are kept where the size allows it, so this is cheap enough for dragging. */
+  update(layout: Layout, kit: Kit | PreparedKit): void {
+    if (layout === this.layout) return;
+    // Resolve everything first: if a part is missing, the old picture stays complete.
+    const ready = prepareKit(kit);
+    const sources = layout.parts.map((p) => this.assets.part(ready, p.part));
+    const wanted = new Set(layout.parts.map((p) => p.part));
+    for (const [name, view] of this.parts) if (!wanted.has(name)) this.dropPart(name, view);
+    layout.parts.forEach((part, i) => this.updatePart(part, sources[i]));
+    this.updateSurfaces(layout.meshes);
+    this.layout = layout;
+  }
+
+  private dropPart(name: string, view: PartView): void {
+    this.object.remove(view.mesh);
+    view.mesh.dispose();
+    this.parts.delete(name);
+  }
+
+  private updatePart(part: LayoutPart, source: PartMesh): void {
+    let view = this.parts.get(part.part);
+    if (view && (view.capacity < part.count || view.source !== source)) {
+      this.dropPart(part.part, view);
+      view = undefined;
+    }
+    if (!view) {
+      // Some room to grow, so that dragging does not create new buffers all the time.
+      const capacity = this.layout ? Math.ceil(part.count * 1.5) + 8 : part.count;
+      const mesh = new InstancedMesh(this.assets.geometry(source), this.assets.material(source.material), capacity);
+      mesh.name = part.part;
+      mesh.instanceColor = new InstancedBufferAttribute(new Float32Array(capacity * 3), 3);
+      mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+      mesh.instanceColor.setUsage(DynamicDrawUsage);
+      mesh.castShadow = this.castShadow;
+      mesh.receiveShadow = this.receiveShadow;
+      view = { mesh, capacity, source, layout: part };
+      this.parts.set(part.part, view);
+      this.object.add(mesh);
+    }
+    view.layout = part;
+    const { mesh } = view;
+    mesh.count = part.count;
+    writeMatrices(part, mesh.instanceMatrix.array as Float32Array);
+    (mesh.instanceColor!.array as Float32Array).set(part.tints);
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor!.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    mesh.boundingBox = null;
+  }
+
+  private updateSurfaces(meshes: readonly LayoutMesh[]): void {
+    while (this.surfaces.length > meshes.length) {
+      const old = this.surfaces.pop()!;
+      this.object.remove(old);
+      old.geometry.dispose();
+    }
+    meshes.forEach((m, i) => {
+      let view = this.surfaces[i];
+      if (!view) {
+        view = new Mesh(new BufferGeometry(), undefined);
+        view.receiveShadow = this.receiveShadow;
+        this.surfaces.push(view);
+        this.object.add(view);
+      }
+      view.name = m.material;
+      view.material = this.assets.material(m.material, m.transparent);
+      view.castShadow = this.castShadow && !m.transparent;
+      const same = view.geometry.getAttribute("position")?.array.length === m.positions.length && view.geometry.index?.array.length === m.indices.length;
+      if (!same) {
+        // The size of a GPU buffer is fixed, so other sizes need a new geometry.
+        view.geometry.dispose();
+        view.geometry = new BufferGeometry();
+      }
+      const g = view.geometry;
+      for (const [name, data, width] of [["position", m.positions, 3], ["normal", m.normals, 3], ["uv", m.uvs, 2], ["color", m.colors, 4]] as const) {
+        if (same) {
+          const attribute = g.getAttribute(name) as BufferAttribute;
+          (attribute.array as Float32Array).set(data);
+          attribute.needsUpdate = true;
+        } else g.setAttribute(name, new BufferAttribute(data.slice(), width));
+      }
+      if (same) {
+        (g.index!.array as Uint32Array).set(m.indices);
+        g.index!.needsUpdate = true;
+      } else g.setIndex(new BufferAttribute(m.indices.slice(), 1));
+      g.computeBoundingSphere();
+      g.boundingBox = null;
+    });
+  }
+
+  /** What a hit of three's Raycaster belongs to. Null if the object is not part of this view. */
+  identify(hit: { object: Object3D; instanceId?: number; faceIndex?: number | null }): ThreePick | null {
+    if (!this.layout) return null;
+    for (const [name, view] of this.parts) {
+      if (view.mesh !== hit.object || hit.instanceId === undefined) continue;
+      return { kind: "part", name, index: hit.instanceId, node: this.layout.nodes[view.layout.nodes[hit.instanceId]] };
+    }
+    const surface = this.surfaces.indexOf(hit.object as Mesh<BufferGeometry>);
+    if (surface < 0) return null;
+    const mesh = this.layout.meshes[surface];
+    return { kind: "mesh", name: mesh.material, index: hit.faceIndex ?? 0, node: this.layout.nodes[mesh.node] };
+  }
+
+  /** Removes the view from its parent and frees its buffers. The shared assets stay. */
+  dispose(): void {
+    for (const [name, view] of [...this.parts]) this.dropPart(name, view);
+    this.updateSurfaces([]);
+    this.object.removeFromParent();
+    this.layout = null;
+  }
+}
+
+/** Column-major 4 x 4 matrices, 16 values per instance. */
+export function writeMatrices(part: LayoutPart, out: Float32Array): void {
+  for (let i = 0; i < part.count; i++) {
+    const x = part.rotations[i * 4];
+    const y = part.rotations[i * 4 + 1];
+    const z = part.rotations[i * 4 + 2];
+    const w = part.rotations[i * 4 + 3];
+    const sx = part.scales[i * 3];
+    const sy = part.scales[i * 3 + 1];
+    const sz = part.scales[i * 3 + 2];
+    const o = i * 16;
+    out[o] = (1 - 2 * (y * y + z * z)) * sx;
+    out[o + 1] = 2 * (x * y + z * w) * sx;
+    out[o + 2] = 2 * (x * z - y * w) * sx;
+    out[o + 3] = 0;
+    out[o + 4] = 2 * (x * y - z * w) * sy;
+    out[o + 5] = (1 - 2 * (x * x + z * z)) * sy;
+    out[o + 6] = 2 * (y * z + x * w) * sy;
+    out[o + 7] = 0;
+    out[o + 8] = 2 * (x * z + y * w) * sz;
+    out[o + 9] = 2 * (y * z - x * w) * sz;
+    out[o + 10] = (1 - 2 * (x * x + y * y)) * sz;
+    out[o + 11] = 0;
+    out[o + 12] = part.positions[i * 3];
+    out[o + 13] = part.positions[i * 3 + 1];
+    out[o + 14] = part.positions[i * 3 + 2];
+    out[o + 15] = 1;
+  }
+}

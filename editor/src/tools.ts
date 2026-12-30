@@ -1,0 +1,903 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.1
+// Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
+
+// What the pointer does in the 3D view: drawing, selecting, moving points, openings and the camera.
+
+import * as THREE from "three";
+import { buildCurve, sampleCurve } from "../../src/core/curve.ts";
+import { defaultParams } from "../../src/index.ts";
+import type { AreaShape, FaceOpening, FaceShape, Kit, LineOpening, LineShape, Params, Shape, SpotShape, Vec3 } from "../../src/index.ts";
+import { t } from "./i18n.ts";
+import type { Key } from "./i18n.ts";
+import { makeItem, MAX_ITEMS, newSeed, ready } from "./project.ts";
+import type { Item } from "./project.ts";
+import { angleOf, distance, insideArea, measureOf, moveShape, nearestOn, rectangle, sampleShape, turnShape, wallBetween } from "./shapes.ts";
+import { store } from "./store.ts";
+import type { Focus } from "./store.ts";
+import { directionOf, faceEnd, footprint, spotPoint } from "./terrain.ts";
+import type { Handle, View } from "./view.ts";
+
+export type OpeningKind = "gate" | "gap" | "door" | "window";
+
+export type Mode =
+  | { type: "select" }
+  | { type: "draw"; kit: Kit; params: Params; seed: number; points: Vec3[]; how: "rectangle" | "polygon"; angle: number }
+  | { type: "opening"; kind: OpeningKind }
+  | { type: "hole"; start: Vec3 | null }
+  | { type: "walk" };
+
+const SELECT: Mode = { type: "select" };
+const BLUE = 0x9fd0ea;
+const YELLOW = 0xf2c25c;
+const cm = (v: number): number => Math.round(v * 100) / 100 || 0;
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
+type Press = {
+  id: number;
+  x: number;
+  y: number;
+  moved: boolean;
+  touch: boolean;
+  /** What a drag does. */
+  action: "camera" | "pan" | "handle" | "move" | "draw";
+  handle?: Handle;
+  item?: Item;
+  start?: Vec3 | null;
+};
+
+export class Tools {
+  mode: Mode = SELECT;
+  /** Length or size of what is being drawn, for the hint line. */
+  measure: { value: number; unit: "m" | "m²" } | null = null;
+  onMessage: (key: Key, values?: Record<string, number>) => void = () => {};
+  onFinished: (items: number) => void = () => {};
+
+  private readonly view: View;
+  private readonly pointers = new Map<number, { x: number; y: number }>();
+  private press: Press | null = null;
+  private pinch: { x: number; y: number; size: number; angle: number } | null = null;
+  private cursor: Vec3 | null = null;
+  private pending: { x: number; y: number } | null = null;
+  private frame = 0;
+  private free = false;
+  /** Milliseconds the last preview took, and when. Heavy previews are made less often. */
+  private cost = 0;
+  private drawnAt = 0;
+
+  constructor(view: View) {
+    this.view = view;
+    const c = view.canvas;
+    c.addEventListener("pointerdown", (e) => this.down(e));
+    c.addEventListener("pointermove", (e) => this.move(e));
+    c.addEventListener("pointerup", (e) => this.up(e));
+    c.addEventListener("pointercancel", (e) => this.cancel(e));
+    c.addEventListener("pointerleave", () => {
+      if (!this.press && this.mode.type !== "walk") this.hover(null);
+    });
+    c.addEventListener("contextmenu", (e) => e.preventDefault());
+    c.addEventListener(
+      "wheel",
+      (e) => {
+        if (this.mode.type === "walk") return;
+        e.preventDefault();
+        view.stopPan();
+        view.zoom(Math.exp(clamp(e.deltaY * (e.deltaMode === 1 ? 30 : 1), -300, 300) * 0.0011));
+      },
+      { passive: false },
+    );
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Modes
+
+  private setMode(mode: Mode): void {
+    this.mode = mode;
+    this.press = null;
+    this.measure = null;
+    this.view.showDraft(null);
+    this.view.setMarker(null);
+    this.refresh();
+    store.notify();
+  }
+
+  select(): void {
+    if (this.mode.type !== "select") this.setMode(SELECT);
+  }
+
+  draw(kit: Kit): void {
+    store.select(null);
+    this.cursor = null;
+    this.setMode({ type: "draw", kit, params: defaultParams(ready(kit).kit), seed: newSeed(), points: [], how: "rectangle", angle: 0 });
+  }
+
+  opening(kind: OpeningKind): void {
+    this.setMode({ type: "opening", kind });
+  }
+
+  hole(): void {
+    this.setMode({ type: "hole", start: null });
+  }
+
+  walk(): void {
+    this.setMode({ type: "walk" });
+    this.view.setHandles([]);
+    this.view.setGuides([]);
+  }
+
+  how(how: "rectangle" | "polygon"): void {
+    if (this.mode.type !== "draw") return;
+    this.mode = { ...this.mode, how, points: [] };
+    this.preview();
+    store.notify();
+  }
+
+  /** Escape: first drop what is half drawn, then leave the tool, then the selection. */
+  escape(): void {
+    const m = this.mode;
+    if (m.type === "draw" && m.points.length) {
+      this.mode = { ...m, points: [] };
+      this.preview();
+      store.notify();
+    } else if (m.type !== "select") this.select();
+    else if (store.focus) store.select(store.selected);
+    else store.select(null);
+  }
+
+  back(): void {
+    if (this.mode.type !== "draw" || !this.mode.points.length) return;
+    this.mode = { ...this.mode, points: this.mode.points.slice(0, -1) };
+    this.preview();
+    store.notify();
+  }
+
+  get canFinish(): boolean {
+    const m = this.mode;
+    if (m.type !== "draw") return false;
+    if (m.kit.shape === "line") return m.points.length >= 2;
+    return m.kit.shape === "area" && m.how === "polygon" && m.points.length >= 3;
+  }
+
+  /** Keep what has been drawn. */
+  finish(closed = false): void {
+    const m = this.mode;
+    if (m.type !== "draw") return;
+    if (this.canFinish) {
+      if (m.kit.shape === "line") this.add({ type: "line", points: m.points, ...(closed ? { closed: true } : {}) });
+      else this.add({ type: "area", points: m.points });
+    } else if (!m.points.length || m.kit.shape === "face") this.select();
+    else this.onMessage("needMorePoints");
+  }
+
+  private add(shape: Shape): void {
+    const m = this.mode;
+    if (m.type !== "draw") return;
+    if (store.project.items.length >= MAX_ITEMS) {
+      this.onMessage("tooMany", { n: MAX_ITEMS });
+      return;
+    }
+    const item = makeItem(m.kit, shape, m.seed, m.params);
+    if (!store.update((p) => ({ ...p, items: [...p.items, item] }))) return;
+    store.selected = item.id;
+    if (shape.type === "spot") {
+      // Spots are often placed several times in a row.
+      this.mode = { ...m, seed: newSeed() };
+      this.preview();
+    } else if (shape.type === "face") {
+      const [x, z] = faceEnd(shape);
+      this.mode = { ...m, points: [[cm(x), 0, cm(z)]], seed: newSeed() };
+      this.preview();
+    } else this.setMode(SELECT);
+    store.notify();
+    this.onFinished(store.project.items.length);
+  }
+
+  /** Place a ready-made example at the middle of the view, without drawing. Also works by keyboard. */
+  placeSample(): void {
+    const m = this.mode;
+    if (m.type !== "draw") return;
+    const { x, z } = this.view.target;
+    const shape = sampleShape(m.kit, Math.round(x * 2) / 2, Math.round(z * 2) / 2);
+    this.add(shape.type === "spot" ? { ...shape, angle: m.angle } : shape);
+    this.select();
+  }
+
+  turn(degrees: number): void {
+    const m = this.mode;
+    if (m.type === "draw" && m.kit.shape === "spot") {
+      this.mode = { ...m, angle: (m.angle + degrees + 360) % 360 };
+      this.preview();
+      store.notify();
+    } else if (store.item) store.changeItem(store.item.id, (i) => ({ ...i, shape: turnShape(i.shape, degrees) }), "turn");
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Snapping
+
+  private snapPoints(except: string | null): [number, number][] {
+    const out: [number, number][] = [];
+    for (const item of store.project.items) {
+      if (item.hidden || item.id === except) continue;
+      const s = item.shape;
+      if (s.type === "line" || s.type === "area") for (const p of s.points) out.push([p[0], p[2]]);
+      else for (const p of footprint(s)) out.push([p[0], p[2]]);
+      if (out.length > 4000) break;
+    }
+    return out;
+  }
+
+  /** Bring a place on the ground to the nearest end, angle or grid point. Alt switches this off. */
+  private snap(p: Vec3, from: Vec3 | null, except: string | null = null, own: Vec3[] = []): Vec3 {
+    const { snap } = store.settings;
+    this.view.setMarker(null);
+    if (this.free) return [cm(p[0]), 0, cm(p[2])];
+    const reach = clamp(this.view.pixel(new THREE.Vector3(p[0], this.view.terrain.height(p[0], p[2]), p[2])) * 14, 0.1, 1.5);
+    if (snap.ends || own.length) {
+      let best: [number, number] | null = null;
+      let near = reach;
+      for (const q of snap.ends ? this.snapPoints(except) : []) {
+        const d = distance(p[0], p[2], q[0], q[1]);
+        if (d < near) {
+          near = d;
+          best = q;
+        }
+      }
+      // The first point went to the grid itself, so clicking the same spot again must find it.
+      if (!best && snap.grid) near = Math.max(reach, snap.gridSize * 0.72);
+      for (const o of own) {
+        const d = distance(p[0], p[2], o[0], o[2]);
+        if (d < near) {
+          near = d;
+          best = [o[0], o[2]];
+        }
+      }
+      if (best) {
+        this.view.setMarker(best[0], best[1]);
+        return [cm(best[0]), 0, cm(best[1])];
+      }
+    }
+    const grid = (v: number): number => (snap.grid ? Math.round(v / snap.gridSize) * snap.gridSize : v);
+    if (snap.angle && from) {
+      const l = distance(from[0], from[2], p[0], p[2]);
+      const angle = angleOf(from[0], from[2], p[0], p[2]);
+      const nearest = Math.round(angle / 15) * 15;
+      // Close enough in degrees, and never far from where the pointer is.
+      if (l > 0.3 && Math.abs(angle - nearest) < 4 && (Math.abs(angle - nearest) * Math.PI * l) / 180 < 0.45) {
+        const [dx, dz] = directionOf(nearest % 360);
+        const length = Math.max(snap.grid ? snap.gridSize : 0.1, grid(l));
+        return [cm(from[0] + dx * length), 0, cm(from[2] + dz * length)];
+      }
+    }
+    return [cm(grid(p[0])), 0, cm(grid(p[2]))];
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Pointer
+
+  private down(e: PointerEvent): void {
+    if (this.mode.type === "walk") return;
+    this.view.stopPan();
+    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      this.view.canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // The pointer is already gone.
+    }
+    if (this.pointers.size === 2) {
+      // A second finger always moves the camera.
+      if (this.press?.moved && (this.press.action === "handle" || this.press.action === "move")) store.seal();
+      this.press = null;
+      this.pinch = this.pinchState();
+      this.view.setMarker(null);
+      return;
+    }
+    if (this.pointers.size > 2) return;
+    this.free = e.altKey;
+    const touch = e.pointerType === "touch";
+    const base = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, touch };
+    if (e.button === 1 || (e.button === 2 && e.shiftKey)) this.press = { ...base, action: "pan" };
+    else if (e.button === 2) this.press = { ...base, action: "camera" };
+    else if (this.mode.type !== "select") {
+      this.press = { ...base, action: "draw", start: null };
+      this.hover(e);
+      this.press.start = this.cursor;
+    } else {
+      const handle = this.view.handleAt(e.clientX, e.clientY, touch ? 30 : 16);
+      const item = store.item ?? undefined;
+      if (handle && item) this.press = { ...base, action: "handle", handle, item };
+      else {
+        const hit = item ? this.view.pick(e.clientX, e.clientY) : null;
+        const start = this.view.groundAt(e.clientX, e.clientY);
+        this.press = item && hit === item.id && start ? { ...base, action: "move", item, start } : { ...base, action: "camera" };
+      }
+    }
+  }
+
+  private move(e: PointerEvent): void {
+    if (this.mode.type === "walk") return;
+    this.free = e.altKey;
+    const known = this.pointers.get(e.pointerId);
+    const before = known ? { ...known } : null;
+    if (known) {
+      known.x = e.clientX;
+      known.y = e.clientY;
+    }
+    if (this.pinch && this.pointers.size >= 2) {
+      const now = this.pinchState();
+      this.view.shift(now.x - this.pinch.x, now.y - this.pinch.y);
+      this.view.zoom(this.pinch.size / now.size);
+      let turn = now.angle - this.pinch.angle;
+      if (turn > Math.PI) turn -= 2 * Math.PI;
+      if (turn < -Math.PI) turn += 2 * Math.PI;
+      this.view.yaw += turn;
+      this.view.placeCamera();
+      this.pinch = now;
+      return;
+    }
+    const p = this.press;
+    if (!p) {
+      if (e.pointerType !== "touch") this.later(e.clientX, e.clientY);
+      return;
+    }
+    if (p.id !== e.pointerId) return;
+    if (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) < (p.touch ? 10 : 4)) return;
+    p.moved = true;
+    if (p.action === "camera" && before) this.view.orbit(e.clientX - before.x, e.clientY - before.y);
+    else if (p.action === "pan" && before) this.view.shift(e.clientX - before.x, e.clientY - before.y);
+    else this.later(e.clientX, e.clientY);
+  }
+
+  /** Handle pointer movements at most once per picture, slower if the preview is heavy. */
+  private later(x: number, y: number): void {
+    this.pending = { x, y };
+    if (!this.frame) this.frame = requestAnimationFrame(this.step);
+  }
+
+  private readonly step = (now: number): void => {
+    this.frame = 0;
+    if (!this.pending) return;
+    if (this.cost > 24 && now - this.drawnAt < this.cost * 2) {
+      this.frame = requestAnimationFrame(this.step);
+      return;
+    }
+    this.flush();
+  };
+
+  private flush(): void {
+    const at = this.pending;
+    this.pending = null;
+    if (!at) return;
+    const started = performance.now();
+    const p = this.press;
+    if (p?.action === "handle") this.dragHandle(p, at.x, at.y);
+    else if (p?.action === "move") this.dragItem(p, at.x, at.y);
+    else this.hover({ clientX: at.x, clientY: at.y });
+    this.drawnAt = performance.now();
+    this.cost = this.drawnAt - started;
+  }
+
+  private up(e: PointerEvent): void {
+    this.pointers.delete(e.pointerId);
+    if (this.pinch) {
+      if (this.pointers.size < 2) this.pinch = null;
+      return;
+    }
+    const p = this.press;
+    if (!p || p.id !== e.pointerId) return;
+    this.flush();
+    this.press = null;
+    this.free = e.altKey;
+    if (p.action === "handle" || p.action === "move") {
+      this.view.setMarker(null);
+      if (p.moved) store.seal();
+      else if (p.handle) this.clickHandle(p.handle);
+      else store.select(store.selected);
+      return;
+    }
+    if (p.action === "camera") {
+      if (p.moved) return;
+      if (this.mode.type !== "select") {
+        this.canFinish ? this.finish() : this.escape();
+        return;
+      }
+      if (e.button === 0) store.select(this.view.pick(e.clientX, e.clientY));
+      return;
+    }
+    if (p.action === "draw") {
+      this.hover(e);
+      if (this.mode.type === "draw") this.drawUp(p);
+      else if (this.mode.type === "opening") this.placeOpening(e.clientX, e.clientY);
+      else if (this.mode.type === "hole") this.holeUp(p);
+      if (p.touch && this.mode.type === "draw" && this.mode.kit.shape !== "line") this.hover(null);
+    }
+  }
+
+  private cancel(e: PointerEvent): void {
+    this.pointers.delete(e.pointerId);
+    if (this.pointers.size < 2) this.pinch = null;
+    if (this.press?.id === e.pointerId) this.press = null;
+    this.view.setMarker(null);
+  }
+
+  private pinchState(): { x: number; y: number; size: number; angle: number } {
+    const [a, b] = [...this.pointers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, size: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), angle: Math.atan2(b.y - a.y, b.x - a.x) };
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Drawing
+
+  private hover(at: { clientX: number; clientY: number } | null): void {
+    const m = this.mode;
+    if (m.type === "select" || m.type === "walk") {
+      if (at) this.view.canvas.style.cursor = this.view.handleAt(at.clientX, at.clientY, 16) ? "grab" : "";
+      return;
+    }
+    if (m.type === "opening") {
+      this.showOpening(at ? this.openingAt(at.clientX, at.clientY, m.kind) : null);
+      return;
+    }
+    const ground = at ? this.view.groundAt(at.clientX, at.clientY) : null;
+    if (m.type === "hole") {
+      this.cursor = ground ? this.snap(ground, null) : null;
+      this.showHole();
+      return;
+    }
+    const from = m.kit.shape === "line" || m.kit.shape === "face" || m.how === "polygon" ? (m.points.at(-1) ?? null) : null;
+    this.cursor = ground ? this.snap(ground, from, null, m.points.slice(0, m.kit.shape === "face" ? 0 : 1)) : null;
+    this.preview();
+  }
+
+  private isSame(a: Vec3 | undefined | null, b: Vec3 | null): boolean {
+    return !!a && !!b && distance(a[0], a[2], b[0], b[2]) < 0.05;
+  }
+
+  private drawUp(p: Press): void {
+    const m = this.mode;
+    const at = this.cursor;
+    if (m.type !== "draw" || !at) return;
+    const start = p.moved && p.start && !this.isSame(p.start, at) ? p.start : null;
+    const { shape } = m.kit;
+    if (shape === "spot") {
+      this.add(this.spotAt(m.kit, at, m.angle));
+      return;
+    }
+    let points = m.points;
+    // Pulling starts where the pointer went down, if nothing has been drawn yet.
+    if (!points.length && start) points = [start];
+    const last = points.at(-1);
+    if (shape === "face") {
+      if (last && !this.isSame(last, at)) this.add(wallBetween(last, at, m.kit.defaultSize?.[1] ?? 2.4));
+      else if (last) this.select();
+      else this.setPoints([at]);
+      return;
+    }
+    if (shape === "area" && m.how === "rectangle") {
+      if (last && Math.abs(last[0] - at[0]) > 0.1 && Math.abs(last[2] - at[2]) > 0.1) this.add({ type: "area", points: rectangle(last, at) });
+      else if (!last) this.setPoints([at]);
+      return;
+    }
+    if (this.isSame(last, at)) {
+      if (this.canFinish) this.finish();
+      return;
+    }
+    if (points.length >= 3 && this.isSame(points[0], at)) {
+      this.finish(true);
+      return;
+    }
+    if (points.length >= 200) return this.onMessage("tooManyPoints");
+    this.setPoints([...points, at]);
+  }
+
+  private setPoints(points: Vec3[]): void {
+    if (this.mode.type !== "draw") return;
+    this.mode = { ...this.mode, points };
+    this.preview();
+    store.notify();
+  }
+
+  private spotAt(kit: Kit, at: Vec3, angle: number): SpotShape {
+    return { ...(sampleShape(kit, at[0], at[2]) as SpotShape), angle };
+  }
+
+  private preview(): void {
+    const m = this.mode;
+    if (m.type !== "draw") return;
+    const at = this.cursor;
+    const points = at && !this.isSame(m.points.at(-1), at) ? [...m.points, at] : m.points;
+    let shape: Shape | null = null;
+    let path = points;
+    if (m.kit.shape === "spot") shape = at ? this.spotAt(m.kit, at, m.angle) : null;
+    else if (m.kit.shape === "face") shape = m.points.length && at && !this.isSame(m.points[0], at) ? wallBetween(m.points[0], at, m.kit.defaultSize?.[1] ?? 2.4) : null;
+    else if (m.kit.shape === "line") {
+      const closing = m.points.length >= 3 && this.isSame(m.points[0], at);
+      if (points.length >= 2) shape = closing ? { type: "line", points: m.points, closed: true } : { type: "line", points };
+    } else if (m.how === "rectangle") {
+      if (m.points.length && at && Math.abs(m.points[0][0] - at[0]) > 0.1 && Math.abs(m.points[0][2] - at[2]) > 0.1) {
+        path = rectangle(m.points[0], at);
+        shape = { type: "area", points: path };
+        path = [...path, path[0]];
+      }
+    } else if (points.length >= 3) shape = { type: "area", points };
+    const layout = this.view.showDraft(shape ? m.kit : null, shape ?? undefined, { seed: m.seed, params: m.params });
+    const measure = shape && layout ? measureOf(shape) : null;
+    if (measure?.value !== this.measure?.value) {
+      this.measure = measure;
+      store.notify();
+    }
+    this.view.setGuides(shape?.type === "spot" || shape?.type === "face" ? this.view.outline(shape, BLUE) : path.length > 1 ? [{ points: path, color: BLUE }] : []);
+    this.view.setHandles([...m.points, ...(at ? [at] : [])].map((p, i) => ({ position: this.place(p), kind: "point", active: i === m.points.length, drag: { on: "none", index: i } })));
+  }
+
+  private place(p: Vec3, lift = 0.05): THREE.Vector3 {
+    return new THREE.Vector3(p[0], p[1] + this.view.terrain.height(p[0], p[2]) + lift, p[2]);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Holes and openings
+
+  private showHole(): void {
+    const m = this.mode;
+    if (m.type !== "hole") return;
+    const corners = m.start && this.cursor ? rectangle(m.start, this.cursor) : null;
+    const item = store.item;
+    this.view.setGuides([...(item ? this.view.outline(item.shape, BLUE) : []), ...(corners ? [{ points: [...corners, corners[0]], color: YELLOW }] : [])]);
+    this.view.setHandles(this.cursor ? [{ position: this.place(this.cursor), kind: "point", active: true, drag: { on: "none", index: 0 } }] : []);
+  }
+
+  private holeUp(p: Press): void {
+    const m = this.mode;
+    const at = this.cursor;
+    const item = store.item;
+    if (m.type !== "hole" || !at || item?.shape.type !== "area") return;
+    const start = m.start ?? (p.moved ? p.start : null);
+    if (!start) {
+      this.mode = { type: "hole", start: at };
+      this.showHole();
+      store.notify();
+      return;
+    }
+    if (Math.abs(start[0] - at[0]) < 0.1 || Math.abs(start[2] - at[2]) < 0.1) return;
+    const hole = rectangle(start, at);
+    const shape = item.shape;
+    if (!hole.some((q) => insideArea(shape, q[0], q[2]))) {
+      this.mode = { type: "hole", start: null };
+      this.onMessage("holeOutside");
+      return;
+    }
+    const holes = [...(shape.holes ?? []), hole];
+    if (store.changeItem(item.id, (i) => ({ ...i, shape: { ...shape, holes } }))) store.focus = { kind: "hole", index: holes.length - 1 };
+    this.setMode(SELECT);
+  }
+
+  /** Distance along a wall and height above its foot under the pointer. */
+  private onWall(shape: FaceShape, x: number, y: number): { along: number; up: number } | null {
+    const { origin: o, direction: d } = this.view.ray(x, y);
+    const [dx, dz] = directionOf(shape.angle ?? 0);
+    const [nx, nz] = [-dz, dx];
+    const speed = d.x * nx + d.z * nz;
+    if (Math.abs(speed) < 1e-4) return null;
+    const s = ((shape.origin[0] - o.x) * nx + (shape.origin[2] - o.z) * nz) / speed;
+    if (s <= 0) return null;
+    const foot = shape.origin[1] + this.view.groundOf(shape);
+    return { along: (o.x + d.x * s - shape.origin[0]) * dx + (o.z + d.z * s - shape.origin[2]) * dz, up: o.y + d.y * s - foot };
+  }
+
+  private openingAt(x: number, y: number, kind: OpeningKind): { shape: LineShape; opening: LineOpening } | { shape: FaceShape; opening: FaceOpening } | null {
+    const shape = store.item?.shape;
+    if (shape?.type === "line" && (kind === "gate" || kind === "gap")) {
+      const g = this.view.groundAt(x, y);
+      if (!g) return null;
+      const near = nearestOn(shape, g[0], g[2]);
+      const total = measureOf(shape).value;
+      const width = Math.min(kind === "gate" ? 1.4 : 1.2, total * 0.8);
+      if (near.away > 4) return null;
+      return { shape, opening: { at: cm(clamp(near.at, width / 2, total - width / 2)), width: cm(width), kind } };
+    }
+    if (shape?.type === "face" && kind !== "gate") {
+      const at = this.onWall(shape, x, y);
+      if (!at || at.along < -1.5 || at.along > shape.length + 1.5 || at.up < -2 || at.up > shape.height + 1.5) return null;
+      const width = Math.min(kind === "window" ? 0.9 : 1, shape.length * 0.8);
+      const height = Math.min(kind === "window" ? 0.9 : 2, shape.height - 0.2);
+      const left = clamp(at.along - width / 2, 0.1, Math.max(0.1, shape.length - width - 0.1));
+      const low = kind === "window" ? clamp(at.up - height / 2, 0.2, Math.max(0.2, shape.height - height - 0.2)) : 0;
+      return { shape, opening: { x: cm(left), y: cm(low), width: cm(width), height: cm(height), kind } };
+    }
+    return null;
+  }
+
+  private openingGuide(shape: LineShape | FaceShape, o: LineOpening | FaceOpening): Vec3[] {
+    if (shape.type === "face" && "x" in o) {
+      const foot = shape.origin[1] + this.view.groundOf(shape);
+      const corner = (along: number, up: number): Vec3 => {
+        const [x, z] = faceEnd(shape, along);
+        return [x, foot + up - this.view.terrain.height(x, z), z];
+      };
+      return [corner(o.x, o.y), corner(o.x + o.width, o.y), corner(o.x + o.width, o.y + o.height), corner(o.x, o.y + o.height), corner(o.x, o.y)];
+    }
+    if (shape.type !== "line" || !("at" in o)) return [];
+    const curve = buildCurve(shape.points, shape.closed === true, shape.smooth === true);
+    if (!curve) return [];
+    const [a, b] = [o.at - o.width / 2, o.at + o.width / 2].map((s) => sampleCurve(curve, clamp(s, 0, curve.total)));
+    return [[a.x, 0, a.z], [a.x, 1.2, a.z], [b.x, 1.2, b.z], [b.x, 0, b.z]];
+  }
+
+  private showOpening(found: ReturnType<Tools["openingAt"]>): void {
+    const item = store.item;
+    this.view.setHandles([]);
+    this.view.setGuides([...(item ? this.view.outline(item.shape, BLUE) : []), ...(found ? [{ points: this.openingGuide(found.shape, found.opening), color: YELLOW }] : [])]);
+  }
+
+  private placeOpening(x: number, y: number): void {
+    const m = this.mode;
+    const item = store.item;
+    if (m.type !== "opening" || !item) return;
+    const found = this.openingAt(x, y, m.kind);
+    if (!found) {
+      this.onMessage(item.shape.type === "line" ? "openingOffLine" : "openingOffWall");
+      return;
+    }
+    const { shape, opening } = found;
+    const span = (o: LineOpening | FaceOpening): [number, number] => ("at" in o ? [o.at - o.width / 2, o.at + o.width / 2] : [o.x, o.x + o.width]);
+    const [a, b] = span(opening);
+    const list: (LineOpening | FaceOpening)[] = shape.openings ?? [];
+    if (list.some((o) => span(o)[0] < b + 0.05 && span(o)[1] > a - 0.05)) {
+      this.onMessage("openingTaken");
+      return;
+    }
+    const openings = [...list, opening];
+    if (store.changeItem(item.id, (i) => ({ ...i, shape: { ...shape, openings } as Shape }))) store.focus = { kind: "opening", index: openings.length - 1 };
+    this.setMode(SELECT);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Editing the selected structure
+
+  /** Handles and outline of the selection. Called whenever the project or selection changes. */
+  refresh(): void {
+    const m = this.mode;
+    if (m.type === "draw") return this.preview();
+    if (m.type !== "select") {
+      if (m.type === "hole") this.showHole();
+      else if (m.type === "opening") this.showOpening(null);
+      return;
+    }
+    const item = store.item;
+    if (!item || item.hidden) {
+      this.view.setHandles([]);
+      this.view.setGuides([]);
+      return;
+    }
+    const { shape } = item;
+    const { focus } = store;
+    const handles: Handle[] = [];
+    const guides = this.view.outline(shape, BLUE);
+    const isFocus = (kind: "point" | "opening" | "hole", index: number): boolean => focus?.kind === kind && focus.index === index;
+    const middle = (a: Vec3, b: Vec3): Vec3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+    if (shape.type === "line" || shape.type === "area") {
+      const loop = shape.type === "area" || shape.closed === true;
+      const n = shape.points.length;
+      shape.points.forEach((p, index) => handles.push({ position: this.place(p), kind: "point", active: isFocus("point", index), drag: { on: "point", index } }));
+      if (n <= 80) for (let index = 0; index < (loop ? n : n - 1); index++) handles.push({ position: this.place(middle(shape.points[index], shape.points[(index + 1) % n])), kind: "add", drag: { on: "add", index } });
+    }
+    if (shape.type === "area") {
+      (shape.holes ?? []).forEach((hole, h) => hole.forEach((p, index) => handles.push({ position: this.place(p), kind: "point", active: isFocus("hole", h), drag: { on: `hole:${h}`, index } })));
+    }
+    if (shape.type === "line" && shape.openings) {
+      const curve = buildCurve(shape.points, shape.closed === true, shape.smooth === true);
+      shape.openings.forEach((o, index) => {
+        if (!curve) return;
+        const p = sampleCurve(curve, clamp(o.at, 0, curve.total));
+        handles.push({ position: this.place([p.x, 1.35, p.z]), kind: "opening", active: isFocus("opening", index), drag: { on: "opening", index } });
+        if (isFocus("opening", index)) guides.push({ points: this.openingGuide(shape, o), color: YELLOW });
+      });
+    }
+    if (shape.type === "face") {
+      const foot = shape.origin[1] + this.view.groundOf(shape);
+      const at = (along: number, up: number): THREE.Vector3 => {
+        const [x, z] = faceEnd(shape, along);
+        return new THREE.Vector3(x, foot + up, z);
+      };
+      handles.push({ position: at(0, 0.05), kind: "point", drag: { on: "start", index: 0 } });
+      handles.push({ position: at(shape.length, 0.05), kind: "point", drag: { on: "end", index: 1 } });
+      handles.push({ position: at(shape.length / 2, shape.height + 0.15), kind: "size", drag: { on: "height", index: 0 } });
+      (shape.openings ?? []).forEach((o, index) => {
+        handles.push({ position: at(o.x + o.width / 2, o.y + o.height / 2), kind: "opening", active: isFocus("opening", index), drag: { on: "opening", index } });
+        if (isFocus("opening", index)) guides.push({ points: this.openingGuide(shape, o), color: YELLOW });
+      });
+    }
+    if (shape.type === "spot") {
+      const foot = shape.position[1] + this.view.groundOf(shape);
+      const at = (u: number, v: number, up: number): THREE.Vector3 => {
+        const [x, z] = spotPoint(shape, u, v);
+        return new THREE.Vector3(x, foot + up, z);
+      };
+      const [a, b] = [shape.size[0] / 2, shape.size[2] / 2];
+      ([[a, b], [-a, b], [a, -b], [-a, -b]] as const).forEach(([u, v], index) => handles.push({ position: at(u, v, 0.05), kind: "size", drag: { on: "size", index } }));
+      handles.push({ position: at(0, b + 0.9, 0.05), kind: "turn", drag: { on: "turn", index: 0 } });
+      const [x0, z0] = spotPoint(shape, 0, b);
+      const [x1, z1] = spotPoint(shape, 0, b + 0.9);
+      guides.push({ points: [[x0, shape.position[1], z0], [x1, shape.position[1], z1]], color: YELLOW });
+    }
+    this.view.setHandles(handles);
+    this.view.setGuides(guides);
+  }
+
+  private clickHandle(handle: Handle): void {
+    const { on, index } = handle.drag;
+    if (on === "add") this.insertPoint(index);
+    else if (on === "point") store.select(store.selected, { kind: "point", index });
+    else if (on === "opening") store.select(store.selected, { kind: "opening", index });
+    else if (on.startsWith("hole:")) store.select(store.selected, { kind: "hole", index: Number(on.slice(5)) });
+  }
+
+  private insertPoint(index: number): void {
+    const item = store.item;
+    if (!item || (item.shape.type !== "line" && item.shape.type !== "area")) return;
+    const { points } = item.shape;
+    const [a, b] = [points[index], points[(index + 1) % points.length]];
+    const p: Vec3 = [cm((a[0] + b[0]) / 2), cm((a[1] + b[1]) / 2), cm((a[2] + b[2]) / 2)];
+    const shape = { ...item.shape, points: [...points.slice(0, index + 1), p, ...points.slice(index + 1)] };
+    if (store.changeItem(item.id, (i) => ({ ...i, shape }))) store.focus = { kind: "point", index: index + 1 };
+  }
+
+  private dragItem(p: Press, x: number, y: number): void {
+    const at = this.view.groundAt(x, y);
+    if (!at || !p.start || !p.item) return;
+    let [dx, dz] = [at[0] - p.start[0], at[2] - p.start[2]];
+    if (!this.free) {
+      const { snap } = store.settings;
+      let end = false;
+      this.view.setMarker(null);
+      if (snap.ends) {
+        // If one of the own corners comes close to a foreign one, both meet.
+        const others = this.snapPoints(p.item.id);
+        let near = clamp(this.view.pixel(this.view.target) * 14, 0.1, 1);
+        for (const q of footprint(p.item.shape).slice(0, 200)) {
+          for (const o of others) {
+            const d = distance(q[0] + at[0] - p.start[0], q[2] + at[2] - p.start[2], o[0], o[1]);
+            if (d < near) {
+              near = d;
+              end = true;
+              [dx, dz] = [o[0] - q[0], o[1] - q[2]];
+              this.view.setMarker(o[0], o[1]);
+            }
+          }
+        }
+      }
+      if (!end && snap.grid) [dx, dz] = [Math.round(dx / snap.gridSize) * snap.gridSize, Math.round(dz / snap.gridSize) * snap.gridSize];
+    }
+    const from = p.item.shape;
+    store.changeItem(p.item.id, (i) => ({ ...i, shape: moveShape(from, dx, dz) }), "move");
+  }
+
+  private dragHandle(p: Press, x: number, y: number): void {
+    const item = p.item!;
+    const drag = p.handle!.drag;
+    // The shape as it was when the drag began; points keep their heights.
+    let { shape } = item;
+    const set = (next: Shape, focus?: Focus): void => {
+      if (store.changeItem(item.id, (i) => ({ ...i, shape: next }), "drag") && focus !== undefined) store.focus = focus;
+    };
+    if (drag.on === "height" && shape.type === "face") {
+      const height = shape.height + (p.y - y) * this.view.pixel(p.handle!.position);
+      const step = store.settings.snap.grid && !this.free ? 0.1 : 0.01;
+      set({ ...shape, height: cm(clamp(Math.round(height / step) * step, 0.3, 30)) });
+      return;
+    }
+    if (drag.on === "opening") {
+      if (shape.type === "face") {
+        const at = this.onWall(shape, x, y);
+        const o = shape.openings![drag.index];
+        if (!at) return;
+        const left = cm(clamp(at.along - o.width / 2, 0, Math.max(0, shape.length - o.width)));
+        const low = o.kind === "door" ? o.y : cm(clamp(at.up - o.height / 2, 0, Math.max(0, shape.height - o.height)));
+        set({ ...shape, openings: shape.openings!.map((q, i) => (i === drag.index ? { ...q, x: left, y: low } : q)) }, { kind: "opening", index: drag.index });
+      } else if (shape.type === "line") {
+        const g = this.view.groundAt(x, y);
+        const o = shape.openings![drag.index];
+        if (!g) return;
+        const total = measureOf(shape).value;
+        const at = cm(clamp(nearestOn(shape, g[0], g[2]).at, Math.min(o.width, total) / 2, total - Math.min(o.width, total) / 2));
+        set({ ...shape, openings: shape.openings!.map((q, i) => (i === drag.index ? { ...q, at } : q)) }, { kind: "opening", index: drag.index });
+      }
+      return;
+    }
+    const ground = this.view.groundAt(x, y);
+    if (!ground) return;
+    if (shape.type === "line" || shape.type === "area") {
+      if (drag.on.startsWith("hole:") && shape.type === "area") {
+        const h = Number(drag.on.slice(5));
+        const to = this.snap(ground, null, item.id);
+        const holes = shape.holes!.map((hole, i) => (i === h ? hole.map((q, k): Vec3 => (k === drag.index ? to : q)) : hole));
+        set({ ...shape, holes }, { kind: "hole", index: h });
+        return;
+      }
+      let points = shape.points;
+      let index = drag.index;
+      if (drag.on === "add") {
+        const [a, b] = [points[index], points[(index + 1) % points.length]];
+        points = [...points.slice(0, index + 1), [cm((a[0] + b[0]) / 2), cm((a[1] + b[1]) / 2), cm((a[2] + b[2]) / 2)], ...points.slice(index + 1)];
+        index += 1;
+      }
+      const loop = shape.type === "area" || shape.closed === true;
+      const from = index > 0 ? points[index - 1] : loop ? points[points.length - 1] : (points[1] ?? null);
+      const to = this.snap(ground, from, item.id);
+      to[1] = points[index][1];
+      const moved = points.map((q, i) => (i === index ? to : q));
+      set({ ...shape, points: moved } as LineShape | AreaShape, { kind: "point", index });
+      return;
+    }
+    if (shape.type === "face") {
+      const [ex, ez] = faceEnd(shape);
+      const start = shape.origin;
+      const end: Vec3 = [ex, shape.origin[1], ez];
+      const fixed = drag.on === "start" ? end : start;
+      const to = this.snap(ground, fixed, item.id);
+      to[1] = shape.origin[1];
+      if (distance(to[0], to[2], fixed[0], fixed[2]) < 0.2) return;
+      const wall = drag.on === "start" ? wallBetween(to, end, shape.height) : wallBetween(start, to, shape.height);
+      const shift = drag.on === "start" ? wall.length - shape.length : 0;
+      const openings = shape.openings?.map((o) => ({ ...o, x: cm(Math.max(0, o.x + shift)) }));
+      set({ ...wall, ...(openings ? { openings } : {}) });
+      return;
+    }
+    const [cx, cz] = [shape.position[0], shape.position[2]];
+    if (drag.on === "turn") {
+      let angle = angleOf(cx, cz, ground[0], ground[2]) + 90;
+      if (store.settings.snap.angle && !this.free) angle = Math.round(angle / 15) * 15;
+      set({ ...shape, angle: ((angle % 360) + 360) % 360 });
+    } else if (drag.on === "size") {
+      const [dx, dz] = directionOf(shape.angle ?? 0);
+      const [px, pz] = [ground[0] - cx, ground[2] - cz];
+      const step = store.settings.snap.grid && !this.free ? 0.1 : 0.01;
+      const size = (v: number): number => cm(clamp(Math.round((Math.abs(v) * 2) / step) * step, 0.2, 60));
+      shape = { ...shape, size: [size(px * dx + pz * dz), shape.size[1], size(-px * dz + pz * dx)] };
+      set(shape);
+    }
+  }
+
+  /** Delete the chosen point, opening or hole, otherwise the whole structure. */
+  remove(): void {
+    const item = store.item;
+    if (!item) return;
+    const { focus } = store;
+    const { shape } = item;
+    if (focus?.kind === "point" && (shape.type === "line" || shape.type === "area")) {
+      if (shape.points.length <= (shape.type === "line" ? 2 : 3)) {
+        this.onMessage("lastPoints");
+        return;
+      }
+      store.focus = null;
+      const points = shape.points.filter((_, i) => i !== focus.index);
+      store.changeItem(item.id, (i) => ({ ...i, shape: { ...shape, points } }));
+    } else if (focus?.kind === "opening" && (shape.type === "line" || shape.type === "face")) {
+      store.focus = null;
+      const openings = (shape.openings as (LineOpening | FaceOpening)[]).filter((_, i) => i !== focus.index);
+      store.changeItem(item.id, (i) => ({ ...i, shape: { ...shape, openings } as Shape }));
+    } else if (focus?.kind === "hole" && shape.type === "area") {
+      store.focus = null;
+      store.changeItem(item.id, (i) => ({ ...i, shape: { ...shape, holes: shape.holes!.filter((_, k) => k !== focus.index) } }));
+    } else {
+      store.update((p) => ({ ...p, items: p.items.filter((i) => i.id !== item.id) }));
+    }
+  }
+
+  /** One sentence for the current step. */
+  hint(): string {
+    const m = this.mode;
+    if (m.type === "walk") return t("hintWalk");
+    if (m.type === "hole") return t(m.start ? "hintHoleEnd" : "hintHole");
+    if (m.type === "opening") return t(store.item?.shape.type === "face" ? "hintOpeningWall" : "hintOpeningLine");
+    if (m.type === "draw") {
+      const n = m.points.length;
+      if (m.kit.shape === "spot") return t("hintSpot");
+      if (m.kit.shape === "face") return t(n ? "hintFaceEnd" : "hintFace");
+      if (m.kit.shape === "line") return t(n === 0 ? "hintLine" : n === 1 ? "hintLineNext" : "hintLineMore");
+      if (m.how === "rectangle") return t(n ? "hintRectangleEnd" : "hintRectangle");
+      return t(n === 0 ? "hintPolygon" : n < 3 ? "hintPolygonNext" : "hintPolygonMore");
+    }
+    if (!store.project.items.length) return t("hintEmpty");
+    if (!store.item) return t("hintSelect");
+    return t(store.focus?.kind === "point" ? "hintPoint" : store.focus?.kind === "opening" ? "hintOpening" : store.item.shape.type === "face" ? "hintSelectedWall" : store.item.shape.type === "spot" ? "hintSelectedSpot" : "hintSelected");
+  }
+}
