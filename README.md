@@ -5,8 +5,8 @@ English | [Deutsch](README.de.md)
 
 # Scallion for Shallot
 
-A tool for [Shallot](https://github.com/dylanebert/shallot) to build fences, walls, paths and houses. It also works
-without Shallot, for example with three.js.
+A procedural generator for fences, walls, paths and houses, made for [Shallot](https://github.com/dylanebert/shallot).
+It also works without Shallot, for example with three.js.
 
 ![Scallion with the sample yard](https://raw.githubusercontent.com/antxnius/shallot-scallion/main/docs/images/yard.png)
 

@@ -1,7 +1,7 @@
 {
   "name": "@antxnius/scallion",
   "version": "0.0.6",
-  "description": "Construction kits for games: draw a line, face or area and get a fence, wall, path, floor or roof made of many placed parts, by rule.",
+  "description": "Procedural generator for fences, walls, paths and houses in games. Made for the Shallot engine, also works with three.js. Unofficial.",
   "type": "module",
   "private": true,
   "author": "antxnius",
