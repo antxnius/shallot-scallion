@@ -82,9 +82,10 @@ export class Builder {
     }
   }
 
-  warn(code: WarningCode, node: number, message: () => string): void {
+  /** Equal warnings of one node are counted. `about` keeps those apart that concern different things. */
+  warn(code: WarningCode, node: number, message: () => string, about = ""): void {
     const id = this.nodeIds[node] ?? "";
-    const key = `${code} ${id}`;
+    const key = `${code} ${id} ${about}`;
     const old = this.warnings.get(key);
     if (old) old.count++;
     else this.warnings.set(key, { code, node: id, message: message(), count: 1 });

@@ -8,9 +8,13 @@ import { test } from "node:test";
 import { demoProject as yard } from "../src/demo.ts";
 import { Documents } from "../src/documents.ts";
 import { setApp, setLanguage, t } from "../src/i18n.ts";
-import { emptyProject, fragmentIn, fromFile, fromFragment, MAX_FILE, projectText, toFile, toFragment } from "../src/project.ts";
+import { emptyProject, findKit, fragmentIn, fromFile, fromFragment, MAX_FILE, projectText, ready, toFile, toFragment } from "../src/project.ts";
 import type { Project } from "../src/project.ts";
 import { Store } from "../src/store.ts";
+import * as editorGround from "../src/terrain.ts";
+import { Collection, generate } from "../../src/index.ts";
+import { builtinKits } from "../../src/kits/index.ts";
+import * as shared from "../../src/project/index.ts";
 
 /** The sample yard, as it comes out of a file. */
 const demoProject = (name: string): Project => fromFile(toFile(yard(name))).project;
@@ -131,5 +135,52 @@ test("the desktop program does not talk about the browser", () => {
   for (const lang of ["de", "en"] as const) {
     setLanguage(lang);
     for (const key of ["autosave", "notSaved", "notKept", "unreadLost", "webgl", "slowGraphics", "slowGraphicsHelp"] as const) assert.doesNotMatch(t(key), /browser/i, key);
+  }
+});
+
+/** The sample yard with everything a file can hold: an own kit, a name, something hidden. */
+function fullProject(terrain: "flat" | "hills"): Project {
+  const demo = demoProject("Höfe & <b>");
+  const own = { ...findKit(demo, "wattle-fence")!, id: "my-fence", name: { en: "Mine" } };
+  const items = demo.items.map((i, n) => ({ ...i, ...(i.kit === "wattle-fence" ? { kit: "my-fence" } : {}), ...(n === 1 ? { name: "Yard", hidden: true } : {}) }));
+  return fromFile(JSON.parse(JSON.stringify(toFile({ ...demo, terrain, light: "evening", kits: [own], items })))).project;
+}
+
+test("a file of the editor is the same after the shared reader and writer", () => {
+  for (const terrain of ["flat", "hills"] as const) {
+    const text = projectText(fullProject(terrain))!;
+    const { project, problems } = shared.readProject(JSON.parse(text), builtinKits);
+    assert.deepEqual(problems, []);
+    assert.equal(shared.projectText(project, builtinKits), text);
+    assert.deepEqual([project.kits.length, project.structures[1].hidden, project.structures[1].name], [1, true, "Yard"]);
+  }
+});
+
+test("the editor counts what the shared reader names", () => {
+  const file = toFile(demoProject("a")) as { structures: { kitHash: string }[] };
+  const loaded = fromFile({ ...file, kits: [null], structures: [{ kit: "nope" }, { ...file.structures[0], kitHash: "0" }, ...Array.from({ length: 502 }, () => file.structures[0])] });
+  assert.equal(loaded.skipped, 6);
+  // Kits beyond the limit would be lost when saving.
+  assert.equal(fromFile({ ...file, kits: Array.from({ length: 102 }, (_, i) => ({ ...builtinKits[0], id: `k${i}` })) }).skipped, 2);
+  assert.deepEqual(loaded.changedKits, ["meadow"]);
+  assert.equal(new Set(loaded.project.items.map((i) => i.id)).size, 499);
+});
+
+test("a game gets the same layouts from a file as the editor draws", () => {
+  for (const kind of ["flat", "hills"] as const) {
+    const project = fullProject(kind);
+    const ground = editorGround.terrainOf(kind);
+    // As in view.ts.
+    const houses = kind === "hills" ? editorGround.houseGround(project.items.map((i) => i.shape), ground) : new Map();
+    const drawn = project.items.filter((i) => !i.hidden).map((i) => {
+      const kit = findKit(project, i.kit)!;
+      return generate(ready(kit), editorGround.onGround(i.shape, ground, houses.get(i.shape), shared.usesHeights(kit)), { seed: i.seed, params: i.params, terrain: ground }).hash;
+    });
+    const { kits, terrain, placements, problems } = shared.loadProject(JSON.parse(projectText(project)!), builtinKits);
+    assert.deepEqual(problems, []);
+    const collection = new Collection({ kits, terrain });
+    for (const { id, placement } of placements) collection.set(id, placement);
+    collection.update();
+    assert.deepEqual(placements.map((p) => collection.layout(p.id)?.hash), drawn, kind);
   }
 });

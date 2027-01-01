@@ -8,7 +8,7 @@ export { DEFAULT_LIMITS, HARD_LIMITS, KIT_LIMITS, MAX_COORDINATE, resolveLimits 
 export { LOCALS, prepareKit, validateKit } from "./validate.ts";
 export type { PreparedKit } from "./validate.ts";
 export { validateShape } from "./shape.ts";
-export { defaultParams, resolveParams } from "./params.ts";
+export { checkParams, defaultParams, resolveParams } from "./params.ts";
 export { generate } from "./generate.ts";
 export { toleranceOf } from "./builder.ts";
 export { addCost, cost, emptyCost, pickPart } from "./query.ts";

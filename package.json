@@ -1,6 +1,6 @@
 {
   "name": "@antxnius/scallion",
-  "version": "0.0.5",
+  "version": "0.0.6",
   "description": "Construction kits for games: draw a line, face or area and get a fence, wall, path, floor or roof made of many placed parts, by rule.",
   "type": "module",
   "private": true,
@@ -17,7 +17,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "scallion": "./dist/cli/index.js"
+    "scallion": "dist/cli/index.js"
   },
   "exports": {
     ".": {
@@ -37,10 +37,17 @@
       "default": "./dist/models/index.js"
     },
     "./models/models.glb": "./models/models.glb",
-    "./models/sheet.png": "./models/sheet.png",
     "./export": {
       "types": "./dist/export/index.d.ts",
       "default": "./dist/export/index.js"
+    },
+    "./project": {
+      "types": "./dist/project/index.d.ts",
+      "default": "./dist/project/index.js"
+    },
+    "./preview": {
+      "types": "./dist/preview/index.d.ts",
+      "default": "./dist/preview/index.js"
     },
     "./shallot": {
       "types": "./dist/adapters/shallot.d.ts",
@@ -52,13 +59,26 @@
     },
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "files": [
-    "dist",
-    "docs",
+    "dist/index.js",
+    "dist/index.d.ts",
+    "dist/adapters",
+    "dist/cli",
+    "dist/core",
+    "dist/export",
+    "dist/kits",
+    "dist/models",
+    "dist/parts",
+    "dist/preview",
+    "dist/project",
+    "!dist/**/*.map",
+    "docs/KIT-FORMAT.md",
+    "docs/SPEC.md",
     "models/models.glb",
-    "models/sheet.png",
-    "LICENSE",
-    "README.md"
+    "skills"
   ],
   "scripts": {
     "test": "node --test \"test/**/*.test.ts\" \"editor/test/**/*.test.ts\"",
@@ -70,7 +90,8 @@
     "desktop:page-dev": "vite editor --mode desktop --port 5190 --strictPort",
     "desktop:dev": "tauri dev",
     "desktop:build": "node scripts/desktop-build.mjs",
-    "check": "npm run typecheck && npm test && npm run build && npm run build:editor"
+    "check:package": "node scripts/check-package.mjs",
+    "check": "npm run typecheck && npm test && npm run build && npm run check:package && npm run build:editor"
   },
   "peerDependencies": {
     "@dylanebert/shallot": ">=0.11.3",

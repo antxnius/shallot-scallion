@@ -4,7 +4,9 @@
 // Moving, turning and changing shapes. All functions return new shapes.
 
 import { buildCurve } from "../../src/core/curve.ts";
-import type { AreaShape, FaceShape, Kit, LineShape, Shape, Vec3 } from "../../src/index.ts";
+import { generate } from "../../src/index.ts";
+import type { AreaShape, FaceShape, Kit, LineShape, Params, Shape, Vec3 } from "../../src/index.ts";
+import { ready } from "../../src/project/index.ts";
 import { faceEnd, footprint } from "./terrain.ts";
 
 const cm = (v: number): number => Math.round(v * 100) / 100 || 0;
@@ -154,7 +156,21 @@ export function sampleShape(kit: Kit, x = 0, z = 0, small = false): Shape {
   return { type: "spot", position: [x, 0, z], angle: 0, size: [l, height, w] };
 }
 
-/** Some kits (bridges, ropes) use the drawn heights of the points. */
-export function usesHeights(kit: Kit): boolean {
-  return JSON.stringify(kit.root).includes('"ground":"shape"');
+const rooms = new WeakMap<Kit, Map<string, number>>();
+
+/** Metres of wall that a kit needs beside a door or window: the least without a warning in a trial wall. */
+export function roomBeside(kit: Kit, params: Params): number {
+  let known = rooms.get(kit);
+  if (!known) rooms.set(kit, (known = new Map()));
+  const key = JSON.stringify(params);
+  let room = known.get(key);
+  if (room === undefined) {
+    const fits = (x: number): boolean => {
+      const wall: FaceShape = { type: "face", origin: [0, 0, 0], length: 6, height: 2.6, openings: [{ x, y: 0, width: 1, height: 2, kind: "door" }] };
+      return !generate(ready(kit), wall, { params }).warnings.some((w) => w.code === "opening-close");
+    };
+    room = [0.1, 0.2, 0.3].find(fits) ?? 0.4;
+    known.set(key, room);
+  }
+  return room;
 }

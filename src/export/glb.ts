@@ -3,10 +3,11 @@
 
 // Binary glTF 2.0 writer without dependencies.
 
-import type { PartLibrary, PartMesh } from "../core/types.ts";
+import type { LayoutMesh, PartLibrary, PartMesh, Terrain } from "../core/types.ts";
 import { prepareKit } from "../core/validate.ts";
-import { asList, isPng, lookOf, mergeStructure, PartCache, structureName } from "./geometry.ts";
+import { asList, Batch, isPng, lookOf, mergeStructure, PartCache, structureName } from "./geometry.ts";
 import type { Geometry, MaterialLooks, Structure } from "./geometry.ts";
+import { bottomToTop, boxAround, heapsOf, runsOf, surfaceHeight } from "./order.ts";
 import { encodePng } from "./png.ts";
 
 export type GlbOptions = {
@@ -16,9 +17,12 @@ export type GlbOptions = {
   /**
    * "merged" (default): plain meshes, one per material. Works everywhere.
    * "instanced": every part once plus its positions with EXT_mesh_gpu_instancing. Much smaller, but
-   * the program that reads the file must know this extension (three.js and Babylon.js do, Blender does not).
+   * the program that reads the file must know this extension (three.js and Babylon.js do, Blender and
+   * Shallot do not).
    */
   mode?: "merged" | "instanced";
+  /** The ground the layouts were generated on. Needed on hills, to tell which see-through surface lies on top. */
+  terrain?: Terrain;
 };
 
 type Json = Record<string, unknown>;
@@ -192,19 +196,75 @@ function partGeometry(mesh: PartMesh): Geometry {
   return { material: mesh.material, transparent: false, positions: mesh.positions, normals: mesh.normals, uvs: mesh.uvs, colors, indices: mesh.indices };
 }
 
-/** Writes one or more structures as a .glb file. Metres, Y up. */
+type SeeThrough = { mesh: LayoutMesh; height: number; structure: number };
+
+/**
+ * See-through surfaces, in the order and the places where programs draw them from bottom to top.
+ * Nothing in a file can demand an order, so this is arranged for what programs go by:
+ * - Triangles of one primitive are drawn as they are listed.
+ * - three.js draws by the age of the objects, and only primitives of one mesh are always made in
+ *   their order. So where surfaces of several structures touch, they go into a mesh of their own.
+ * - Shallot and others draw by the distance to the middle of the bounds. So surfaces that touch get the
+ *   same bounds, by two vertices that no triangle uses; then the order in the file decides.
+ */
+function seeThrough(structures: readonly Structure[], looks: MaterialLooks | undefined, terrain: Terrain | undefined): { own: Geometry[][]; shared: Geometry[]; sharedBy: number[] } {
+  const own: Geometry[][] = structures.map(() => []);
+  const shared: Geometry[] = [];
+  const sharedBy = new Set<number>();
+  const list: SeeThrough[] = structures.flatMap(({ layout }, structure) => layout.meshes.filter((m) => m.indices.length && isSeeThrough(m, looks)).map((mesh) => ({ mesh, height: surfaceHeight(mesh, terrain), structure })));
+  // Surfaces that look the same and lie at the same height may be drawn in any order.
+  const kind = ({ mesh, height, structure }: SeeThrough): string => `${height} ${mesh.material} ${mesh.transparent} ${structures[structure].layout.kitHash} ${mesh.node}`;
+  for (const heap of heapsOf(bottomToTop(list))) {
+    const members = [...new Set(heap.map((s) => s.structure))];
+    const mixed = new Set(heap.map(kind)).size > 1;
+    const together = mixed && members.length > 1;
+    const box = boxAround(heap.map((s) => s.mesh));
+    for (const group of together ? [heap] : members.map((n) => heap.filter((s) => s.structure === n))) {
+      const geometries = runsOf(group).map(({ material, transparent, surfaces }) => {
+        const batch = new Batch(material, transparent);
+        for (const { mesh } of surfaces) batch.addSurface(mesh);
+        return batch.build();
+      });
+      const more = mixed && geometries.length > 1 ? geometries.map((g) => withBounds(g, box)) : geometries;
+      (together ? shared : own[group[0].structure]).push(...more);
+    }
+    if (together) for (const n of members) sharedBy.add(n);
+  }
+  return { own, shared, sharedBy: [...sharedBy].sort((a, b) => a - b) };
+}
+
+const isSeeThrough = (mesh: LayoutMesh, looks: MaterialLooks | undefined): boolean => mesh.transparent || (lookOf(looks, mesh.material).opacity ?? 1) < 1;
+
+/** The same triangles, with two unused vertices at the corners of the box if they do not fill it. */
+function withBounds(g: Geometry, box: readonly number[]): Geometry {
+  if (boxAround([g]).every((v, i) => v === box[i])) return g;
+  const grow = (a: Float32Array, more: readonly number[]): Float32Array => {
+    const out = new Float32Array(a.length + more.length);
+    out.set(a);
+    out.set(more, a.length);
+    return out;
+  };
+  return { ...g, positions: grow(g.positions, box), normals: grow(g.normals, [0, 1, 0, 0, 1, 0]), uvs: grow(g.uvs, [0, 0, 0, 0]), colors: grow(g.colors, [0, 0, 0, 0, 0, 0, 0, 0]) };
+}
+
+/**
+ * Writes one or more structures as a .glb file. Metres, Y up. Every structure is a node. See-through
+ * surfaces of several structures that lie on each other are in a common node "surfaces".
+ */
 export function toGlb(structures: Structure | readonly Structure[], options: GlbOptions): Uint8Array {
   const cache = options.library instanceof PartCache ? options.library : new PartCache(options.library);
   const w = new Writer(options.looks);
   const partMeshes = new Map<PartMesh, number>();
-  for (const s of asList(structures)) {
+  const all = asList(structures);
+  const { own, shared, sharedBy } = seeThrough(all, options.looks, options.terrain);
+  all.forEach((s, n) => {
     const { layout } = s;
     const name = structureName(s);
     const extras = { kit: layout.kit, kitVersion: layout.kitVersion, kitHash: layout.kitHash, seed: layout.seed, hash: layout.hash };
     if (options.mode !== "instanced") {
-      const merged = mergeStructure(s, cache);
+      const merged = [...mergeStructure(s, cache, { surfaces: (m) => !isSeeThrough(m, options.looks) }), ...own[n]];
       if (merged.length) w.json.scenes[0].nodes.push(w.node({ name, mesh: w.mesh(name, merged), extras }));
-      continue;
+      return;
     }
     const kit = prepareKit(s.kit);
     const children: number[] = [];
@@ -231,10 +291,12 @@ export function toGlb(structures: Structure | readonly Structure[], options: Glb
       );
     }
     layout.meshes.forEach((m, i) => {
-      if (m.indices.length) children.push(w.node({ name: `${m.material} ${i + 1}`, mesh: w.mesh(m.material, [m]) }));
+      if (m.indices.length && !isSeeThrough(m, options.looks)) children.push(w.node({ name: `${m.material} ${i + 1}`, mesh: w.mesh(m.material, [m]) }));
     });
+    if (own[n].length) children.push(w.node({ name: "surfaces", mesh: w.mesh("surfaces", own[n]) }));
     if (children.length) w.json.scenes[0].nodes.push(w.node({ name, children, extras }));
-  }
+  });
+  if (shared.length) w.json.scenes[0].nodes.push(w.node({ name: "surfaces", mesh: w.mesh("surfaces", shared), extras: { structures: sharedBy.map((n) => structureName(all[n])) } }));
   return w.finish();
 }
 

@@ -35,14 +35,20 @@ Target: a coarse, low-poly medieval co-op game on the Shallot engine (WebGPU, Ty
 - src/parts/     procedural low-poly part meshes + materials palette (vertex colours, UVs)
 - src/models/    reader for the models made in Blender, and fitting them to the sizes in kits
 - src/kits/      built-in kits as data; index.ts exports `builtinKits`; one file per kit
+- src/project/   the project file (.scallion): read, write, put on a ground. Same hard rule 1 as the core
+- src/preview/   picture as PNG without a browser, and the check for floating structures. Picture: Node only
 - src/export/    glb.ts (merged and EXT_mesh_gpu_instancing), json, csv, obj
 - src/adapters/  shallot.ts, three.ts
-- src/cli/       scallion command
+- src/cli/       scallion command, the same engine without a window. setup.ts is the only one that writes into a game,
+                 and only inside its own block in AGENTS.md
+- skills/scallion/  guide for AI agents, printed by `scallion --skill`. A test builds all its examples
 - models/        models.glb and sheet.png, made in Blender, with the scripts that make them
 - editor/        browser editor (Vite + three), German and English
 - src-tauri/     casing of the Windows program (Rust, Tauri): window, file dialogs, nothing else
-- scripts/       build of the program and the licence texts
+- scripts/       build of the program, the licence texts, and check-package.mjs: packs, installs and uses the package
 - test/, docs/, examples/
+
+The light and the colours in src/preview/render.ts are copies of those in editor/src/view.ts; change both together.
 
 ## Core model
 Shape = 
@@ -75,6 +81,27 @@ input as hostile. Placement also carries a kit content hash so mismatched kits a
 Also provide: pickPart (which part was hit), cost(layout) → parts needed per kind (for building
 costs in a game), and a Session/Collection helper to add, change, remove many placements and get
 only what changed.
+
+## Openings that do not fit
+`checkOpenings` in generate.ts only adds warnings and never changes what is built, so no hash depends on it. On a drawn
+line a piece beside an opening can be too short for the parts of a kit. How long it has to be is found by trying longer
+pieces in a layout that is thrown away: `opening-close` then names the opening and the distance. If longer pieces do not
+fit either, the opening is not blamed.
+
+## Surfaces on the ground
+**The height above the ground decides which surface is on top; at equal height the later structure.** The rule is in
+src/export/order.ts and used by the editor, the preview picture, GLB and both adapters. On hills they need the terrain.
+The height is the average of the upward-facing vertices above the ground, in whole millimetres; `bottomToTop` sorts by it
+and keeps the order of the file for equal heights. Opaque surfaces are drawn before see-through ones, so at exactly the
+same height a see-through one always wins.
+
+## The project file
+One reader for the editor, the command line and games: src/project. Only `"format": "scallion-project"` and
+`structures` are needed, and of a structure `kit` and `shape`. Heights are measured from the ground, so the terrain
+returned by `loadProject()` always belongs to the placements. What is broken is left out and named, never ignored.
+
+The command line puts every kind of input on the same flat ground, also lists, single structures and share codes. It never
+writes over a file it reads, not even with `--force`.
 
 ## Models made in Blender
 `models/models.glb` is optional. Everything works without it, with the meshes made by code.
@@ -110,6 +137,8 @@ and builds for the browser do not contain them.
   there. Changing the look keeps the layouts and only changes meshes and pictures.
 - Nothing is drawn at rest. The camera glides by time, not by pictures (camera.ts). Whoever sets the
   camera for every picture, like the walk, stops the gliding first.
+- A roof over a closed rectangle of four walls takes its size, direction and height from them (roof.ts). The innermost house pointed at counts;
+  plain ground in a yard with houses in it is no house.
 - Fewer pixels only while something moves and only if it helps (graphics.ts).
 
 ## Built-in kits (about 24)

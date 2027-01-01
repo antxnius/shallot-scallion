@@ -106,9 +106,9 @@ function sources(dir: string): string[] {
   });
 }
 
-test("core and kits use nothing that may differ between machines", () => {
+test("core, kits and project files use nothing that may differ between machines", () => {
   const src = join(dirname(fileURLToPath(import.meta.url)), "../../src");
-  const files = [...sources(join(src, "core")), ...sources(join(src, "kits"))];
+  const files = [...sources(join(src, "core")), ...sources(join(src, "kits")), ...sources(join(src, "project"))];
   assert.ok(files.length > 10);
   const allowed = new Set(["sqrt", "floor", "round", "ceil", "abs", "min", "max", "imul"]);
   for (const file of files) {

@@ -1,4 +1,6 @@
 {
+  "format": "scallion-project",
+  "name": "Farm",
   "structures": [
     { "name": "Road", "kit": "dirt-path", "shape": { "type": "line", "smooth": true, "points": [[-10, 0, 6], [2, 0, 5], [16, 0, 7]] }, "seed": 1 },
     { "name": "Pasture", "kit": "wattle-fence", "shape": { "type": "line", "closed": true, "points": [[-8, 0, 2], [4, 0, 2], [4, 0, -8], [-8, 0, -8]] }, "seed": 2 },

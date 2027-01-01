@@ -7,11 +7,13 @@
 // servers), and there can never be two copies of the engine in one game.
 
 import type { CollectionChanges } from "../core/collection.ts";
-import type { Collider, Kit, Layout, LayoutMesh, LayoutPart, PartLibrary, PartMesh, Vec3 } from "../core/types.ts";
+import type { Collider, Kit, Layout, LayoutMesh, LayoutPart, PartLibrary, PartMesh, Terrain, Vec3 } from "../core/types.ts";
 import { prepareKit } from "../core/validate.ts";
 import type { PreparedKit } from "../core/validate.ts";
-import { BatchSet, isPng, lookOf, PartCache } from "../export/geometry.ts";
+import { Batch, BatchSet, isPng, lookOf, PartCache } from "../export/geometry.ts";
 import type { Geometry, MaterialLook, MaterialLooks, Texture } from "../export/geometry.ts";
+import { bottomToTop, boxAround, runsOf, surfaceHeight } from "../export/order.ts";
+import { cutIntoSquares } from "./squares.ts";
 
 type Any = any;
 
@@ -50,6 +52,7 @@ export type ShallotModule = {
  * "instances": one entity per part. Quick to change; for the structure being drawn, and small ones.
  * "merged": all parts in one mesh per map square and material. Far fewer entities and draw calls;
  * for everything that stands still.
+ * See-through surfaces are always merged: only together can they be drawn from bottom to top.
  */
 export type ShallotMode = "instances" | "merged";
 
@@ -62,6 +65,8 @@ export type ShallotOptions = {
   mode?: ShallotMode;
   /** Edge of the map squares for merged structures in metres. Default 32. */
   chunkSize?: number;
+  /** The ground the layouts were generated on. Needed on hills, to tell which see-through surface lies on top. */
+  terrain?: Terrain;
   /** Create static bodies from the colliders of the kits. Needs a physics plugin. Default false. */
   colliders?: boolean;
   /** Entities kept for reuse after parts were removed. Default 2048. */
@@ -72,8 +77,11 @@ export type ShallotOwner = { id: string; part?: string; index?: number };
 
 type Surface = { eid: number; handle: number };
 type PartGroup = { eids: number[]; mesh: PartMesh; part: LayoutPart };
-type CellContent = { parts: Map<number, number[]>; surfaces: Map<number, number[]> };
+type SoftPiece = { mesh: LayoutMesh; height: number };
+type CellContent = { parts: Map<number, number[]>; surfaces: Map<number, number[]>; soft: SoftPiece[] };
 type Entry = {
+  /** Later structures have higher numbers. */
+  order: number;
   layout: Layout;
   kit: PreparedKit;
   mode: ShallotMode;
@@ -83,7 +91,8 @@ type Entry = {
   meshes: PartMesh[];
   body: { eid: number; compound: number; hulls: string[] } | null;
 };
-type Chunk = { x: number; z: number; members: Set<string>; surfaces: Surface[] };
+type Chunk = { x: number; z: number; members: Set<string>; surfaces: Surface[]; soft: Surface[] };
+type Sphere = readonly [number, number, number, number];
 type MaterialEntry = { handle: Any; own: boolean; color: readonly [number, number, number]; opacity: number };
 
 /**
@@ -100,7 +109,9 @@ export class ShallotStructures {
   private readonly chunkSize: number;
   private readonly entries = new Map<string, Entry>();
   private readonly chunks = new Map<string, Chunk>();
-  private readonly dirty = new Set<string>();
+  /** Squares to build again: all of it, or only the see-through surfaces. */
+  private readonly dirty = new Map<string, "all" | "soft">();
+  private made = 0;
   private readonly pool: number[] = [];
   private readonly partHandles = new Map<PartMesh, number>();
   private readonly materials = new Map<string, MaterialEntry>();
@@ -133,14 +144,14 @@ export class ShallotStructures {
     }
     const collidersChanged = !entry || !sameColliders(entry.layout.colliders, layout.colliders);
     if (!entry) {
-      entry = { layout, kit: ready, mode, groups: new Map(), surfaces: [], cells: new Map(), meshes, body: null };
+      entry = { order: this.made++, layout, kit: ready, mode, groups: new Map(), surfaces: [], cells: new Map(), meshes, body: null };
       this.entries.set(id, entry);
     }
     entry.layout = layout;
     entry.kit = ready;
     entry.meshes = meshes;
     if (mode === "instances") this.syncInstances(id, entry);
-    else this.syncCells(id, entry);
+    this.syncCells(id, entry);
     if (this.options.colliders && collidersChanged) this.syncBody(id, entry);
   }
 
@@ -175,10 +186,10 @@ export class ShallotStructures {
   flush(maxChunks = Infinity): number {
     let done = 0;
     if (this.dirty.size) this.engine.flushMeshes?.(this.world);
-    for (const key of this.dirty) {
+    for (const [key, what] of this.dirty) {
       if (done >= maxChunks) break;
       this.dirty.delete(key);
-      this.rebuildChunk(key);
+      this.rebuildChunk(key, what === "all");
       // Meshes packed together share buffers; packed on their own they can also be freed on their own.
       this.engine.flushMeshes?.(this.world);
       done++;
@@ -186,7 +197,7 @@ export class ShallotStructures {
     return this.dirty.size;
   }
 
-  /** Which structure an entity belongs to, e.g. after a physics ray hit. Merged meshes give undefined. */
+  /** Which structure an entity belongs to, e.g. after a physics ray hit. Merged meshes and see-through surfaces give undefined. */
   owner(eid: number): ShallotOwner | undefined {
     return this.owners.get(eid);
   }
@@ -199,7 +210,7 @@ export class ShallotStructures {
       entities += e.surfaces.length;
       if (e.body) bodies++;
     }
-    for (const c of this.chunks.values()) entities += c.surfaces.length;
+    for (const c of this.chunks.values()) entities += c.surfaces.length + c.soft.length;
     return { structures: this.entries.size, entities, pooled: this.pool.length, chunks: this.chunks.size, bodies, waiting: this.dirty.size };
   }
 
@@ -308,11 +319,14 @@ export class ShallotStructures {
     return handle;
   }
 
-  private addSurface(g: Geometry | LayoutMesh, position: Vec3): Surface {
-    const eid = this.world.create();
+  private seeThrough(mesh: LayoutMesh): boolean {
+    return mesh.transparent || this.material(mesh.material, mesh.transparent).opacity < 1;
+  }
+
+  private addSurface(g: Geometry | LayoutMesh, position: Vec3, eid = this.world.create(), cullBounds?: Sphere): Surface {
     const handle = this.addMesh(`scallion ${g.material}`, g);
     this.world.add(eid, this.engine.Transform, { translation: position });
-    this.world.add(eid, this.engine.MeshInstance, { mesh: handle });
+    this.world.add(eid, this.engine.MeshInstance, cullBounds ? { mesh: handle, cullBounds } : { mesh: handle });
     this.world.add(eid, this.engine.MeshMaterial, this.material(g.material, g.transparent).handle);
     return { eid, handle };
   }
@@ -345,7 +359,7 @@ export class ShallotStructures {
     });
     this.dropSurfaces(entry.surfaces);
     for (const mesh of layout.meshes) {
-      if (!mesh.indices.length) continue;
+      if (!mesh.indices.length || this.seeThrough(mesh)) continue;
       const surface = this.addSurface(mesh, [0, 0, 0]);
       this.owners.set(surface.eid, { id });
       entry.surfaces.push(surface);
@@ -401,47 +415,67 @@ export class ShallotStructures {
 
   // -- Merged squares ---------------------------------------------------------------------------
 
+  private mark(key: string, what: "all" | "soft"): void {
+    if (what === "all" || !this.dirty.has(key)) this.dirty.set(key, what);
+  }
+
   private syncCells(id: string, entry: Entry): void {
     const { layout } = entry;
+    const what = entry.mode === "merged" ? "all" : "soft";
     const size = this.chunkSize;
     const cells = new Map<string, CellContent>();
-    const put = (kind: keyof CellContent, group: number, index: number, x: number, z: number): void => {
-      const key = `${Math.floor(x / size)},${Math.floor(z / size)}`;
+    const cellAt = (key: string): CellContent => {
       let cell = cells.get(key);
-      if (!cell) cells.set(key, (cell = { parts: new Map(), surfaces: new Map() }));
+      if (!cell) cells.set(key, (cell = { parts: new Map(), surfaces: new Map(), soft: [] }));
+      return cell;
+    };
+    const put = (kind: "parts" | "surfaces", group: number, index: number, x: number, z: number): void => {
+      const cell = cellAt(`${Math.floor(x / size)},${Math.floor(z / size)}`);
       const list = cell[kind].get(group);
       if (list) list.push(index);
       else cell[kind].set(group, [index]);
     };
-    layout.parts.forEach((part, k) => {
+    if (what === "all") layout.parts.forEach((part, k) => {
       for (let i = 0; i < part.count; i++) put("parts", k, i, part.positions[i * 3], part.positions[i * 3 + 2]);
     });
     layout.meshes.forEach((mesh, k) => {
       const { positions: p, indices } = mesh;
+      if (this.seeThrough(mesh)) {
+        const height = surfaceHeight(mesh, this.options.terrain);
+        for (const [key, piece] of cutIntoSquares(mesh, size)) cellAt(key).soft.push({ mesh: piece, height });
+        return;
+      }
+      if (what === "soft") return;
       for (let i = 0; i < indices.length; i += 3) {
         const [a, b, c] = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3];
         put("surfaces", k, i / 3, (p[a] + p[b] + p[c]) / 3, (p[a + 2] + p[b + 2] + p[c + 2]) / 3);
       }
     });
     for (const key of entry.cells.keys()) {
-      this.dirty.add(key);
+      this.mark(key, what);
       if (!cells.has(key)) this.chunks.get(key)?.members.delete(id);
     }
     for (const key of cells.keys()) {
-      this.dirty.add(key);
+      this.mark(key, what);
       let chunk = this.chunks.get(key);
       if (!chunk) {
         const [x, z] = key.split(",").map(Number);
-        this.chunks.set(key, (chunk = { x: x * size, z: z * size, members: new Set(), surfaces: [] }));
+        this.chunks.set(key, (chunk = { x: x * size, z: z * size, members: new Set(), surfaces: [], soft: [] }));
       }
       chunk.members.add(id);
     }
     entry.cells = cells;
   }
 
-  private rebuildChunk(key: string): void {
+  private rebuildChunk(key: string, all: boolean): void {
     const chunk = this.chunks.get(key);
     if (!chunk) return;
+    if (all) this.rebuildSolid(key, chunk);
+    this.rebuildSoft(key, chunk);
+    if (!chunk.members.size) this.chunks.delete(key);
+  }
+
+  private rebuildSolid(key: string, chunk: Chunk): void {
     const old = chunk.surfaces.splice(0);
     const set = new BatchSet();
     for (const id of chunk.members) {
@@ -463,7 +497,32 @@ export class ShallotStructures {
     const origin: Vec3 = [chunk.x, 0, chunk.z];
     for (const g of set.build(origin)) chunk.surfaces.push(this.addSurface(g, origin));
     this.dropSurfaces(old);
-    if (!chunk.members.size) this.chunks.delete(key);
+  }
+
+  /**
+   * The engine draws see-through meshes by the distance to the middle of their bounds, and those at the
+   * same distance by the number of their entity. So all of a square get the same bounds, and from
+   * bottom to top ever higher numbers.
+   */
+  private rebuildSoft(key: string, chunk: Chunk): void {
+    const old = chunk.soft.splice(0);
+    const entries = [...chunk.members].map((id) => this.entries.get(id)).filter((e) => e !== undefined);
+    entries.sort((a, b) => a.order - b.order);
+    const pieces = bottomToTop(entries.flatMap((e) => e.cells.get(key)?.soft ?? []));
+    if (pieces.length) {
+      const origin: Vec3 = [chunk.x, 0, chunk.z];
+      const box = boxAround(pieces.map((s) => s.mesh));
+      const [x, y, z] = [0, 1, 2].map((k) => (box[k + 3] - box[k]) / 2);
+      const bounds: Sphere = [box[0] + x - origin[0], box[1] + y, box[2] + z - origin[2], Math.sqrt(x * x + y * y + z * z)];
+      const runs = runsOf(pieces);
+      const eids = runs.map(() => this.world.create()).sort((a, b) => a - b);
+      runs.forEach(({ material, transparent, surfaces }, i) => {
+        const batch = new Batch(material, transparent);
+        for (const { mesh } of surfaces) batch.addSurface(mesh);
+        chunk.soft.push(this.addSurface(batch.build(origin), origin, eids[i], bounds));
+      });
+    }
+    this.dropSurfaces(old);
   }
 
   private clearVisuals(id: string, entry: Entry): void {
@@ -472,7 +531,7 @@ export class ShallotStructures {
     this.dropSurfaces(entry.surfaces);
     for (const key of entry.cells.keys()) {
       this.chunks.get(key)?.members.delete(id);
-      this.dirty.add(key);
+      this.mark(key, entry.mode === "merged" ? "all" : "soft");
     }
     entry.cells = new Map();
   }

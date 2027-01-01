@@ -83,7 +83,7 @@ function setup(world) {
   }
 
   const building = world.resource(Building);
-  building.structures = new ShallotStructures(world, { ...shallot, flushMeshes }, { library: createPartLibrary({ models }), looks: partLooks({ models }), colliders: true });
+  building.structures = new ShallotStructures(world, { ...shallot, flushMeshes }, { library: createPartLibrary({ models }), looks: partLooks({ models }), colliders: true, terrain });
   for (const [id, placement] of village()) building.collection.set(id, placement);
   sync(world);
 }

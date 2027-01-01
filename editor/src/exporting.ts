@@ -5,6 +5,7 @@
 
 import { partLooks, toCsv, toGlb, toJson, toObj } from "../../src/export/index.ts";
 import type { Structure } from "../../src/export/index.ts";
+import type { Terrain } from "../../src/index.ts";
 import { language } from "./i18n.ts";
 import { exportLooks, plainCache, style } from "./look.ts";
 
@@ -64,14 +65,14 @@ export function fileName(text: string): string {
   return clean || "scallion";
 }
 
-/** Write the structures and return the names of the files, or null if the user changed their mind. */
-export function exportAs(format: Format, name: string, structures: Structure[]): Promise<string[] | null> {
+/** Write the structures and return the names of the files, or null if the user changed their mind. `terrain` is what they stand on. */
+export function exportAs(format: Format, name: string, structures: Structure[], terrain: Terrain): Promise<string[] | null> {
   const base = fileName(name);
   const looks = exportLooks();
   const { cache } = style;
   if (format === "glb" || format === "glb-small") {
     const mode = format === "glb" ? "merged" : "instanced";
-    return deliver("glb", format === "glb" ? `${base}.glb` : `${base}-instanced.glb`, () => ({ data: toGlb(structures, { library: cache, looks, mode }) }));
+    return deliver("glb", format === "glb" ? `${base}.glb` : `${base}-instanced.glb`, () => ({ data: toGlb(structures, { library: cache, looks, mode, terrain }) }));
   }
   if (format === "obj") {
     return deliver("obj", `${base}.obj`, (materialFile, imageFile) => {

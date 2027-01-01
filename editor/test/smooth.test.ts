@@ -7,8 +7,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 import { generate } from "../../src/index.ts";
-import type { Kit, Layout } from "../../src/index.ts";
-import { trianglesOf } from "../src/assets.ts";
+import type { Kit, Layout, Terrain } from "../../src/index.ts";
+import { yardItems } from "../../test/export/yard.ts";
+import { buildObject, trianglesOf } from "../src/assets.ts";
 import { Glide, LIMITS, nearestTurn, wheelZoom } from "../src/camera.ts";
 import type { Pose } from "../src/camera.ts";
 import { demoProject } from "../src/demo.ts";
@@ -16,6 +17,7 @@ import { isSoftware, Pace } from "../src/graphics.ts";
 import { findKit, ready } from "../src/project.ts";
 import { layersOf, Scenery } from "../src/scenery.ts";
 import { moveShape } from "../src/shapes.ts";
+import { hills } from "../src/terrain.ts";
 
 const start: Pose = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0.6, range: 20 };
 const glide = (): Glide => new Glide(start, 96, () => 0);
@@ -122,6 +124,56 @@ test("surfaces of any size are sorted quickly, and like small ones", () => {
   const layers = layersOf(list);
   assert.ok(performance.now() - start < 2000);
   assert.deepEqual(layers, simple(list));
+});
+
+/** Materials of the see-through surfaces, in the order in which three.js draws them. */
+function order(object: THREE.Object3D): string[] {
+  const list = object.children.filter((o): o is THREE.Mesh<THREE.BufferGeometry, THREE.Material> => o instanceof THREE.Mesh && (o.material as THREE.Material).transparent);
+  return list.sort((a, b) => a.renderOrder - b.renderOrder || a.id - b.id).map((o) => o.material.name);
+}
+
+test("a path stays visible on a meadow that comes later, also on hills and while it is changed", () => {
+  const show = (terrain: Terrain | null, live: number, turned = false): string[] => {
+    const scenery = new Scenery();
+    scenery.terrain = terrain;
+    yardItems.forEach(({ kit: id, shape, seed, params }, i) => {
+      const kit = findKit(demoProject("test"), id)!;
+      scenery.set(id, generate(ready(kit), shape, { seed, params, terrain: terrain ?? undefined }), kit, turned ? 1 - i : i, live === i);
+    });
+    scenery.flush();
+    return order(scenery.object);
+  };
+  for (const terrain of [null, hills]) {
+    for (const live of [-1, 0, 1]) {
+      const both = show(terrain, live);
+      assert.equal(both[0], "grass");
+      assert.ok(both.length > 1 && both.slice(1).every((m) => m === "dirt"), both.join());
+      assert.deepEqual(show(terrain, live, true), both, "the list does not matter");
+    }
+  }
+});
+
+test("at the same height the later structure lies on top, and water shares the layers of soft surfaces", () => {
+  const scenery = new Scenery();
+  const project = demoProject("test");
+  const shape = { type: "area", points: [[0, 0, 0], [9, 0, 0], [9, 0, 9], [0, 0, 9]] } as const;
+  const put = (id: string, at: number, form: unknown = shape): void => {
+    const kit = findKit(project, id)!;
+    scenery.set(id, generate(ready(kit), form as never, { seed: 1 }), kit, at, false);
+  };
+  // Both lie 12 mm above the ground.
+  put("meadow", 0);
+  put("rubble", 1);
+  scenery.flush();
+  assert.deepEqual(order(scenery.object), ["grass", "gravel"]);
+  scenery.place("meadow", 2);
+  scenery.flush();
+  assert.deepEqual(order(scenery.object), ["gravel", "grass"]);
+  put("stream-bank", 0, { type: "line", points: [[-3, 0, 4], [12, 0, 4]] });
+  scenery.flush();
+  assert.deepEqual(order(scenery.object), ["gravel", "grass", "water"]);
+  const kit = findKit(project, "stream-bank")!;
+  assert.ok(order(buildObject(generate(ready(kit), { type: "line", points: [[0, 0, 0], [5, 0, 0]] }), kit)).includes("water"));
 });
 
 function meshes(scenery: Scenery): { parts: number; triangles: number; draws: number; sum: string } {

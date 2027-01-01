@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { generate, validateKit, validateShape } from "../../src/index.ts";
+import { defaultParams, generate, validateKit, validateShape } from "../../src/index.ts";
 import type { FaceShape, LineShape, Shape, Vec3 } from "../../src/index.ts";
 import { demoProject } from "../src/demo.ts";
 import { locate, pretty, scan } from "../src/json.ts";
@@ -15,7 +15,7 @@ import { problemText } from "../src/problems.ts";
 import { emptyProject, findKit, fromFile, fromFragment, makeItem, MAX_ITEMS, ready, refuse, toFile, toFragment } from "../src/project.ts";
 import type { Project } from "../src/project.ts";
 import { Store } from "../src/store.ts";
-import { mirrorShape, reverseShape, sampleShape, turnShape, wallBetween } from "../src/shapes.ts";
+import { mirrorShape, reverseShape, roomBeside, sampleShape, turnShape, wallBetween } from "../src/shapes.ts";
 import { faceEnd, hills, houseGround, onGround } from "../src/terrain.ts";
 import { builtinKits } from "../../src/kits/index.ts";
 
@@ -48,6 +48,14 @@ test("a mirrored wall is the mirror image, front included", () => {
   const m = mirrorShape(wall) as FaceShape;
   near([m.origin[0], m.origin[2]], [1, -1], "start");
   near(faceEnd(m), [5, 2], "end");
+});
+
+test("a new door keeps the distance its wall needs", () => {
+  const room = (id: string): number => {
+    const kit = builtinKits.find((k) => k.id === id)!;
+    return roomBeside(kit, defaultParams(kit));
+  };
+  assert.deepEqual(["timber-frame-wall", "plank-wall", "barn-wall", "stone-wall"].map(room), [0.3, 0.3, 0.3, 0.4]);
 });
 
 test("turning by 90 degrees runs from +X to -Z", () => {
@@ -129,6 +137,23 @@ test("the walls and the roof of a house on a slope share one ground, others keep
   const level = ground.get(walls[0])!;
   for (const s of [...walls, roof]) assert.equal(ground.get(s), level);
   assert.notEqual(ground.get(other), level);
+});
+
+test("a house in a walled yard keeps its own ground on a slope", () => {
+  const slope = { height: (x: number): number => x * 0.3 };
+  const ring = (x: number, z: number, w: number, d: number, y: number): Shape[] => {
+    const c = [[x, z], [x + w, z], [x + w, z + d], [x, z + d]];
+    return c.map((a, i) => ({ ...wallBetween([a[0], 0, a[1]], [c[(i + 1) % 4][0], 0, c[(i + 1) % 4][1]], 2.5), origin: [a[0], y, a[1]] }) as Shape);
+  };
+  const [yard, house, storey] = [ring(-15, -10, 30, 20, 0), ring(5, -2, 6, 4, 0), ring(5, -2, 6, 4, 2.5)];
+  const roof: Shape = { type: "spot", position: [8, 5, 0], angle: 0, size: [6, 2, 4] };
+  // A wall standing alone in the room carries nothing.
+  const alone = wallBetween([7, 0, 0], [9, 0, 0], 2.5);
+  for (const list of [[...yard, ...house, alone, ...storey, roof], [roof, ...storey, alone, ...house, ...yard]]) {
+    const ground = houseGround(list, slope);
+    assert.notEqual(ground.get(house[0]), ground.get(yard[0]));
+    for (const s of [...house, ...storey, roof]) assert.equal(ground.get(s), ground.get(house[0]));
+  }
 });
 
 test("a level floor on hills stays level and above the ground", () => {

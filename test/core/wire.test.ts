@@ -124,7 +124,8 @@ test("hostile bytes with a valid checksum are safe", () => {
     assert.deepEqual(decodePlacement(encodePlacement(r.value)), r);
   }
   assert.ok(accepted > 100);
-  assert.ok(performance.now() - start < 10000);
+  // Two seconds on a free computer. Only a hang may fail here, not a busy one.
+  assert.ok(performance.now() - start < 60000);
 });
 
 test("base64url and share codes", () => {

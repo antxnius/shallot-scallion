@@ -759,7 +759,7 @@ class Editor {
     if (this.view.progress) return this.toast(t("stillBuilding"));
     if (!list.length) return this.toast(t("nothingToExport"));
     const missing = one ? 0 : this.view.missing("many") + this.view.missing("held") + this.view.missing("shape");
-    const files = exportAs(format, one ? itemName(list[0].item) : store.project.name || t("unnamed"), list.map((b) => ({ layout: b.layout, kit: ready(b.kit), name: itemName(b.item) })));
+    const files = exportAs(format, one ? itemName(list[0].item) : store.project.name || t("unnamed"), list.map((b) => ({ layout: b.layout, kit: ready(b.kit), name: itemName(b.item) })), this.view.terrain);
     if ((await this.written(files)) && missing) this.toast(t("exportPart", { n: number(missing) }));
   }
 

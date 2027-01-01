@@ -7,7 +7,9 @@ import type { FaceOpening, Kit, Params, Shape, Vec3 } from "../../src/index.ts";
 import { builtinKit, builtinKits } from "../../src/kits/index.ts";
 import { emptyProject, makeItem, ready } from "./project.ts";
 import type { Item, Project } from "./project.ts";
+import { findHouses, roofFor, roofParams } from "./roof.ts";
 import { wallBetween } from "./shapes.ts";
+import { terrainOf } from "./terrain.ts";
 import { defaultParams } from "../../src/index.ts";
 
 /** Flat points [x, z] to a line. */
@@ -35,7 +37,9 @@ export function demoProject(name: string): Project {
     [],
   ];
   corners.forEach((a, i) => add(["timber-frame-wall"], { ...wallBetween(a, corners[(i + 1) % 4], 2.5), ...(doors[i].length ? { openings: doors[i] } : {}) }, 20 + i));
-  add(["gable-roof"], { type: "spot", position: [0, 2.5, -3.25], angle: 0, size: [6.2, 0.2, 4.7] }, 8);
+  const roof = builtinKit("gable-roof");
+  const [house] = findHouses(items, builtinKit, terrainOf("flat"));
+  if (roof && house) add([roof.id], roofFor(roof, house, items.map((i) => i.shape), terrainOf("flat")), 8, roofParams(roof, house, {}));
 
   add(["market-stall"], { type: "spot", position: [4.7, 0, 2.4], angle: -20, size: [2.8, 2.3, 1.8] }, 4);
   add(["wood-pile"], { type: "spot", position: [4.6, 0, -3.4], angle: 90, size: [2.4, 1.2, 0.8] }, 9);

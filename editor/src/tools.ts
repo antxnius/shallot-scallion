@@ -10,12 +10,14 @@ import type { AreaShape, FaceOpening, FaceShape, Kit, LineOpening, LineShape, Pa
 import { wheelZoom } from "./camera.ts";
 import { t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
-import { makeItem, MAX_ITEMS, newSeed, ready } from "./project.ts";
+import { findKit, makeItem, MAX_ITEMS, newSeed, ready } from "./project.ts";
 import type { Item } from "./project.ts";
-import { angleOf, distance, insideArea, measureOf, moveShape, nearestOn, rectangle, sampleShape, turnShape, wallBetween } from "./shapes.ts";
+import { findHouses, houseOver, houseSeen, isRoof, roofFor, roofParams } from "./roof.ts";
+import type { House } from "./roof.ts";
+import { angleOf, distance, insideArea, measureOf, moveShape, nearestOn, rectangle, roomBeside, sampleShape, turnShape, wallBetween } from "./shapes.ts";
 import { store } from "./store.ts";
 import type { Focus } from "./store.ts";
-import { directionOf, faceEnd, footprint, spotPoint } from "./terrain.ts";
+import { directionOf, faceEnd, footprint, groundBelow, spotPoint } from "./terrain.ts";
 import type { Handle, View } from "./view.ts";
 
 export type OpeningKind = "gate" | "gap" | "door" | "window";
@@ -60,6 +62,10 @@ export class Tools {
   private cursor: Vec3 | null = null;
   private pending: { x: number; y: number } | null = null;
   private free = false;
+  /** The house the drawn roof sits on, and by how many quarters it is turned there. */
+  private house: House | null = null;
+  private quarter = 0;
+  private known: { items: readonly Item[]; terrain: View["terrain"]; houses: House[] } | null = null;
   /** Milliseconds the last preview took, and when. Heavy previews are made less often. */
   private cost = 0;
   private drawnAt = 0;
@@ -95,6 +101,7 @@ export class Tools {
     this.mode = mode;
     this.press = null;
     this.measure = null;
+    this.house = null;
     this.view.showDraft(null);
     this.view.setMarker(null);
     this.refresh();
@@ -108,6 +115,7 @@ export class Tools {
   draw(kit: Kit): void {
     store.select(null);
     this.cursor = null;
+    this.quarter = 0;
     this.setMode({ type: "draw", kit, params: defaultParams(ready(kit).kit), seed: newSeed(), points: [], how: "rectangle", angle: 0 });
   }
 
@@ -169,17 +177,19 @@ export class Tools {
     else this.onMessage("needMorePoints");
   }
 
-  private add(shape: Shape): void {
+  private add(shape: Shape, params?: Params): void {
     const m = this.mode;
     if (m.type !== "draw") return;
     if (store.project.items.length >= MAX_ITEMS) {
       this.onMessage("tooMany", { n: MAX_ITEMS });
       return;
     }
-    const item = makeItem(m.kit, shape, m.seed, m.params);
+    const item = makeItem(m.kit, shape, m.seed, params ?? m.params);
     if (!store.update((p) => ({ ...p, items: [...p.items, item] }))) return;
     store.selected = item.id;
-    if (shape.type === "spot") {
+    // A house gets one roof, so a second click must not put another one into it.
+    if (this.house) this.setMode(SELECT);
+    else if (shape.type === "spot") {
       // Spots are often placed several times in a row.
       this.mode = { ...m, seed: newSeed() };
       this.preview();
@@ -197,6 +207,12 @@ export class Tools {
     const m = this.mode;
     if (m.type !== "draw") return;
     const { x, z } = this.view.target;
+    this.house = isRoof(m.kit) ? houseOver(this.houses(), x, z) : null;
+    if (this.house) {
+      this.addRoof(m.kit, m.params, this.house);
+      this.select();
+      return;
+    }
     const shape = sampleShape(m.kit, Math.round(x * 2) / 2, Math.round(z * 2) / 2);
     this.add(shape.type === "spot" ? { ...shape, angle: m.angle } : shape);
     this.select();
@@ -205,10 +221,39 @@ export class Tools {
   turn(degrees: number): void {
     const m = this.mode;
     if (m.type === "draw" && m.kit.shape === "spot") {
-      this.mode = { ...m, angle: (m.angle + degrees + 360) % 360 };
+      // On a house only quarter turns fit.
+      if (this.house) this.quarter = (this.quarter + Math.sign(degrees) + 4) % 4;
+      else this.mode = { ...m, angle: (m.angle + degrees + 360) % 360 };
       this.preview();
       store.notify();
     } else if (store.item) store.changeItem(store.item.id, (i) => ({ ...i, shape: turnShape(i.shape, degrees) }), "turn");
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Roofs on houses
+
+  private houses(): House[] {
+    const { project } = store;
+    const { terrain } = this.view;
+    if (this.known?.items !== project.items || this.known.terrain !== terrain) {
+      this.known = { items: project.items, terrain, houses: findHouses(project.items, (id) => findKit(project, id), terrain) };
+    }
+    return this.known.houses;
+  }
+
+  /** The house under the pointer. What counts is what is seen there, not the ground behind it. */
+  private houseAt(x: number, y: number, ground: Vec3 | null): House | null {
+    const { origin: o, direction: d } = this.view.ray(x, y);
+    const far = ground ? o.distanceTo(this.place(ground, 0)) + 0.01 : Infinity;
+    return houseSeen(this.houses(), o, d, far);
+  }
+
+  private roofOn(kit: Kit, house: House): SpotShape {
+    return roofFor(kit, house, store.project.items.map((i) => i.shape), this.view.terrain, this.quarter);
+  }
+
+  private addRoof(kit: Kit, params: Params, house: House): void {
+    this.add(this.roofOn(kit, house), roofParams(kit, house, params));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -448,6 +493,15 @@ export class Tools {
       this.showHole();
       return;
     }
+    const house = at && !this.free && isRoof(m.kit) ? this.houseAt(at.clientX, at.clientY, ground) : null;
+    if (house || this.house) {
+      const same = house === this.house;
+      this.house = house;
+      this.cursor = house ? [cm(house.x), 0, cm(house.z)] : null;
+      this.view.setMarker(null);
+      if (same) return;
+      if (house) return this.preview();
+    }
     const from = m.kit.shape === "line" || m.kit.shape === "face" || m.how === "polygon" ? (m.points.at(-1) ?? null) : null;
     const before = this.cursor;
     this.cursor = ground ? this.snap(ground, from, null, m.points.slice(0, m.kit.shape === "face" ? 0 : 1)) : null;
@@ -465,6 +519,10 @@ export class Tools {
     if (m.type !== "draw" || !at) return;
     const start = p.moved && p.start && !this.isSame(p.start, at) ? p.start : null;
     const { shape } = m.kit;
+    if (this.house) {
+      this.addRoof(m.kit, m.params, this.house);
+      return;
+    }
     if (shape === "spot") {
       this.add(this.spotAt(m.kit, at, m.angle));
       return;
@@ -514,7 +572,9 @@ export class Tools {
     const points = at && !this.isSame(m.points.at(-1), at) ? [...m.points, at] : m.points;
     let shape: Shape | null = null;
     let path = points;
-    if (m.kit.shape === "spot") shape = at ? this.spotAt(m.kit, at, m.angle) : null;
+    const { house } = this;
+    if (house) shape = this.roofOn(m.kit, house);
+    else if (m.kit.shape === "spot") shape = at ? this.spotAt(m.kit, at, m.angle) : null;
     else if (m.kit.shape === "face") shape = m.points.length && at && !this.isSame(m.points[0], at) ? wallBetween(m.points[0], at, m.kit.defaultSize?.[1] ?? 2.4) : null;
     else if (m.kit.shape === "line") {
       const closing = m.points.length >= 3 && this.isSame(m.points[0], at);
@@ -526,14 +586,16 @@ export class Tools {
         path = [...path, path[0]];
       }
     } else if (points.length >= 3) shape = { type: "area", points };
-    const layout = this.view.showDraft(shape ? m.kit : null, shape ?? undefined, { seed: m.seed, params: m.params });
+    // The draft is put on its own ground, but the house may stand on a lower one.
+    const draft = house && shape?.type === "spot" ? { ...shape, position: [shape.position[0], house.top - groundBelow(shape, this.view.terrain), shape.position[2]] as Vec3 } : shape;
+    const layout = this.view.showDraft(draft ? m.kit : null, draft ?? undefined, { seed: m.seed, params: house ? roofParams(m.kit, house, m.params) : m.params });
     const measure = shape && layout ? measureOf(shape) : null;
     if (measure?.value !== this.measure?.value) {
       this.measure = measure;
       store.notify();
     }
     this.view.setGuides(shape?.type === "spot" || shape?.type === "face" ? this.view.outline(shape, BLUE) : path.length > 1 ? [{ points: path, color: BLUE }] : []);
-    this.view.setHandles([...m.points, ...(at ? [at] : [])].map((p, i) => ({ position: this.place(p), kind: "point", active: i === m.points.length, drag: { on: "none", index: i } })));
+    this.view.setHandles([...m.points, ...(at && !house ? [at] : [])].map((p, i) => ({ position: this.place(p), kind: "point", active: i === m.points.length, drag: { on: "none", index: i } })));
   }
 
   private place(p: Vec3, lift = 0.05): THREE.Vector3 {
@@ -606,11 +668,19 @@ export class Tools {
       if (!at || at.along < -1.5 || at.along > shape.length + 1.5 || at.up < -2 || at.up > shape.height + 1.5) return null;
       const width = Math.min(kind === "window" ? 0.9 : 1, shape.length * 0.8);
       const height = Math.min(kind === "window" ? 0.9 : 2, shape.height - 0.2);
-      const left = clamp(at.along - width / 2, 0.1, Math.max(0.1, shape.length - width - 0.1));
+      const side = Math.min(this.besideOpenings(), (shape.length - width) / 2);
+      const left = clamp(at.along - width / 2, side, shape.length - width - side);
       const low = kind === "window" ? clamp(at.up - height / 2, 0.2, Math.max(0.2, shape.height - height - 0.2)) : 0;
       return { shape, opening: { x: cm(left), y: cm(low), width: cm(width), height: cm(height), kind } };
     }
     return null;
+  }
+
+  /** Metres of wall that the kit of the selected wall needs beside a door or window. */
+  private besideOpenings(): number {
+    const item = store.item;
+    const kit = item && findKit(store.project, item.kit);
+    return kit ? roomBeside(kit, item.params) : 0.1;
   }
 
   private openingGuide(shape: LineShape | FaceShape, o: LineOpening | FaceOpening): Vec3[] {
@@ -648,7 +718,9 @@ export class Tools {
     const span = (o: LineOpening | FaceOpening): [number, number] => ("at" in o ? [o.at - o.width / 2, o.at + o.width / 2] : [o.x, o.x + o.width]);
     const [a, b] = span(opening);
     const list: (LineOpening | FaceOpening)[] = shape.openings ?? [];
-    if (list.some((o) => span(o)[0] < b + 0.05 && span(o)[1] > a - 0.05)) {
+    // Half a centimetre less, as places are rounded.
+    const apart = shape.type === "face" ? this.besideOpenings() - 0.005 : 0.05;
+    if (list.some((o) => span(o)[0] < b + apart && span(o)[1] > a - apart)) {
       this.onMessage("openingTaken");
       return;
     }
@@ -903,7 +975,7 @@ export class Tools {
     if (m.type === "opening") return t(store.item?.shape.type === "face" ? "hintOpeningWall" : "hintOpeningLine");
     if (m.type === "draw") {
       const n = m.points.length;
-      if (m.kit.shape === "spot") return t("hintSpot");
+      if (m.kit.shape === "spot") return t(isRoof(m.kit) ? "hintRoof" : "hintSpot");
       if (m.kit.shape === "face") return t(n ? "hintFaceEnd" : "hintFace");
       if (m.kit.shape === "line") return t(n === 0 ? "hintLine" : n === 1 ? "hintLineNext" : "hintLineMore");
       if (m.how === "rectangle") return t(n ? "hintRectangleEnd" : "hintRectangle");

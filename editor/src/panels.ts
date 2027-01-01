@@ -6,6 +6,7 @@
 import { addCost, cost, defaultParams, emptyCost } from "../../src/index.ts";
 import type { Cost, FaceOpening, Kit, LineOpening, Param, Params, ParamValue, Shape, ShapeType, Vec3 } from "../../src/index.ts";
 import { isMaterial, materials as palette } from "../../src/parts/index.ts";
+import { usesHeights } from "../../src/project/index.ts";
 import { hasMesh, meshName, style } from "./look.ts";
 import { button, h, icon, iconButton, mark } from "./dom.ts";
 import type { IconName } from "./dom.ts";
@@ -13,7 +14,7 @@ import { language, loc, number, t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { allKits, findKit, isBuiltin, newId, newSeed, ready } from "./project.ts";
 import type { Item } from "./project.ts";
-import { lineLength, measureOf, mirrorShape, moveShape, reverseShape, usesHeights } from "./shapes.ts";
+import { lineLength, measureOf, mirrorShape, moveShape, reverseShape } from "./shapes.ts";
 import { store } from "./store.ts";
 import { thumbnail } from "./thumbs.ts";
 import type { OpeningKind, Tools } from "./tools.ts";

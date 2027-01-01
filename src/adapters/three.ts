@@ -26,11 +26,12 @@ import {
   Texture,
 } from "three";
 import type { Material, Object3D } from "three";
-import type { Kit, Layout, LayoutMesh, LayoutPart, PartLibrary, PartMesh } from "../core/types.ts";
+import type { Kit, Layout, LayoutMesh, LayoutPart, PartLibrary, PartMesh, Terrain } from "../core/types.ts";
 import { prepareKit } from "../core/validate.ts";
 import type { PreparedKit } from "../core/validate.ts";
 import { isPng, lookOf, PartCache } from "../export/geometry.ts";
 import type { MaterialLooks, Texture as LookTexture } from "../export/geometry.ts";
+import { surfaceHeight } from "../export/order.ts";
 
 export type ThreeAssetsOptions = {
   library: PartLibrary | PartCache;
@@ -175,6 +176,22 @@ export class ThreeAssets {
   }
 }
 
+/**
+ * See-through surfaces are drawn from bottom to top by their `renderOrder`, in all views alike; at equal
+ * height the view made later wins, and inside a view the later surface. No two may have the same number,
+ * as three would then sort by the distance to the camera. Height, view and surface share the 53 bits of
+ * a whole number. All are below 0, so that other see-through things (smoke, glass) are drawn after them.
+ */
+function orderOf(height: number, view: number, surface: number): number {
+  return (Math.max(-HEIGHTS, Math.min(HEIGHTS - 1, height)) - HEIGHTS) * VIEWS * SURFACES + view * SURFACES + Math.min(SURFACES - 1, surface);
+}
+/** Millimetres up and down, about 4 km. */
+const HEIGHTS = 2 ** 22;
+const VIEWS = 2 ** 22;
+const SURFACES = 2 ** 8;
+/** Views made so far. */
+let made = 0;
+
 export type ThreePick = { kind: "part" | "mesh"; name: string; index: number; node: string };
 
 type PartView = { mesh: InstancedMesh; capacity: number; source: PartMesh; layout: LayoutPart };
@@ -184,15 +201,19 @@ export class LayoutView {
   readonly object = new Group();
   private readonly assets: ThreeAssets;
   private readonly parts = new Map<string, PartView>();
-  private surfaces: Mesh<BufferGeometry>[] = [];
+  private surfaces: Mesh<BufferGeometry, Material>[] = [];
   private layout: Layout | null = null;
   private readonly castShadow: boolean;
   private readonly receiveShadow: boolean;
+  private readonly terrain: Terrain | undefined;
+  private readonly number = made++ % VIEWS;
 
-  constructor(assets: ThreeAssets, options: { castShadow?: boolean; receiveShadow?: boolean } = {}) {
+  /** On hills, `terrain` is needed to tell which see-through surface lies on top. */
+  constructor(assets: ThreeAssets, options: { castShadow?: boolean; receiveShadow?: boolean; terrain?: Terrain } = {}) {
     this.assets = assets;
     this.castShadow = options.castShadow ?? true;
     this.receiveShadow = options.receiveShadow ?? true;
+    this.terrain = options.terrain;
   }
 
   /** Shows this layout. Meshes and buffers are kept where the size allows it, so this is cheap enough for dragging. */
@@ -254,13 +275,14 @@ export class LayoutView {
     meshes.forEach((m, i) => {
       let view = this.surfaces[i];
       if (!view) {
-        view = new Mesh(new BufferGeometry(), undefined);
+        view = new Mesh(new BufferGeometry(), this.assets.material(m.material, m.transparent));
         view.receiveShadow = this.receiveShadow;
         this.surfaces.push(view);
         this.object.add(view);
       }
       view.name = m.material;
       view.material = this.assets.material(m.material, m.transparent);
+      view.renderOrder = view.material.transparent ? orderOf(surfaceHeight(m, this.terrain), this.number, i) : 0;
       view.castShadow = this.castShadow && !m.transparent;
       const same = view.geometry.getAttribute("position")?.array.length === m.positions.length && view.geometry.index?.array.length === m.indices.length;
       if (!same) {
@@ -292,7 +314,7 @@ export class LayoutView {
       if (view.mesh !== hit.object || hit.instanceId === undefined) continue;
       return { kind: "part", name, index: hit.instanceId, node: this.layout.nodes[view.layout.nodes[hit.instanceId]] };
     }
-    const surface = this.surfaces.indexOf(hit.object as Mesh<BufferGeometry>);
+    const surface = this.surfaces.indexOf(hit.object as Mesh<BufferGeometry, Material>);
     if (surface < 0) return null;
     const mesh = this.layout.meshes[surface];
     return { kind: "mesh", name: mesh.material, index: hit.faceIndex ?? 0, node: this.layout.nodes[mesh.node] };

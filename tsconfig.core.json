@@ -4,5 +4,5 @@
     "lib": ["ES2023"],
     "types": []
   },
-  "include": ["src/core", "src/index.ts"]
+  "include": ["src/core", "src/project", "src/index.ts"]
 }

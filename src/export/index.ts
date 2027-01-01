@@ -3,9 +3,11 @@
 
 export { Batch, BatchSet, isPng, linearToSrgb, lookOf, mergeStructure, PartCache } from "./geometry.ts";
 export type { Geometry, MaterialLook, MaterialLooks, Structure, Texture, TextureImage } from "./geometry.ts";
+export { bottomToTop, surfaceHeight } from "./order.ts";
 export { toGlb } from "./glb.ts";
 export type { GlbOptions } from "./glb.ts";
 export { encodePng } from "./png.ts";
+export type { PngOptions } from "./png.ts";
 export { partLooks } from "./looks.ts";
 export { toObj } from "./obj.ts";
 export type { ObjFiles, ObjOptions } from "./obj.ts";

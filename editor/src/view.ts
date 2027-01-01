@@ -6,7 +6,8 @@
 import * as THREE from "three";
 import { ScallionError, generate, pickPart } from "../../src/index.ts";
 import type { FaceShape, Kit, Layout, Shape, SpotShape, Terrain, Vec3 } from "../../src/index.ts";
-import { buildObject, disposeObject, forgetMeshes, trianglesOf } from "./assets.ts";
+import { usesHeights } from "../../src/project/index.ts";
+import { forgetMeshes, trianglesOf } from "./assets.ts";
 import { Glide, GLIDE, nearestTurn } from "./camera.ts";
 import type { Pose } from "./camera.ts";
 import { isSoftware, Pace, rendererName } from "./graphics.ts";
@@ -15,7 +16,6 @@ import type { Load } from "./load.ts";
 import { findKit, ready } from "./project.ts";
 import type { Item, Project } from "./project.ts";
 import { Scenery } from "./scenery.ts";
-import { usesHeights } from "./shapes.ts";
 import { store } from "./store.ts";
 import { footprint, groundBelow, houseGround, onGround, terrainOf } from "./terrain.ts";
 
@@ -37,6 +37,9 @@ const SHADOW_PAUSE = 100;
 const SHADOW_SIZES = [14, 16.9, 20.3, 24.5, 29.5, 35.6, 43, 55];
 /** Height above the ground the camera looks at. */
 const LOOK = 0.6;
+/** What is being drawn and not yet part of the project: its name in the scenery, and its place after everything else. */
+const DRAFT = "draft";
+const LAST = Number.MAX_SAFE_INTEGER;
 
 export type Built = {
   item: Item;
@@ -105,7 +108,7 @@ export class View {
   private ground: THREE.Mesh | null = null;
   private readonly grid = { value: 0 };
   private readonly gridSize = { value: 0.5 };
-  private draft: { object: THREE.Group; layout: Layout; kit: Kit } | null = null;
+  private draft: { layout: Layout; kit: Kit } | null = null;
   private terrainKind = "";
   private houses = new Map<Shape, number>();
   private project: Project | null = null;
@@ -258,6 +261,7 @@ export class View {
   // -------------------------------------------------------------------------------------------
   // Light and ground
 
+  /** The preview picture has copies of the colours for the day, see src/preview/render.ts. Change both together. */
   setLight(kind: "day" | "evening"): void {
     if (kind === this.light) return;
     this.light = kind;
@@ -321,7 +325,7 @@ export class View {
   private setTerrain(kind: "flat" | "hills"): void {
     if (kind === this.terrainKind) return;
     this.terrainKind = kind;
-    this.terrain = terrainOf(kind);
+    this.terrain = this.scenery.terrain = terrainOf(kind);
     this.ground?.geometry.dispose();
     const cells = kind === "hills" ? GROUND : 1;
     const g = new THREE.PlaneGeometry(GROUND * 2, GROUND * 2, cells * (kind === "hills" ? 2 : 1), cells * (kind === "hills" ? 2 : 1)).rotateX(-Math.PI / 2);
@@ -533,20 +537,11 @@ export class View {
       if (!b.item.hidden) this.scenery.set(id, b.layout, b.kit, this.order.get(id) ?? 0, false);
     }
     if (this.draft) {
-      const { object, layout, kit } = this.draft;
-      this.scene.remove(object);
-      disposeObject(object);
-      this.draft = this.makeDraft(layout, kit);
+      this.scenery.remove(DRAFT);
+      this.scenery.set(DRAFT, this.draft.layout, this.draft.kit, LAST, true);
     }
     free();
     this.redraw(true);
-  }
-
-  private makeDraft(layout: Layout, kit: Kit): NonNullable<View["draft"]> {
-    const object = buildObject(layout, kit);
-    for (const child of object.children) child.renderOrder = 800;
-    this.scene.add(object);
-    return { object, layout, kit };
   }
 
   /** Structures that have not changed for a while share their parts again. */
@@ -568,15 +563,14 @@ export class View {
     if (kit && shape) {
       try {
         const layout = generate(ready(kit), onGround(shape, this.terrain, undefined, usesHeights(kit)), { ...options, terrain: this.terrain });
-        this.draft = this.makeDraft(layout, kit);
+        // Together with everything else, so that its surfaces already lie where they will stay.
+        this.scenery.set(DRAFT, layout, kit, LAST, true);
+        this.draft = { layout, kit };
       } catch (e) {
         if (!(e instanceof ScallionError)) throw e;
       }
     }
-    if (old) {
-      this.scene.remove(old.object);
-      disposeObject(old.object);
-    }
+    if (old && !this.draft) this.scenery.remove(DRAFT);
     if (old || this.draft) this.redraw(true);
     return this.draft?.layout ?? null;
   }

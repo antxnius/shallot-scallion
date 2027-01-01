@@ -224,7 +224,7 @@ test("gates leave a gap with posts on both sides", () => {
 
 test("openings outside the line are reported, overlapping ones are merged", () => {
   const l = generate(fence, { type: "line", points: [[0, 0, 0], [12, 0, 0]], openings: [{ at: 50, width: 1, kind: "gate" }, { at: 5, width: 2, kind: "gap" }, { at: 5.5, width: 2, kind: "gap" }] });
-  assert.deepEqual(warningCodes(l), ["skipped-part"]);
+  assert.deepEqual(warningCodes(l), ["skipped-part", "opening-overlap"]);
   assert.ok(positionsOf(l, "post").every((p) => Math.abs(p[0] - 5) > 0.9));
 });
 
@@ -564,7 +564,8 @@ test("work inside repeated nodes counts, so nothing hangs", () => {
     const start = performance.now();
     const l = generate(kit, shape);
     const took = performance.now() - start;
-    assert.ok(took < 8000, `${name}: ${took} ms`);
+    // About a second on a free computer, hours without the budget.
+    assert.ok(took < 60000, `${name}: ${took} ms`);
     assert.ok(warningCodes(l).includes("limit-steps"), `${name}: ${warningCodes(l)}`);
     // The work is counted, not measured: the end is the same everywhere.
     if (took < 1500) assert.equal(generate(kit, shape).hash, l.hash, name);

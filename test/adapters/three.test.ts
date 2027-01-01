@@ -3,13 +3,16 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FrontSide, InstancedMesh, Matrix4, Mesh, NearestFilter, NearestMipmapLinearFilter, Quaternion, Raycaster, SRGBColorSpace, Vector3 } from "three";
+import { FrontSide, InstancedMesh, Matrix4, Mesh, NearestFilter, NearestMipmapLinearFilter, PerspectiveCamera, Quaternion, Raycaster, SRGBColorSpace, Vector3 } from "three";
 import type { MeshStandardMaterial } from "three";
 import { LayoutView, ThreeAssets } from "../../src/adapters/three.ts";
-import type { Kit } from "../../src/core/index.ts";
+import { generate, prepareKit } from "../../src/core/index.ts";
+import type { Kit, Layout } from "../../src/core/index.ts";
 import { partLooks } from "../../src/export/index.ts";
+import { builtinKit } from "../../src/kits/index.ts";
 import { createPartLibrary, partLibrary } from "../../src/parts/index.ts";
 import { kit, near, prepared, structure } from "../export/sample.ts";
+import { yard } from "../export/yard.ts";
 import { sampleModels } from "../models/sample.ts";
 
 const instancedOf = (view: LayoutView): InstancedMesh[] => view.object.children.filter((c) => c instanceof InstancedMesh);
@@ -46,6 +49,61 @@ test("updates in place and grows when needed", () => {
   assert.notDeepEqual(instancedOf(view), before);
   assert.equal(view.object.children.length, before.length + surfaces.length, "nothing left behind");
   assert.equal(instancedOf(view)[0].count, at(120).parts[0].count);
+});
+
+test("see-through surfaces of all views are drawn from bottom to top", () => {
+  const assets = new ThreeAssets({ library: partLibrary, looks: partLooks({ textures: false }) });
+  for (const terrain of [undefined, { height: (x: number, z: number) => 20 - x * 0.5 + z }]) {
+    const meshes = yard(terrain).flatMap(({ layout, kit: own }) => {
+      const view = new LayoutView(assets, { terrain });
+      view.update(layout, own);
+      return (view.object.children as Mesh[]).filter((m) => (m.material as MeshStandardMaterial).transparent);
+    });
+    assert.ok(meshes.every((m) => m.renderOrder < 0), "before smoke and glass");
+    assert.deepEqual(meshes.sort((a, b) => a.renderOrder - b.renderOrder).map((m) => m.name), ["grass", "dirt", "dirt"]);
+  }
+  const view = new LayoutView(assets);
+  view.update(structure().layout, prepared);
+  const solid = (view.object.children as Mesh[]).filter((m) => !(m.material as MeshStandardMaterial).transparent);
+  assert.ok(solid.length && solid.every((m) => m.renderOrder === 0));
+});
+
+/** Like three sorts what is see-through: by renderOrder, then the furthest middle first, then by id. */
+function paintedFrom(eye: [number, number, number], at: [number, number, number], meshes: Mesh[]): string[] {
+  const camera = new PerspectiveCamera(50, 1.5, 0.1, 500);
+  camera.position.set(...eye);
+  camera.lookAt(...at);
+  camera.updateMatrixWorld();
+  const depth = (m: Mesh): number => m.geometry.boundingSphere!.center.clone().project(camera).z;
+  return [...meshes].sort((a, b) => a.renderOrder - b.renderOrder || depth(b) - depth(a) || a.id - b.id).map((m) => m.name);
+}
+
+test("at equal height the later see-through surface is on top from every side", () => {
+  const assets = new ThreeAssets({ library: partLibrary, looks: partLooks({ textures: false }) });
+  const area = (id: string, lo: number, hi: number): { layout: Layout; kit: Kit } => {
+    const own = builtinKit(id)!;
+    return { kit: own, layout: generate(prepareKit(own), { type: "area", points: [[lo, 0, lo], [hi, 0, lo], [hi, 0, hi], [lo, 0, hi]] }, { seed: 1, params: {} }) };
+  };
+  const flat = (view: LayoutView): Mesh[] => (view.object.children as Mesh[]).filter((m) => (m.material as MeshStandardMaterial).transparent);
+  const eyes: [number, number, number][] = [[-25, 5, -25], [15, 5, 15], [-25, 5, 15], [15, 5, -25]];
+  const meadow = area("meadow", -20, 20);
+  const rubble = area("rubble", -18, -12);
+  const views = [meadow, rubble].map(({ layout, kit: own }) => {
+    const view = new LayoutView(assets);
+    view.update(layout, own);
+    return view;
+  });
+  // Changing the lower one later does not bring it up.
+  views[0].update({ ...meadow.layout }, meadow.kit);
+  for (const eye of eyes) assert.deepEqual(paintedFrom(eye, [-15, 0, -15], views.flatMap(flat)), ["grass", "gravel"], `${eye}`);
+
+  // The same for two surfaces of one structure. One that it gets later stays below the next structure.
+  const both = new LayoutView(assets);
+  const after = new LayoutView(assets);
+  after.update(meadow.layout, meadow.kit);
+  both.update(meadow.layout, meadow.kit);
+  both.update({ ...meadow.layout, meshes: [...meadow.layout.meshes, ...rubble.layout.meshes] }, meadow.kit);
+  for (const eye of eyes) assert.deepEqual(paintedFrom(eye, [-15, 0, -15], [both, after].flatMap(flat)), ["grass", "gravel", "grass"], `${eye}`);
 });
 
 test("identify finds the part under a ray", () => {

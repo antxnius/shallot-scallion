@@ -5,11 +5,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ShallotStructures } from "../../src/adapters/shallot.ts";
 import type { ShallotModule, ShallotOptions, ShallotWorld } from "../../src/adapters/shallot.ts";
+import { cutIntoSquares } from "../../src/adapters/squares.ts";
 import { Collection, createPlacement, generate } from "../../src/core/index.ts";
-import type { Kit } from "../../src/core/index.ts";
+import type { Kit, LayoutMesh } from "../../src/core/index.ts";
 import { partLooks } from "../../src/export/index.ts";
 import { createPartLibrary, partLibrary } from "../../src/parts/index.ts";
-import { prepared, structure } from "../export/sample.ts";
+import { near, prepared, structure } from "../export/sample.ts";
+import { yard } from "../export/yard.ts";
 import { sampleModels, sheetPng } from "../models/sample.ts";
 
 // A stand-in for the engine that keeps the books. The real engine is used in examples/shallot.
@@ -38,6 +40,7 @@ class Assets {
 function setup(options: Partial<ShallotOptions> = {}) {
   const alive = new Map<number, Map<unknown, Data>>();
   const resources = new Map<unknown, Assets>();
+  const free: number[] = [];
   let next = 1;
   let destroyed = 0;
   let writes = 0;
@@ -51,8 +54,13 @@ function setup(options: Partial<ShallotOptions> = {}) {
     },
   });
   const world: ShallotWorld = {
-    create: () => (alive.set(next, new Map()), next++),
-    destroy: (eid) => { assert.ok(alive.delete(eid), "destroyed twice"); destroyed++; },
+    // Like the real one: the number freed last comes back first.
+    create: () => {
+      const eid = free.pop() ?? next++;
+      alive.set(eid, new Map());
+      return eid;
+    },
+    destroy: (eid) => { assert.ok(alive.delete(eid), "destroyed twice"); free.push(eid); destroyed++; },
     add: (eid, c, values) => { alive.get(eid)!.set(c, { ...(values as Data) }); },
     remove: (eid, c) => { assert.ok(alive.get(eid)!.delete(c)); },
     resource: (d: { create(): Assets }) => {
@@ -108,6 +116,7 @@ test("instances: one entity per part, only changes are written", () => {
   const { built, engine, count, writes, alive } = setup({ mode: "instances" });
   const a = straight(20);
   built.set("a", a, prepared);
+  built.flush();
   assert.equal(count(engine.MeshInstance), a.stats.instances + a.meshes.length);
   const post = a.parts.find((p) => p.part === "post")!;
   const third = [...alive].find(([eid]) => built.owner(eid)?.part === "post" && built.owner(eid)?.index === 2)!;
@@ -118,11 +127,13 @@ test("instances: one entity per part, only changes are written", () => {
   assert.equal(writes(), before, "an equal layout writes nothing");
 
   built.set("a", straight(10), prepared);
+  built.flush();
   assert.equal(count(engine.MeshInstance), straight(10).stats.instances + a.meshes.length);
   const pooled = built.stats().pooled;
   assert.ok(pooled > 0);
   before = alive.size;
   built.set("a", a, prepared);
+  built.flush();
   assert.equal(alive.size, before, "entities come back from the pool");
   assert.equal(built.stats().pooled, 0);
 });
@@ -194,9 +205,103 @@ test("switching the mode leaves nothing behind", () => {
   assert.ok(built.stats().entities < a.stats.instances);
   built.set("a", a, prepared, { mode: "instances" });
   built.flush();
-  assert.equal(built.stats().chunks, 0);
+  assert.equal(built.stats().chunks, 1, "only for the soft road");
   assert.equal(count(engine.MeshInstance), a.stats.instances + a.meshes.length);
+  built.remove("a");
+  built.flush();
+  assert.deepEqual([built.stats().chunks, built.stats().entities, count(engine.MeshInstance)], [0, 0, 0]);
 });
+
+/** Name and bounds of the see-through meshes, in the order in which the engine draws them at equal distance. */
+function soft({ alive, resources, engine }: ReturnType<typeof setup>): { name: string; bounds: number[]; top: number }[] {
+  const materials = resources.get(engine.Materials)!;
+  const meshes = resources.get(engine.Meshes)!;
+  return [...alive]
+    .filter(([, c]) => c.has(engine.MeshInstance) && (materials.items.get((c.get(engine.MeshMaterial) as { material: number }).material)!.alphaMode as Data)?.kind === "blend")
+    .sort(([a], [b]) => a - b)
+    .map(([, c]) => {
+      const { mesh, cullBounds } = c.get(engine.MeshInstance) as { mesh: number; cullBounds: number[] };
+      const { name, vertices, indices } = meshes.items.get(mesh)!.raw as { name: string; vertices: Float32Array; indices: Uint32Array };
+      return { name, bounds: cullBounds, top: Math.round(vertices[indices[indices.length - 1] * 8 + 1] * 1000) };
+    });
+}
+
+test("see-through surfaces are drawn from bottom to top, in both modes and after changes", () => {
+  const s = setup({ looks: partLooks({ textures: false }) });
+  const [path, meadow] = yard();
+  const check = (why: string): void => {
+    s.built.flush();
+    const list = soft(s);
+    assert.ok(list.length >= 2, why);
+    // Two squares, north and south of z = 0; the path is only in the southern one.
+    const squares = new Map<string, typeof list>();
+    for (const m of list) squares.set(m.bounds.join(), [...(squares.get(m.bounds.join()) ?? []), m]);
+    for (const group of squares.values()) assert.ok(group.every((m, i) => !i || m.top >= group[i - 1].top), why);
+    assert.ok([...squares.values()].some((g) => g.map((m) => m.name).join() === "scallion grass,scallion dirt"), why);
+  };
+  s.built.set("path", path.layout, path.kit);
+  s.built.set("meadow", meadow.layout, meadow.kit);
+  check("path first");
+  s.built.set("path", path.layout, path.kit, { mode: "instances" });
+  check("the path is being dragged");
+  s.built.set("path", path.layout, path.kit, { mode: "merged" });
+  s.built.set("meadow", meadow.layout, meadow.kit, { mode: "instances" });
+  check("the meadow is being dragged");
+  s.built.remove("meadow");
+  s.built.flush();
+  s.built.set("meadow", meadow.layout, meadow.kit);
+  check("numbers of entities come back in another order");
+});
+
+test("a change in instances mode builds only see-through meshes again", () => {
+  const s = setup();
+  s.built.set("a", straight(20, 1), prepared);
+  s.built.flush();
+  const before = new Set(s.resources.get(s.engine.Meshes)!.items.keys());
+  const [path] = yard();
+  s.built.set("path", path.layout, path.kit, { mode: "instances" });
+  s.built.flush();
+  const gone = [...before].filter((h) => !s.resources.get(s.engine.Meshes)!.items.has(h));
+  assert.equal(gone.length, 1, "the soft road");
+});
+
+test("surfaces are cut exactly along the squares", () => {
+  const area = (m: LayoutMesh): number => {
+    let sum = 0;
+    for (let i = 0; i < m.indices.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => m.indices[i + k] * 3);
+      const p = m.positions;
+      const cross = (p[b + 2] - p[a + 2]) * (p[c] - p[a]) - (p[b] - p[a]) * (p[c + 2] - p[a + 2]);
+      assert.ok(cross > -1e-6, "still faces up");
+      sum += cross / 2;
+    }
+    return sum;
+  };
+  for (const mesh of yard({ height: (x, z) => x * 0.3 - z * 0.1 }).flatMap((s) => s.layout.meshes)) {
+    const pieces = cutIntoSquares(mesh, 3);
+    assert.ok(pieces.size > 2);
+    let sum = 0;
+    for (const [key, piece] of pieces) {
+      const [x, z] = key.split(",").map((v) => Number(v) * 3);
+      for (let i = 0; i < piece.positions.length; i += 3) {
+        const [px, py, pz] = piece.positions.subarray(i, i + 3);
+        assert.ok(px >= x && px <= x + 3 && pz >= z && pz <= z + 3);
+        assert.ok(near(py, px * 0.3 - pz * 0.1 + surfaceOffset(mesh), 1e-3), "stays on the slope");
+      }
+      assert.ok(piece.colors.every((c) => c >= 0 && c <= 1) && piece.indices.every((v) => v < piece.positions.length / 3));
+      sum += area(piece);
+    }
+    assert.ok(near(sum, area(mesh), 1e-2), `${sum} of ${area(mesh)}`);
+    assert.equal([...cutIntoSquares(mesh, 1000).values()].reduce((n, m) => n + m.indices.length, 0) >= mesh.indices.length, true);
+  }
+  // Corners exactly on the edge do not reach into the next square.
+  const flat = { ...yard()[0].layout.meshes[0], positions: new Float32Array([0, 0, 0, 0, 0, 3, 3, 0, 0]), indices: new Uint32Array([0, 1, 2]) };
+  assert.deepEqual([...cutIntoSquares(flat, 3).keys()], ["0,0"]);
+  // A gigantic triangle does not hang anything.
+  assert.equal(cutIntoSquares({ ...flat, positions: new Float32Array([0, 0, 0, 0, 0, 1e7, 1e7, 0, 0]) }, 3).size, 1);
+});
+
+const surfaceOffset = (mesh: LayoutMesh): number => mesh.positions[1] - mesh.positions[0] * 0.3 + mesh.positions[2] * 0.1;
 
 test("colliders: one body per structure, boxes of equal size share a hull", () => {
   const { built, engine, count, size, resources, alive } = setup({ colliders: true });

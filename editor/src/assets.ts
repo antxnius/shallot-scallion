@@ -5,6 +5,7 @@
 
 import * as THREE from "three";
 import type { Kit, Layout, LayoutMesh, PartDef, PartMesh } from "../../src/index.ts";
+import { bottomToTop, surfaceHeight } from "../../src/export/index.ts";
 import { isSheet, SHEET_CUT } from "../../src/models/index.ts";
 import { buildTexture, isMaterial, materials as palette } from "../../src/parts/index.ts";
 import { hasMesh, style } from "./look.ts";
@@ -201,7 +202,11 @@ export function buildObject(layout: Layout, kit: Kit): THREE.Group {
     inst.receiveShadow = true;
     group.add(inst);
   }
-  for (const m of layout.meshes) group.add(surface(surfaceGeometry(m), m));
+  bottomToTop(layout.meshes.map((m) => ({ m, height: surfaceHeight(m) }))).forEach(({ m }, i) => {
+    const mesh = surface(surfaceGeometry(m), m);
+    mesh.renderOrder = 1 + i;
+    group.add(mesh);
+  });
   return group;
 }
 

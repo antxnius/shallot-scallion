@@ -12,7 +12,25 @@ TypeScript-Bibliothek, die Bauwerke für Spiele nach Regeln aus vielen kleinen T
 Gemacht für die Engine [Shallot](https://github.com/dylanebert/shallot), geht aber auch ohne sie.
 Inoffiziell: Das Projekt gehört nicht zu Shallot und wird von dort nicht unterstützt.
 
-![Der Editor mit dem Beispielhof](docs/images/yard.png)
+![Der Editor mit dem Beispielhof](https://raw.githubusercontent.com/antxnius/shallot-scallion/main/docs/images/yard.png)
+
+## Für wen ist das?
+
+Für alle, die Spiele machen und Zäune, Häuser und Höfe **nach eigenen Maßen** brauchen, ohne erst Modellieren zu
+lernen. Warum nicht einfach Blender?
+
+- Du sagst, wie lang, wie hoch und wo die Tür hinkommt. Scallion setzt die Teile.
+- Später leicht zu ändern: Verschieb eine Ecke oder eine Tür, und alles drumherum wird neu gebaut.
+- Alles passt im Stil zusammen und teilt sich eine Textur.
+- Es kann auch im laufenden Spiel bauen. So können Spieler eigene Zäune ziehen.
+
+Für ein einzelnes besonderes Stück, etwa eine Statue oder ein Schiff, bleibt Blender das bessere Werkzeug. Fertige
+Häuser bringt Scallion nicht mit, und alle Bausätze sehen mittelalterlich aus.
+
+Du kannst selbst mit der Maus bauen oder eine KI [ohne Fenster](#mit-einer-ki-bauen) bauen lassen. Beide benutzen
+dieselben Dateien.
+
+## Was es kann
 
 - **28 Bausätze**, von Trampelpfad bis Satteldach. Sie sehen mittelalterlich aus, sind aber nicht
   historisch geprüft.
@@ -62,6 +80,39 @@ Zum Selberbauen brauchst du Node.js 24, [Rust](https://rustup.rs) und die C++-We
 („Desktopentwicklung mit C++“). Dann `npm install` und `npm run desktop:build`; die Dateien liegen
 danach in `dist/release`. Bricht der Bau in einem sehr tiefen Ordner mit Dateifehlern ab, setze
 `CARGO_TARGET_DIR` auf einen kurzen Pfad.
+
+## Mit einer KI bauen
+
+Machst du dein Spiel zusammen mit einer KI, kann sie Scallion ohne Fenster benutzen: Sie schreibt eine
+`.scallion`-Datei, bekommt jeden Fehler genannt, sieht sich ein Bild vom Ergebnis an und bessert nach. Dieselbe Datei
+kannst du im Programm öffnen und von Hand weiterbauen.
+
+![Ein Hof von vier Seiten, gezeichnet ohne Oberfläche, mit den Nummern der Bauwerke](https://raw.githubusercontent.com/antxnius/shallot-scallion/main/docs/images/preview.png)
+
+Das Paket gibt es **noch nicht auf npm**. Bis dahin baust du es selbst, mit Node.js ab Version 24:
+
+```sh
+git clone https://github.com/antxnius/shallot-scallion.git
+cd shallot-scallion
+npm install
+npm run build
+npm pack                 # schreibt antxnius-scallion-<Version>.tgz
+```
+
+Danach im Ordner deines Spiels, mit der Version, die du bekommen hast:
+
+```sh
+npm install ../shallot-scallion/antxnius-scallion-0.0.6.tgz
+npx --no-install scallion setup            # zeigt eine kurze Notiz für KI-Agenten
+npx --no-install scallion setup --write    # schreibt sie in die AGENTS.md deines Spiels, --remove nimmt sie wieder heraus
+```
+
+Jetzt kannst du einfach sagen, was du willst, zum Beispiel „Bau ein Fachwerkhaus, 8 mal 5 Meter, mit einem Zaun
+drumherum“. Die Anleitung dafür findet die KI mit `npx --no-install scallion --skill`. `--no-install` verhindert, dass `npx` ein fremdes
+Paket mit demselben Namen herunterlädt.
+
+Die [Lizenz](LICENSE) schließt bestimmte KI-Firmen aus. Abschnitt 2(d) erlaubt aber unabhängigen Nutzern, die nicht
+selbst ausgeschlossen sind, Scallion für eigene Zwecke an KI-Dienste zu schicken.
 
 Alles Weitere, auch zur Bibliothek und Kommandozeile, steht in der [englischen Anleitung](README.md).
 

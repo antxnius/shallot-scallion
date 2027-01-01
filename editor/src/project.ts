@@ -3,34 +3,20 @@
 
 // The project: what the user has built. Plain, immutable data; every change makes a new object.
 
-import { ScallionError, defaultParams, prepareKit, resolveParams, validateKit, validateShape } from "../../src/index.ts";
-import type { Kit, Params, PreparedKit, Problem, Shape } from "../../src/index.ts";
+import { defaultParams, validateShape } from "../../src/index.ts";
+import type { Kit, Params, Problem, Shape } from "../../src/index.ts";
 import { builtinKits } from "../../src/kits/index.ts";
+import { MAX_FILE, MAX_STRUCTURES, projectText as textOf, readProject, ready, writeProject } from "../../src/project/index.ts";
+import type { ProjectData, ProjectStructure } from "../../src/project/index.ts";
 
-export type Item = {
-  readonly id: string;
-  readonly kit: string;
-  /** Heights are measured from the ground, so a project works with and without hills. */
-  readonly shape: Shape;
-  readonly params: Params;
-  readonly seed: number;
-  readonly name?: string;
-  readonly hidden?: boolean;
-};
+// The file itself is read and written in src/project, which the command line and games use too.
+export { MAX_FILE, MAX_OWN_KITS, ready } from "../../src/project/index.ts";
 
-export type Project = {
-  readonly name: string;
-  readonly terrain: "flat" | "hills";
-  readonly light: "day" | "evening";
-  /** Kits made by the user. */
-  readonly kits: readonly Kit[];
-  readonly items: readonly Item[];
-};
+export type Item = ProjectStructure & { readonly id: string };
 
-export const MAX_ITEMS = 500;
-export const MAX_OWN_KITS = 100;
-/** Largest project file or unpacked link in characters. */
-export const MAX_FILE = 5_000_000;
+export type Project = Omit<ProjectData, "structures"> & { readonly items: readonly Item[] };
+
+export const MAX_ITEMS = MAX_STRUCTURES;
 
 export const emptyProject = (): Project => ({ name: "", terrain: "flat", light: "day", kits: [], items: [] });
 
@@ -46,18 +32,6 @@ export function newSeed(): number {
 
 // ---------------------------------------------------------------------------------------------
 // Kits
-
-const prepared = new WeakMap<object, PreparedKit>();
-
-/** Validated kits are cached by object, as generation needs them many times a second. */
-export function ready(kit: Kit): PreparedKit {
-  let p = prepared.get(kit);
-  if (!p) {
-    p = prepareKit(kit);
-    prepared.set(kit, p);
-  }
-  return p;
-}
 
 const builtin = new Map(builtinKits.map((k) => [k.id, k]));
 
@@ -118,83 +92,25 @@ export function refuse(before: Project, after: Project): Refusal | null {
 
 export type Loaded = { project: Project; /** Things that could not be taken over completely. */ skipped: number; changedKits: string[] };
 
+const dataOf = ({ items, ...rest }: Project): ProjectData => ({ ...rest, structures: items });
+
 export function toFile(project: Project): unknown {
-  return {
-    format: "scallion-project",
-    version: 1,
-    name: project.name,
-    terrain: project.terrain,
-    light: project.light,
-    kits: project.kits,
-    structures: project.items.map((i) => {
-      const kit = findKit(project, i.kit);
-      return {
-        kit: i.kit,
-        kitVersion: kit?.version,
-        kitHash: kit ? ready(kit).hash : undefined,
-        shape: i.shape,
-        params: i.params,
-        seed: i.seed,
-        ...(i.name ? { name: i.name } : {}),
-        ...(i.hidden ? { hidden: true } : {}),
-      };
-    }),
-  };
+  return writeProject(dataOf(project), builtinKits);
 }
 
 /** The text of a project file, easy to read if there is room for it. Null if it could not be opened again. */
 export function projectText(project: Project): string | null {
-  const file = toFile(project);
-  const readable = JSON.stringify(file, null, 1);
-  const text = readable.length > MAX_FILE ? JSON.stringify(file) : readable;
-  return text.length > MAX_FILE ? null : text;
+  return textOf(dataOf(project), builtinKits);
 }
-
-const text = (v: unknown, max: number): string => (typeof v === "string" ? v.slice(0, max) : "");
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Read a project from untrusted data. Broken structures are left out, a wrong file throws. */
 export function fromFile(value: unknown): Loaded {
-  if (!isObject(value) || value.format !== "scallion-project") throw new ScallionError("not a project", []);
-  const kits: Kit[] = [];
-  let skipped = 0;
-  for (const raw of (Array.isArray(value.kits) ? value.kits : []).slice(0, MAX_OWN_KITS)) {
-    const result = validateKit(raw);
-    if (result.ok && !builtin.has(result.value.id) && !kits.some((k) => k.id === result.value.id)) kits.push(result.value);
-    else skipped++;
-  }
-  const project: Project = {
-    name: text(value.name, 80),
-    terrain: value.terrain === "hills" ? "hills" : "flat",
-    light: value.light === "evening" ? "evening" : "day",
-    kits,
-    items: [],
-  };
-  const structures = Array.isArray(value.structures) ? value.structures : [];
-  skipped += Math.max(0, structures.length - MAX_ITEMS);
-  const items: Item[] = [];
-  const changed = new Set<string>();
-  for (const raw of structures.slice(0, MAX_ITEMS)) {
-    const kit = isObject(raw) && typeof raw.kit === "string" ? findKit(project, raw.kit) : undefined;
-    const shape = isObject(raw) ? validateShape(raw.shape) : null;
-    if (!isObject(raw) || !kit || !shape?.ok || shape.value.type !== kit.shape) {
-      skipped++;
-      continue;
-    }
-    if (typeof raw.kitHash === "string" && raw.kitHash !== ready(kit).hash) changed.add(kit.id);
-    const seed = typeof raw.seed === "number" && Number.isInteger(raw.seed) && raw.seed >= 0 && raw.seed <= 0xffffffff ? raw.seed : 0;
-    const name = text(raw.name, 80);
-    items.push({
-      id: newId(),
-      kit: kit.id,
-      shape: shape.value,
-      params: resolveParams(ready(kit).kit, raw.params).params,
-      seed,
-      ...(name ? { name } : {}),
-      ...(raw.hidden === true ? { hidden: true } : {}),
-    });
-  }
-  return { project: { ...project, items }, skipped, changedKits: [...changed] };
+  const { project, problems, places } = readProject(value, builtinKits);
+  const { structures, ...rest } = project;
+  const skipped = problems.reduce((n, p) => n + (p.leftOut ? (p.count ?? 1) : 0), 0);
+  const kitOf = new Map(places.map((place, i) => [place, structures[i].kit]));
+  const changed = new Set(problems.filter((p) => p.kind === "changed-kit").map((p) => kitOf.get(p.structure!)!));
+  return { project: { ...rest, items: structures.map((s) => ({ id: newId(), ...s })) }, skipped, changedKits: [...changed] };
 }
 
 async function pipe(bytes: Uint8Array<ArrayBuffer>, through: ReadableWritablePair<Uint8Array, BufferSource>, max: number): Promise<Uint8Array> {

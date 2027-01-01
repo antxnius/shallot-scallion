@@ -1,91 +1,27 @@
 // SPDX-License-Identifier: LicenseRef-MITNC-1.1
 // Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
 
-import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, extname } from "node:path";
+import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, extname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import {
-  ScallionError,
-  cost,
-  createPlacement,
-  fromShareCode,
-  generatePlacement,
-  prepareKit,
-  toShareCode,
-  validateKit,
-  validatePlacement,
-} from "../core/index.ts";
-import type { Kit, Localized, Param, Placement, PreparedKit, Problem, Shape } from "../core/index.ts";
+import { ScallionError, cost, fromShareCode, prepareKit, toShareCode, validateKit } from "../core/index.ts";
+import type { Kit, Localized, Param, PreparedKit, Problem } from "../core/index.ts";
 import { PartCache, partLooks, toCsv, toGlb, toJson, toObj } from "../export/index.ts";
-import type { Structure } from "../export/index.ts";
 import { builtinKits } from "../kits/index.ts";
 import { ModelError, readModels } from "../models/index.ts";
 import type { ModelLibrary } from "../models/index.ts";
 import { createPartLibrary, partCatalog } from "../parts/index.ts";
+import { PREVIEW_SIZE, PREVIEW_VIEWS, findFloating, renderPreview } from "../preview/index.ts";
+import type { PreviewView } from "../preview/index.ts";
+import { HELP } from "./help.ts";
+import { Failure, buildSource, holdsStructures, isShareCode, problems, readJson, readSource, unknownKit } from "./source.ts";
+import type { Built, Issue, Source } from "./source.ts";
+import { setup } from "./setup.ts";
 
 export type Output = { out(text: string): void; err(text: string): void };
 
-const HELP = `scallion - fences, walls, paths and roofs from a line, a face or an area
-
-Usage:
-  scallion list                         all kits (--shape line|face|area|spot, --tag <tag>)
-  scallion info <kit>                   parameters and parts of a kit
-  scallion validate <file.json>         check a kit or a placement
-  scallion build <placement> --out <f>  write .glb, .obj, .json or .csv; repeat --out for several
-  scallion parts                        meshes of the part library
-  scallion share encode <file.json>     placement to share code
-  scallion share decode <code>          share code to placement (--out <file.json> to save it)
-
-<placement> is a JSON file or a share code. The shortest file is
-  { "kit": "<id>", "shape": { "type": "line", "points": [[0,0,0],[10,0,0]] } }
-"params" and "seed" may be added; a list or { "structures": [...] } builds several at once.
-
-Options:
-  --kits <file.json>   load own kits too (one kit or a list); may be repeated
-  --mode <mode>        GLB: "merged" (default) or "instanced" (EXT_mesh_gpu_instancing)
-  --no-textures        GLB: plain colours instead of textures
-  --look <game|plain>  GLB, OBJ: models made in Blender (default, if they are there) or plain meshes
-  --models <file.glb>  use this file with models instead of models/models.glb
-  --separator <char>   CSV: "," (default) or ";"
-  --lang <en|de>       language of kit and part names
-  --json               machine-readable output for list, info, parts, validate and build
-  --strict             build: fail if there are warnings
-  --force              overwrite existing files
-  --version, --help
-
-Exit codes: 0 fine, 1 failed or not valid, 2 wrong usage`;
-
-const MAX_FILE = 32 * 1024 * 1024;
-
 class UsageError extends Error {}
-class Failure extends Error {}
-
-const problems = (errors: readonly Problem[]): string => errors.map((e) => `  ${e.path || "(whole file)"}: ${e.message}`).join("\n");
-
-function readText(file: string): string {
-  let size: number;
-  try {
-    const info = statSync(file);
-    if (info.isDirectory()) throw new Failure(`${file} is a folder, not a file`);
-    size = info.size;
-  } catch (e) {
-    if (e instanceof Failure) throw e;
-    throw new Failure(`cannot read ${file}: ${(e as NodeJS.ErrnoException).code === "ENOENT" ? "no such file" : (e as Error).message}`);
-  }
-  if (size > MAX_FILE) throw new Failure(`${file} is larger than ${MAX_FILE / 1024 / 1024} MB`);
-  return readFileSync(file, "utf8").replace(/^\uFEFF/, "");
-}
-
-function readJson(file: string): unknown {
-  const text = readText(file);
-  try {
-    return JSON.parse(text);
-  } catch (e) {
-    throw new Failure(`${file} is not valid JSON: ${(e as Error).message}`);
-  }
-}
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** Writes all files or none, and never replaces one by accident. */
 function writeAll(files: { path: string; data: string | Uint8Array }[], force: boolean): void {
@@ -105,10 +41,31 @@ function writeAll(files: { path: string; data: string | Uint8Array }[], force: b
 }
 
 function checkTargets(paths: readonly string[], force: boolean): void {
-  if (new Set(paths).size !== paths.length) throw new UsageError("the same output file is given twice");
+  if (new Set(paths.map((p) => resolve(p))).size !== paths.length) throw new UsageError("the same output file is given twice");
   if (force) return;
   const taken = paths.filter((p) => existsSync(p));
   if (taken.length) throw new Failure(`already exists, use --force to overwrite: ${taken.join(", ")}`);
+}
+
+/** What a path leads to, however it is written: also through links, short names or other capitals. */
+function identity(path: string | URL): string | null {
+  try {
+    const info = statSync(path, { bigint: true });
+    if (!info.isFile()) return null;
+    // Some network drives have no numbers for files.
+    return info.ino ? `${info.dev}:${info.ino}` : realpathSync.native(path);
+  } catch {
+    return null;
+  }
+}
+
+/** What was read is somebody's work. Not even --force replaces it with a result. */
+function protectInputs(inputs: readonly (string | URL | null | undefined)[], outputs: readonly string[]): void {
+  const read = new Set(inputs.map((p) => (p ? identity(p) : null)));
+  for (const path of outputs) {
+    const id = identity(path);
+    if (id !== null && read.has(id)) throw new UsageError(`${path} is read by this command and is not overwritten, not even with --force. Choose another name for --out`);
+  }
 }
 
 type Values = {
@@ -118,6 +75,7 @@ type Values = {
   force?: boolean;
   strict?: boolean;
   "no-textures"?: boolean;
+  "no-labels"?: boolean;
   out?: string[];
   kits?: string[];
   mode?: string;
@@ -127,16 +85,24 @@ type Values = {
   lang?: string;
   shape?: string;
   tag?: string;
+  view?: string;
+  focus?: string;
+  size?: string;
+  ground?: string;
+  skill?: boolean;
+  write?: boolean;
+  remove?: boolean;
 };
 
-/** Options that make sense for a command, besides --help and --version. */
+/** Options that make sense for a command, besides --help, --version and --skill. */
 const ALLOWED: Record<string, readonly string[]> = {
   list: ["json", "lang", "shape", "tag", "kits"],
   info: ["json", "lang", "kits"],
-  validate: ["json", "kits", "models"],
-  build: ["json", "lang", "kits", "out", "mode", "no-textures", "look", "models", "separator", "strict", "force"],
+  validate: ["json", "kits", "models", "strict", "ground"],
+  build: ["json", "lang", "kits", "out", "mode", "no-textures", "look", "models", "separator", "strict", "force", "view", "focus", "size", "no-labels", "ground"],
   parts: ["json", "lang", "models"],
   share: ["kits", "out", "force"],
+  setup: ["write", "remove"],
 };
 
 function parse(args: string[]): { values: Values; positionals: string[] } {
@@ -151,6 +117,7 @@ function parse(args: string[]): { values: Values; positionals: string[] } {
         force: { type: "boolean", short: "f" },
         strict: { type: "boolean" },
         "no-textures": { type: "boolean" },
+        "no-labels": { type: "boolean" },
         out: { type: "string", short: "o", multiple: true },
         kits: { type: "string", multiple: true },
         mode: { type: "string" },
@@ -160,6 +127,13 @@ function parse(args: string[]): { values: Values; positionals: string[] } {
         lang: { type: "string" },
         shape: { type: "string" },
         tag: { type: "string" },
+        view: { type: "string" },
+        focus: { type: "string" },
+        size: { type: "string" },
+        ground: { type: "string" },
+        skill: { type: "boolean" },
+        write: { type: "boolean" },
+        remove: { type: "boolean" },
       },
     });
   } catch (e) {
@@ -211,47 +185,7 @@ function loadModels(values: Values, io: Output, standard: URL | null): ModelLibr
 function findKit(kits: Map<string, PreparedKit>, id: string): PreparedKit {
   const kit = kits.get(id);
   if (kit) return kit;
-  const near = [...kits.keys()].filter((k) => k.includes(id) || id.includes(k)).slice(0, 5);
-  throw new Failure(`unknown kit "${id}"${near.length ? `, did you mean ${near.join(", ")}?` : ""} Run "scallion list" to see all; own kits need --kits <file>`);
-}
-
-function toPlacement(value: unknown, kits: Map<string, PreparedKit>, where: string): Placement {
-  if (!isObject(value)) throw new Failure(`${where}: expected an object with "kit" and "shape"`);
-  if (typeof value.kit !== "string") throw new Failure(`${where}: "kit" is missing`);
-  if (!("kitHash" in value) && !("kitVersion" in value)) {
-    // Hand-written: no version and hash, so it always uses the kit at hand.
-    const unknown = Object.keys(value).filter((k) => !["kit", "shape", "params", "seed", "name"].includes(k));
-    if (unknown.length) throw new Failure(`${where}: unknown field "${unknown[0]}"`);
-    const { params = {}, seed = 0 } = value;
-    if (!isObject(params)) throw new Failure(`${where}: "params" must be an object`);
-    if (typeof seed !== "number" || !Number.isInteger(seed) || seed < 0 || seed > 4294967295) throw new Failure(`${where}: "seed" must be a whole number from 0 to 4294967295`);
-    return createPlacement(findKit(kits, value.kit), value.shape as Shape, { params: params as Placement["params"], seed });
-  }
-  const { name: _name, ...rest } = value;
-  const result = validatePlacement(rest);
-  if (!result.ok) throw new Failure(`${where} is not a valid placement:\n${problems(result.errors)}`);
-  return result.value;
-}
-
-type Source = { placement: Placement; name?: string };
-
-function readPlacements(source: string, kits: Map<string, PreparedKit>): Source[] {
-  if (!existsSync(source) && /^[A-Za-z0-9_-]{16,}$/.test(source)) {
-    const result = fromShareCode(source);
-    if (!result.ok) throw new Failure(`there is no file with this name, and as a share code it is not valid:\n${problems(result.errors)}`);
-    return [{ placement: result.value }];
-  }
-  const data = readJson(source);
-  const list = isObject(data) && Array.isArray(data.structures) ? data.structures : Array.isArray(data) ? data : null;
-  const read = (v: unknown, where: string): Source => {
-    // Files written by "build --out x.json" keep the placement in a field of its own.
-    const inner = isObject(v) && isObject(v.placement) ? v.placement : v;
-    const name = isObject(v) && typeof v.name === "string" ? v.name : undefined;
-    return { placement: toPlacement(inner, kits, where), name };
-  };
-  if (!list) return [read(data, source)];
-  if (!list.length) throw new Failure(`${source} has no structures`);
-  return list.map((v, i) => read(v, `${source}, structure ${i + 1}`));
+  throw new Failure(unknownKit(kits, id));
 }
 
 function describeParam(name: string, p: Param, text: (t: Localized | undefined, fallback: string) => string): string {
@@ -268,7 +202,75 @@ function table(rows: string[][]): string {
 
 const kb = (n: number): string => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
-function build(source: string, values: Values, io: Output, standard: URL | null): number {
+/** A file name or a share code. */
+const open = (source: string, kits: Map<string, PreparedKit>): Source => readSource(source, isShareCode(source) ? null : readJson(source), kits);
+
+function refuse(source: string, errors: readonly Issue[], what: string): void {
+  if (errors.length) throw new Failure(`${source}: ${what}:\n${errors.map((e) => `  ${e.message}`).join("\n")}`);
+}
+
+const groundOf = (values: Values): number => {
+  if (values.ground === undefined) return 0;
+  const ground = values.ground.trim() === "" ? NaN : Number(values.ground);
+  if (!Number.isFinite(ground)) throw new UsageError(`--ground must be a height in metres, not "${values.ground}"`);
+  return ground;
+};
+
+/** Hints that are no fault: they do not count for --strict. */
+function notesOf(source: Source, built: readonly Built[], ground: number): string[] {
+  const titles = new Map(built.map((b) => [b.number, b.title]));
+  const floating = findFloating(built, { ground }).map((f) => `${titles.get(f.number)} hangs ${f.metres} m above the ground and touches nothing that stands on it (ground at ${ground} m, change it with --ground)`);
+  return [...source.notes, ...(source.advice ? [source.advice] : []), ...floating];
+}
+
+const cm = (v: number): number => Math.round(v * 100) / 100 || 0;
+
+/** Who is who in the picture: number, name, kit and the space it takes, in metres. */
+function legendOf(built: readonly Built[], language: "en" | "de") {
+  return built.map(({ number, name, kit: { kit }, layout: { bounds } }) => ({
+    number,
+    name: name ?? (language === "de" ? kit.name.de : undefined) ?? kit.name.en,
+    kit: kit.id,
+    extent: bounds && { min: bounds.min.map(cm), max: bounds.max.map(cm), size: bounds.min.map((v, k) => cm(bounds.max[k] - v)) },
+  }));
+}
+
+function legendTable(legend: ReturnType<typeof legendOf>): string {
+  const span = (e: (typeof legend)[number]["extent"], k: number): string => (e ? `${e.min[k]} to ${e.max[k]}` : "-");
+  return table([["NO", "NAME", "KIT", "SIZE (m)", "X", "Y (up)", "Z"], ...legend.map((l) => [String(l.number), l.name.replace(/\s+/g, " "), l.kit, l.extent ? l.extent.size.join(" x ") : "nothing built", span(l.extent, 0), span(l.extent, 1), span(l.extent, 2)])]);
+}
+
+/** Parts of own kits whose mesh does not exist. */
+function missingMeshes(built: readonly Built[], library: PartCache["library"]): Issue[] {
+  return built.flatMap(({ number, title, name, kit: { kit }, layout, path }) =>
+    layout.parts
+      .filter((p) => !library.has(p.mesh))
+      .map((p) => ({ structure: number, ...(name ? { name } : {}), kit: kit.id, path, message: `${title}: part "${p.part}": the part library has no mesh "${p.mesh}", see "scallion parts"; models made in Blender need --models <file.glb>` })),
+  );
+}
+
+type PictureOptions = { view?: PreviewView; focus?: number; width?: number; height?: number; labels?: boolean };
+
+function pictureOptions(values: Values, wanted: boolean): PictureOptions {
+  for (const option of ["view", "focus", "size", "no-labels"] as const) if (values[option] !== undefined && !wanted) throw new UsageError(`--${option} is for pictures, add --out <file.png>`);
+  const out: PictureOptions = { labels: !values["no-labels"] };
+  if (values.view !== undefined) out.view = oneOf("view", values.view, PREVIEW_VIEWS, "corner");
+  if (values.focus !== undefined) {
+    if (!/^[1-9]\d{0,6}$/.test(values.focus)) throw new UsageError(`--focus must be the number of a structure, starting with 1, not "${values.focus}"`);
+    out.focus = Number(values.focus);
+  }
+  if (values.size !== undefined) {
+    const [width, height] = (/^(\d{1,5})x(\d{1,5})$/i.exec(values.size) ?? []).slice(1).map(Number);
+    const { min, max, maxPixels } = PREVIEW_SIZE;
+    if (!(Math.min(width, height) >= min && Math.max(width, height) <= max && width * height <= maxPixels)) {
+      throw new UsageError(`--size must be width x height in pixels, e.g. 1232x924, each from ${min} to ${max} and together at most ${maxPixels}, not "${values.size}"`);
+    }
+    Object.assign(out, { width, height });
+  }
+  return out;
+}
+
+function build(name: string, values: Values, io: Output, standard: URL | null): number {
   const outs = values.out ?? [];
   if (!outs.length) throw new UsageError("build needs --out <file>, e.g. --out fence.glb");
   const mode = oneOf("mode", values.mode, ["merged", "instanced"], "merged");
@@ -276,28 +278,55 @@ function build(source: string, values: Values, io: Output, standard: URL | null)
   // Without their texture the models would all be brown, and leaves would be boards.
   const look = oneOf("look", values.look, ["game", "plain"], values["no-textures"] ? "plain" : "game");
   const language = oneOf("lang", values.lang, ["en", "de"], "en");
+  const ground = groundOf(values);
   const kinds = outs.map((path) => {
     const kind = extname(path).toLowerCase();
-    if (![".glb", ".obj", ".json", ".csv"].includes(kind)) throw new UsageError(`${path}: use the ending .glb, .obj, .json or .csv`);
+    if (![".png", ".glb", ".obj", ".json", ".csv"].includes(kind)) throw new UsageError(`${path}: use the ending .png, .glb, .obj, .json or .csv`);
     return { path, kind, side: kind === ".obj" ? path.slice(0, -4) : null };
   });
+  const picture = pictureOptions(values, kinds.some((k) => k.kind === ".png"));
+  for (const { path, side } of kinds) if (side !== null && outs.includes(`${side}.png`)) throw new UsageError(`${side}.png is also the name of the texture of ${path}, choose another name for one of them`);
   const force = values.force ?? false;
+  protectInputs([name, ...(values.kits ?? []), values.models ?? standard], kinds.flatMap((k) => (k.side !== null ? [k.path, `${k.side}.mtl`, `${k.side}.png`] : [k.path])));
   checkTargets(kinds.flatMap((k) => (k.side !== null ? [k.path, `${k.side}.mtl`] : [k.path])), force);
 
-  const kits = loadKits(values.kits ?? []);
-  const structures: Structure[] = readPlacements(source, kits).map(({ placement, name }) => {
-    const kit = findKit(kits, placement.kit);
-    return { kit, name: name ?? (language === "de" ? kit.kit.name.de : undefined), layout: generatePlacement(kit, placement) };
-  });
-  const warnings = structures.flatMap((s) => s.layout.warnings.map((w) => ({ structure: s.name ?? prepareKit(s.kit).kit.name.en, ...w })));
-  if (!values.json) for (const w of warnings) io.err(`warning: ${w.structure}: ${w.message}${w.count > 1 ? ` (${w.count} times)` : ""}`);
-  if (values.strict && warnings.length) throw new Failure(`${warnings.length} warnings and --strict is set, nothing was written`);
+  const source = open(name, loadKits(values.kits ?? []));
+  const built = buildSource(source);
+  const warnings = [...source.wrong, ...source.warnings];
+  const notes = notesOf(source, built, ground);
+  const legend = legendOf(built, language);
+  /** For programs the whole report, also if nothing is written. */
+  const report = (ok: boolean, files: { path: string; bytes: number }[]): void => {
+    const structures = built.map((b, i) => ({ ...legend[i], hash: b.layout.hash, stats: b.layout.stats, cost: cost(b.layout, b.kit).resources }));
+    io.out(JSON.stringify({ ok, files, structures, errors: source.errors, warnings, notes }, null, 2));
+  };
+  const check = (): void => {
+    const strict = values.strict === true && warnings.length > 0;
+    if (values.json && (source.errors.length || strict)) report(false, []);
+    refuse(name, source.errors, "this cannot be built, nothing was written");
+    if (strict) throw new Failure(`${warnings.length === 1 ? "there is 1 warning" : `there are ${warnings.length} warnings`} and --strict is set, nothing was written`);
+  };
+  if (!values.json) for (const w of warnings) io.err(`warning: ${w.message}`);
+  if (!values.json) for (const note of notes) io.err(`note: ${note}`);
+  check();
+  if (!built.length) throw new Failure(`${name} has no structures to build`);
 
-  const drawn = kinds.some((k) => k.kind === ".glb" || k.kind === ".obj");
+  const drawn = kinds.some((k) => [".png", ".glb", ".obj"].includes(k.kind));
   const models = drawn ? loadModels(values, io, standard) : null;
   if (values.look === "game" && drawn && !models) throw new Failure("there are no models for --look game, name a file with --models <file.glb>");
   const library = new PartCache(createPartLibrary({ models, look }));
+  if (drawn) {
+    source.errors.push(...missingMeshes(built, library.library));
+    check();
+  }
+  const structures = built.map((b) => ({ kit: b.kit, layout: b.layout, number: b.number, name: b.name ?? (language === "de" ? b.kit.kit.name.de : undefined) }));
   const files = kinds.flatMap(({ path, kind, side }): { path: string; data: string | Uint8Array }[] => {
+    if (kind === ".png") {
+      const { png, notes: more } = renderPreview(structures, { models, look, ground, ...picture });
+      notes.push(...more);
+      if (!values.json) for (const note of more) io.err(`note: ${path}: ${note}`);
+      return [{ path, data: png }];
+    }
     if (kind === ".glb") return [{ path, data: toGlb(structures, { library, mode, looks: partLooks({ textures: !values["no-textures"], models }) }) }];
     if (kind === ".json") return [{ path, data: `${JSON.stringify(toJson(structures))}\n` }];
     // The byte order mark makes Excel read umlauts correctly.
@@ -307,53 +336,58 @@ function build(source: string, values: Values, io: Output, standard: URL | null)
   });
   writeAll(files, force);
 
-  const instances = structures.reduce((n, s) => n + s.layout.stats.instances, 0);
-  if (values.json) {
-    const report = {
-      files: files.map((f) => ({ path: f.path, bytes: Buffer.byteLength(f.data) })),
-      structures: structures.map((s) => ({ kit: s.layout.kit, hash: s.layout.hash, stats: s.layout.stats, cost: cost(s.layout, s.kit).resources })),
-      warnings,
-    };
-    io.out(JSON.stringify(report, null, 2));
-  } else {
-    io.out(`${structures.length === 1 ? "1 structure" : `${structures.length} structures`}, ${instances} parts`);
+  if (values.json) report(true, files.map((f) => ({ path: f.path, bytes: Buffer.byteLength(f.data) })));
+  else {
+    const instances = built.reduce((n, b) => n + b.layout.stats.instances, 0);
+    io.out(`${built.length === 1 ? "1 structure" : `${built.length} structures`}, ${instances} parts`);
+    if (kinds.some((k) => k.kind === ".png")) io.out(legendTable(legend));
     for (const f of files) io.out(`wrote ${f.path} (${kb(Buffer.byteLength(f.data))})`);
   }
   return 0;
 }
 
-function validate(file: string, values: Values, io: Output, standard: URL | null): number {
-  const data = readJson(file);
-  let kind = "kit";
-  let errors: Problem[] = [];
-  if (isObject(data) && !("root" in data) && ("kit" in data || "structures" in data)) {
-    kind = "placement";
-    try {
-      const kits = loadKits(values.kits ?? []);
-      for (const { placement } of readPlacements(file, kits)) generatePlacement(findKit(kits, placement.kit), placement);
-    } catch (e) {
-      if (e instanceof ScallionError) errors = e.errors;
-      else if (e instanceof Failure) errors = [{ path: "", message: e.message }];
-      else throw e;
-    }
-  } else {
-    const list = Array.isArray(data) ? data : [data];
-    if (!list.length) errors.push({ path: "", message: "the list is empty" });
-    const library = createPartLibrary({ models: loadModels(values, io, standard) });
-    list.forEach((raw, i) => {
-      const at = Array.isArray(data) ? `[${i}]` : "";
-      const result = validateKit(raw);
-      if (!result.ok) errors.push(...result.errors.map((e) => ({ ...e, path: [at, e.path].filter(Boolean).join(".") })));
-      else {
-        for (const [name, def] of Object.entries(result.value.parts)) {
-          if (!library.has(def.mesh)) errors.push({ path: [at, `parts.${name}.mesh`].filter(Boolean).join("."), message: `the part library has no mesh "${def.mesh}", see "scallion parts"; models made in Blender need --models <file.glb>` });
-        }
-      }
-    });
+function validateStructures(file: string, data: unknown, values: Values, io: Output, standard: URL | null): number {
+  const source = readSource(file, data, loadKits(values.kits ?? []));
+  const built = buildSource(source);
+  // Parts of built-in kits are always there, so the models are only read if it matters. --kits may
+  // replace a built-in kit by another one with the same id.
+  const own = built.filter((b) => !builtinKits.some((k) => k.id === b.kit.kit.id && prepareKit(k).hash === b.kit.hash));
+  if (own.length) source.errors.push(...missingMeshes(own, createPartLibrary({ models: loadModels(values, io, standard) })));
+  const errors = [...source.errors, ...source.wrong];
+  const { kind, warnings } = source;
+  const notes = notesOf(source, built, groundOf(values));
+  const ok = !errors.length && !(values.strict && warnings.length);
+  if (values.json) io.out(JSON.stringify({ file, kind, ok, errors, warnings, notes, structures: legendOf(built, "en") }, null, 2));
+  else {
+    if (errors.length) io.err(`${file} is not a valid ${kind}:\n${errors.map((e) => `  ${e.message}`).join("\n")}`);
+    for (const w of warnings) io.err(`warning: ${w.message}`);
+    for (const note of notes) io.err(`note: ${note}`);
+    if (ok) io.out(`${file} is a valid ${kind}`);
+    else if (!errors.length) io.err(`${file} has warnings and --strict is set`);
   }
-  if (values.json) io.out(JSON.stringify({ file, kind, ok: !errors.length, errors }, null, 2));
-  else if (errors.length) io.err(`${file} is not a valid ${kind}:\n${problems(errors)}`);
-  else io.out(`${file} is a valid ${kind}`);
+  return ok ? 0 : 1;
+}
+
+function validate(file: string, values: Values, io: Output, standard: URL | null): number {
+  const data = isShareCode(file) ? null : readJson(file);
+  if (isShareCode(file) || holdsStructures(data)) return validateStructures(file, data, values, io, standard);
+  const errors: Problem[] = [];
+  const list = Array.isArray(data) ? data : [data];
+  if (!list.length) errors.push({ path: "", message: "the list is empty" });
+  const library = createPartLibrary({ models: loadModels(values, io, standard) });
+  list.forEach((raw, i) => {
+    const at = Array.isArray(data) ? `[${i}]` : "";
+    const result = validateKit(raw);
+    if (!result.ok) errors.push(...result.errors.map((e) => ({ ...e, path: [at, e.path].filter(Boolean).join(".") })));
+    else {
+      for (const [name, def] of Object.entries(result.value.parts)) {
+        if (!library.has(def.mesh)) errors.push({ path: [at, `parts.${name}.mesh`].filter(Boolean).join("."), message: `the part library has no mesh "${def.mesh}", see "scallion parts"; models made in Blender need --models <file.glb>` });
+      }
+    }
+  });
+  if (values.json) io.out(JSON.stringify({ file, kind: "kit", ok: !errors.length, errors, warnings: [], notes: [] }, null, 2));
+  else if (errors.length) io.err(`${file} is not a valid kit:\n${problems(errors)}`);
+  else io.out(`${file} is a valid kit`);
   return errors.length ? 1 : 0;
 }
 
@@ -362,11 +396,16 @@ function share(args: string[], values: Values, io: Output): number {
   if ((action !== "encode" && action !== "decode") || !value || rest.length) throw new UsageError("use: share encode <file.json> or share decode <code>");
   const outs = values.out ?? [];
   if (outs.length > 1) throw new UsageError("share takes only one --out");
+  protectInputs([value, ...(values.kits ?? [])], outs);
   let text: string;
   if (action === "encode") {
-    const list = readPlacements(value, loadKits(values.kits ?? []));
-    if (list.length > 1) throw new Failure("a share code holds one structure, the file has several");
-    text = toShareCode(list[0].placement);
+    const source = open(value, loadKits(values.kits ?? []));
+    for (const w of [...source.wrong, ...source.warnings]) io.err(`warning: ${w.message}`);
+    for (const note of source.notes) io.err(`note: ${note}`);
+    refuse(value, source.errors, "this has no share code");
+    if (!source.entries.length) throw new Failure(`${value} has no structures`);
+    if (source.entries.length > 1) throw new Failure("a share code holds one structure, the file has several");
+    text = toShareCode(source.entries[0].placement);
   } else {
     const result = fromShareCode(value);
     if (!result.ok) throw new Failure(`not a valid share code:\n${problems(result.errors)}`);
@@ -432,6 +471,22 @@ function version(): string {
   return pkg.version;
 }
 
+/** The guide for AI agents. Like the models it lies next to src and dist. */
+const GUIDE = new URL("../../skills/scallion/SKILL.md", import.meta.url);
+
+/** The head of the file is for programs that collect such guides; readers get the folder instead. */
+function guide(): string {
+  const text = readFileSync(GUIDE, "utf8").replace(/^---\n[\s\S]*?\n---\n/, "").replace(/^(<!--.*-->\n)+/, "").trim();
+  return `Guide to Scallion ${version()}. Names of files in it, such as references/shapes.md, start in this folder:\n${fileURLToPath(new URL(".", GUIDE))}\n\n${text}`;
+}
+
+function prepare(folders: string[], values: Values, io: Output): number {
+  if (folders.length > 1) throw new UsageError("setup takes at most one folder");
+  if (values.write && values.remove) throw new UsageError("use either --write or --remove");
+  io.out(setup(resolve(folders[0] ?? "."), values.write ? "write" : values.remove ? "remove" : "show"));
+  return 0;
+}
+
 function run(args: string[], io: Output, standard: URL | null): number {
   const { values, positionals } = parse(args);
   const [command, ...rest] = positionals;
@@ -441,6 +496,10 @@ function run(args: string[], io: Output, standard: URL | null): number {
   }
   if (values.help || command === "help") {
     io.out(HELP);
+    return 0;
+  }
+  if (values.skill) {
+    io.out(guide());
     return 0;
   }
   if (command === undefined) throw new UsageError("no command given");
@@ -456,9 +515,10 @@ function run(args: string[], io: Output, standard: URL | null): number {
   switch (command) {
     case "list": return list(values, io, text);
     case "info": return info(single("kit id"), values, io, text);
-    case "validate": return validate(single("file"), values, io, standard);
+    case "validate": return validate(single("file or share code"), values, io, standard);
     case "build": return build(single("placement file or share code"), values, io, standard);
     case "parts": return parts(values, io, text, standard);
+    case "setup": return prepare(rest, values, io);
     default: return share(rest, values, io);
   }
 }

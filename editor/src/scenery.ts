@@ -7,7 +7,8 @@
 
 import * as THREE from "three";
 import { writeMatrices } from "../../src/adapters/three.ts";
-import type { Kit, Layout, LayoutMesh, LayoutPart } from "../../src/index.ts";
+import { bottomToTop, surfaceHeight } from "../../src/export/index.ts";
+import type { Kit, Layout, LayoutMesh, LayoutPart, Terrain } from "../../src/index.ts";
 import { lookOf, material, partGeometry, partLook, surface, surfaceGeometry } from "./assets.ts";
 import type { Look } from "./assets.ts";
 
@@ -171,13 +172,13 @@ class Pool {
   }
 }
 
-type Flat = { uid: number; id: string; order: number; index: number; mesh: LayoutMesh; look: Look; box: THREE.Box3; live: boolean };
+type Flat = { uid: number; id: string; order: number; index: number; height: number; mesh: LayoutMesh; look: Look; clear: boolean; box: THREE.Box3; live: boolean };
 
 function boxOf(m: LayoutMesh): THREE.Box3 {
   return new THREE.Box3().setFromArray(m.positions);
 }
 
-/** One geometry out of several surfaces, in their order. */
+/** One geometry out of several surfaces, in their order. That is also the order in which they are drawn. */
 function joined(list: Flat[]): THREE.BufferGeometry {
   if (list.length === 1) return surfaceGeometry(list[0].mesh);
   const count = list.reduce((n, f) => n + f.mesh.positions.length / 3, 0);
@@ -196,7 +197,7 @@ function joined(list: Flat[]): THREE.BufferGeometry {
 
 /**
  * Sort surfaces into groups that can be drawn in one call each. Surfaces lie flat on each other, and
- * the later structure has to stay on top. So each group belongs to a layer, and a surface that covers
+ * the upper one has to be drawn later. So each group belongs to a layer, and a surface that covers
  * one of another group lies in a higher layer. The list has to be sorted from bottom to top.
  */
 export function layersOf(list: { group: string; box: THREE.Box3 }[]): number[] {
@@ -253,10 +254,14 @@ class Surfaces {
     this.parent = parent;
   }
 
-  set(id: string, meshes: readonly LayoutMesh[], order: number, live: boolean): void {
+  set(id: string, meshes: readonly LayoutMesh[], order: number, live: boolean, terrain: Terrain | null): void {
     this.remove(id);
     if (!meshes.length) return;
-    this.flats.set(id, meshes.map((mesh, index) => ({ uid: ++this.uid, id, order, index, mesh, look: lookOf(mesh), box: boxOf(mesh), live })));
+    const flats = meshes.map((mesh, index): Flat => {
+      const look = lookOf(mesh);
+      return { uid: ++this.uid, id, order, index, height: surfaceHeight(mesh, terrain), mesh, look, clear: material(mesh.material, look).transparent, box: boxOf(mesh), live };
+    });
+    this.flats.set(id, flats);
     this.stale = true;
   }
 
@@ -275,16 +280,17 @@ class Surfaces {
   flush(): void {
     if (!this.stale) return;
     this.stale = false;
-    const all = [...this.flats.values()].flat().sort((a, b) => a.order - b.order || a.index - b.index);
+    const all = bottomToTop([...this.flats.values()].flat().sort((a, b) => a.order - b.order || a.index - b.index));
     const triangles = new Map<string, number>();
     const kind = (f: Flat): string => `${f.look} ${f.mesh.material}`;
     for (const f of all) if (!f.live) triangles.set(kind(f), (triangles.get(kind(f)) ?? 0) + f.mesh.indices.length / 3);
     const wanted = new Map<string, { list: Flat[]; layer: number }>();
-    for (const look of ["surface", "ground", "soft"] as const) {
-      const list = all.filter((f) => f.look === look);
+    // See-through surfaces of every kind lie on each other, so they share their layers.
+    for (const sort of ["surface", "ground", "clear"] as const) {
+      const list = all.filter((f) => (f.clear ? "clear" : f.look) === sort);
       const groups = list.map((f) => (f.live ? `${kind(f)} live ${f.id} ${f.index}` : `${kind(f)} ${triangles.get(kind(f))! > SPLIT ? square((f.box.min.x + f.box.max.x) / 2, (f.box.min.z + f.box.max.z) / 2) : ""}`));
       // Upright surfaces are not laid on each other, so their order does not matter.
-      const layers = look === "surface" ? list.map(() => 0) : layersOf(list.map((f, i) => ({ group: groups[i], box: f.box })));
+      const layers = sort === "surface" ? list.map(() => 0) : layersOf(list.map((f, i) => ({ group: groups[i], box: f.box })));
       list.forEach((f, i) => {
         const key = `${groups[i]} | ${layers[i]}`;
         const group = wanted.get(key);
@@ -360,6 +366,8 @@ type Shown = { layout: Layout; kit: Kit; box: THREE.Box3; order: number; live: L
 /** Everything visible of the project. */
 export class Scenery {
   readonly object = new THREE.Group();
+  /** The ground the layouts were generated on. Set it before set(). */
+  terrain: Terrain | null = null;
   private readonly shown = new Map<string, Shown>();
   private readonly pools = new Map<string, Pool>();
   private readonly surfaces = new Surfaces(this.object);
@@ -380,7 +388,7 @@ export class Scenery {
     this.shown.set(id, now);
     if (now.live) now.live.update(layout, kit, box);
     else this.share(id, now);
-    this.surfaces.set(id, layout.meshes, order, live);
+    this.surfaces.set(id, layout.meshes, order, live, this.terrain);
   }
 
   private share(id: string, s: Shown): void {
@@ -420,7 +428,7 @@ export class Scenery {
     this.shown.delete(id);
   }
 
-  /** The place in the project: later structures lie on top of earlier ones. */
+  /** The place in the project: of surfaces at the same height, the one of the later structure lies on top. */
   place(id: string, order: number): void {
     const s = this.shown.get(id);
     if (!s || s.order === order) return;

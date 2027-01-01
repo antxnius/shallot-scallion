@@ -395,12 +395,22 @@ Over a box or a rectangular area. The ridge runs along X.
 |---|---|
 | `stretch` | A part could not be fitted within its tolerance. |
 | `skipped-part` | A part or opening was left out, also if it would lie more than 1000 km away or be that large. |
+| `opening-cut` | A gate, door or window reaches beyond the end or top and was cut off there. |
+| `opening-overlap` | An opening lies on another one, or above it although the kit can only place them side by side. |
+| `opening-close` | Too little room beside an opening: most framed walls need 0.3 m, the stone wall 0.4 m. On lines the distance to the ends, corners and other openings follows from the parts of the kit; the message names it. |
 | `degenerate-shape` | Nothing to build on, e.g. two equal points. |
 | `self-crossing`, `sharp-corner`, `not-rectangular` | The shape is unsuitable; the result may look odd. |
 | `spacing`, `density-reduced` | A value was too extreme and was changed. |
 | `expression` | An expression had no usable result; 0 was used. |
 | `param-adjusted` | A parameter was unknown, of the wrong type or out of range. |
 | `limit-instances`, `limit-vertices`, `limit-colliders`, `limit-steps` | A limit was reached; the result is incomplete. |
+
+The three codes for openings come once for each opening; the message begins with its place in the list, e.g.
+`openings[1] (door)`. They never change what is built.
+
+`param-adjusted` only sums up. To refuse wrong settings, ask before building: `checkParams(kit, params)` returns
+one problem for each value the kit does not allow and each name it does not have, with the name that was probably
+meant.
 
 A good kit gives no warnings with default params on ordinary shapes. Check several lengths.
 

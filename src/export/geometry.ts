@@ -4,11 +4,12 @@
 // Turns layouts into plain triangle data. Shared by all exports and engine adapters.
 
 import { ScallionError } from "../core/check.ts";
-import type { Kit, Layout, LayoutMesh, LayoutPart, PartLibrary, PartMesh, Vec3 } from "../core/types.ts";
+import type { Kit, Layout, LayoutMesh, LayoutPart, PartLibrary, PartMesh, Terrain, Vec3 } from "../core/types.ts";
 import { prepareKit } from "../core/validate.ts";
 import type { PreparedKit } from "../core/validate.ts";
 import { isSheet } from "../models/sheet.ts";
 import type { PngImage } from "../models/sheet.ts";
+import { bottomToTop, surfaceHeight } from "./order.ts";
 
 /** One generated structure together with the kit it was made with. */
 export type Structure = {
@@ -230,8 +231,14 @@ export class BatchSet {
   }
 }
 
-/** All triangles of a structure in world coordinates, one geometry per material. */
-export function mergeStructure({ layout, kit }: Structure, cache: PartCache): Geometry[] {
+/** The surfaces of a layout from bottom to top. */
+export const stackedSurfaces = (layout: Layout, terrain?: Terrain | null): { mesh: LayoutMesh; height: number }[] => bottomToTop(layout.meshes.map((mesh) => ({ mesh, height: surfaceHeight(mesh, terrain) })));
+
+/**
+ * All triangles of a structure in world coordinates, one geometry per material. Inside a geometry,
+ * surfaces lie in the order in which they have to be drawn. `surfaces` leaves some of them out.
+ */
+export function mergeStructure({ layout, kit }: Structure, cache: PartCache, options: { terrain?: Terrain | null; surfaces?: (mesh: LayoutMesh) => boolean } = {}): Geometry[] {
   const ready = prepareKit(kit);
   const set = new BatchSet();
   for (const part of layout.parts) {
@@ -239,7 +246,7 @@ export function mergeStructure({ layout, kit }: Structure, cache: PartCache): Ge
     const batch = set.for(mesh.material);
     for (let i = 0; i < part.count; i++) batch.addInstance(mesh, part, i);
   }
-  for (const mesh of layout.meshes) set.for(mesh.material, mesh.transparent).addSurface(mesh);
+  for (const { mesh } of stackedSurfaces(layout, options.terrain)) if (options.surfaces?.(mesh) ?? true) set.for(mesh.material, mesh.transparent).addSurface(mesh);
   return set.build();
 }
 

@@ -20,11 +20,13 @@ import { validateShape } from "./shape.ts";
 import type {
   AlongNode,
   AreaShape,
+  FaceOpening,
   FillNode,
   GenerateOptions,
   GridNode,
   Kit,
   Layout,
+  LineOpening,
   LineSource,
   Node,
   Num,
@@ -52,6 +54,8 @@ interface WallOpening {
   y0: number;
   y1: number;
   kind: "gate" | "gap" | "door" | "window";
+  /** Place in the list of the shape. */
+  id: number;
 }
 
 interface Region {
@@ -98,8 +102,11 @@ interface Opening {
   y0: number;
   y1: number;
   kind: WallOpening["kind"];
+  id: number;
   /** One of the two halves of an opening across the start of a closed line. */
   seam?: boolean;
+  /** Not on the line at all. Reported once, not by every node. */
+  outside?: boolean;
 }
 
 /** A line to follow, in the coordinates of a frame. */
@@ -122,6 +129,40 @@ interface AreaData {
   mesh: Triangulation | null;
 }
 
+/** Where the parts of an opening are measured: a point of the line, its directions and the half width. */
+interface Measure {
+  id: number;
+  p: Vec3;
+  along: Vec3;
+  across: Vec3;
+  half: number;
+  scale: number;
+}
+
+/** What the kit puts into the wall beside an opening, in metres from its edge. */
+interface Beside {
+  /** Parts of the opening itself, such as the frame of a door. */
+  frame: number;
+  /** Posts that stand on the edge. */
+  post: number;
+  /** A part did not fit into the short piece between this opening and the next one or the end. */
+  tight: boolean;
+}
+
+/** The piece of a drawn line between an opening and the next one, a corner or the end of the line. */
+interface Piece {
+  /** Openings before and after it, by their place in the list of the shape. */
+  ids: [number | null, number | null];
+  /** What else ends it. */
+  end: "start" | "end" | "corner" | null;
+  /** Metres of the drawn line. */
+  size: number;
+  /** Length at which a node in which a part did not fit has its full spacing. 0 if everything fitted. */
+  spacing: number;
+  /** One for every node that fills the piece: builds it again with another length. */
+  trials: ((size: number) => void)[];
+}
+
 // Channels for keyed random numbers.
 const R_CHANCE = 1;
 const R_VARIABLE = 2;
@@ -138,18 +179,39 @@ const R_USER = 1000;
 
 const MIN_SPACING = 0.01;
 const JOIN = 0.02;
+/** Distances below this come from rounding: the edges of an opening given by its middle lie on half centimetres. */
+const ROUNDING = 0.0075;
+/** Shorter pieces beside an opening are blamed on the opening if something does not fit there. */
+const SHORT = 0.3;
+/** Distances to keep are searched and named in steps of this size. */
+const NOTCH = 0.05;
+/** A distance counts if this many longer steps are fine too. */
+const RUN = 5;
+/** Lengths tried for one piece, pieces of one shape and nodes in one piece that are looked at. */
+const MAX_TRIES = 64;
+const MAX_PIECES = 64;
 
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 
 class Generator implements Scope {
   readonly kit: PreparedKit;
-  readonly out: Builder;
+  out: Builder;
   readonly params: Params;
   readonly terrain: Terrain | null;
   curve: Curve | null = null;
   lineOpenings: Opening[] = [];
   area: AreaData | null = null;
   readonly marks = new Map<string, Vec3[]>();
+  /** What stands beside each opening, by its place in the list of the shape. */
+  private readonly beside = new Map<number, Beside>();
+  /** Openings of a wall that had to give way to one above or below them. */
+  private readonly trimmed = new Set<number>();
+  private measure: Measure | null = null;
+  /** The openings beside the short piece that is being built. */
+  private short: readonly number[] = [];
+  private readonly pieces = new Map<string, Piece>();
+  /** Set by every part that does not fit. */
+  private misfit = false;
   private current!: Context;
 
   constructor(kit: PreparedKit, out: Builder, params: Params, terrain: Terrain | null) {
@@ -348,6 +410,7 @@ class Generator implements Scope {
     const names = Array.isArray(node.part) ? node.part : [node.part];
     const wanted = [node.length, node.height, node.width].map((v) => (v === undefined ? null : this.num(v, c)));
     if (wanted.some((v) => v !== null && v <= 0)) {
+      this.misfit = true;
       this.out.warn("skipped-part", c.node, () => `${names[0]}: wanted size is not above 0`);
       return;
     }
@@ -387,6 +450,8 @@ class Generator implements Scope {
       }
     }
     if (best.miss > 0) {
+      this.misfit = true;
+      for (const id of this.short) this.besideOf(id).tight = true;
       if (node.misfit === "skip") {
         this.out.warn("skipped-part", c.node, () => `${why}, left out`);
         return;
@@ -398,6 +463,7 @@ class Generator implements Scope {
     const s: Vec3 = [scale[0] * c.s, scale[1] * c.s, scale[2] * c.s];
     if (n === 1) {
       this.out.instance(best.name, c.p, q, s, c.tint, c.node);
+      if (this.measure) this.reach(this.measure, best.name, c.p, q, s);
       return;
     }
     const piece = this.kit.kit.parts[best.name].size[axis] * s[axis];
@@ -405,6 +471,7 @@ class Generator implements Scope {
       const d = axis === 1 ? i * piece : (i - (n - 1) / 2) * piece;
       const v = qrot(c.q, axis === 0 ? d : 0, axis === 1 ? d : 0, axis === 2 ? d : 0);
       this.out.instance(best.name, add(c.p, v), q, s, c.tint, c.node);
+      if (this.measure) this.reach(this.measure, best.name, add(c.p, v), q, s);
     }
   }
 
@@ -468,7 +535,7 @@ class Generator implements Scope {
       const curve = straight(ends[0], ends[1]);
       if (curve.total <= 0) return null;
       if (c.region && (on === undefined || on === "base")) {
-        frame.openings = c.region.openings.map((o) => ({ a: o.x0 + l, b: o.x1 + l, y0: o.y0, y1: o.y1, kind: o.kind }));
+        frame.openings = c.region.openings.map((o) => ({ a: o.x0 + l, b: o.x1 + l, y0: o.y0, y1: o.y1, kind: o.kind, id: o.id }));
       }
       return { ...frame, curve };
     }
@@ -509,9 +576,12 @@ class Generator implements Scope {
     for (const o of [...line.openings].sort((p, q) => p.a - q.a || p.b - q.b)) {
       const last = out[out.length - 1];
       const a = Math.max(from, o.a, last ? last.b : from);
+      if (last && !line.world && last.b - o.a > ROUNDING) this.trimmed.add(last.id).add(o.id);
       const b = Math.min(to, o.b);
       if (b - a >= 0.05) out.push({ ...o, a, b });
-      else if (!o.seam || o.b - o.a >= 0.05) this.out.warn("skipped-part", node, () => "an opening lies outside the line or behind another one");
+      // Beside the drawn line the inside of a corner is shorter, so that nothing is left of it there.
+      else if (line.world && !o.outside && !o.seam && o.b - o.a < 0.05) this.out.warn("skipped-part", node, () => `openings[${o.id}] (${o.kind}) is too close to a corner, this side of it has no opening`, String(o.id));
+      else if (!o.outside && (!o.seam || o.b - o.a >= 0.05)) this.out.warn("skipped-part", node, () => "an opening lies outside the line or behind another one");
     }
     return out;
   }
@@ -560,6 +630,7 @@ class Generator implements Scope {
     // long line with a small spacing has millions, far more than the limits let through.
     type Section = { stop: Stop; end: number; n: number; gap: number; key: number; opening: Opening | null; post: boolean; bend: number };
     const sections: Section[] = [];
+    const count = (size: number): number => Math.max(1, node.fit === "fixed" ? Math.ceil(size / spacing - 0.05) : Math.round(size / spacing));
     let postCount = 0;
     let spanCount = 0;
     let corner = 0;
@@ -579,7 +650,7 @@ class Generator implements Scope {
       let n = 1;
       let gap = size;
       if (!opening && size > 0) {
-        n = node.fit === "fixed" ? Math.max(1, Math.ceil(size / spacing - 0.05)) : Math.max(1, Math.round(size / spacing));
+        n = count(size);
         gap = node.fit === "fixed" ? spacing : size / n;
       }
       if (!next || size < JOIN) n = 0;
@@ -620,7 +691,9 @@ class Generator implements Scope {
         if (l > 1e-6) k.q = qyaw(x[0] / l, x[2] / l);
       }
       if (own) this.mark(node.id!, k.p);
-      this.visit(child, k);
+      const beside = role === "edge" ? openings.find((o) => Math.abs(o.a - s) < 1e-9 || Math.abs(o.b - s) < 1e-9) : undefined;
+      if (beside) this.measured(beside, k, 0, () => this.visit(child, k));
+      else this.visit(child, k);
     };
     sections.forEach(({ stop, n, gap, key, post, bend }, segment) => {
       if (this.out.stopped) return;
@@ -630,7 +703,7 @@ class Generator implements Scope {
     });
 
     index = 0;
-    const placeSpan = (from: number, to: number, key: number, segment: number, o: Opening | null): void => {
+    const placeSpan = (from: number, to: number, n: number, key: number, segment: number, o: Opening | null, short: readonly number[] = [], piece: Piece | null = null, k = 0): void => {
       const i = index++;
       if (!this.out.charge(c.node, 30)) return;
       let a = this.pointAt(line, from, node.ground, arch);
@@ -644,24 +717,51 @@ class Generator implements Scope {
         a = [a[0], y, a[2]];
         b = [b[0], y, b[2]];
       }
-      const length = (tilt ? hypot3(flat, drop, 0) : flat) - (o ? 0 : 2 * inset);
+      const slanted = tilt ? hypot3(flat, drop, 0) : flat;
+      const length = slanted - (o ? 0 : 2 * inset);
       if (length < JOIN) return;
       const mid: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
       const q = qalong(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
       const half = (to < from ? from + to + curve.total : from + to) / 2;
       const base = { index: i, count: spanCount, t: (half >= curve.total ? half - curve.total : half) / curve.total, segment, length, height, width, drop: tilt ? 0 : drop };
       if (!o) {
+        const before = this.short;
+        const earlier = this.misfit;
+        if (short.length) this.short = short;
+        this.misfit = false;
         this.visit(node.between!, this.box(c, line, mid, q, key, base));
+        this.short = before;
+        const misfit = this.misfit;
+        this.misfit ||= earlier;
+        if (!piece || k > 0) return;
+        const scale = slanted / (to - from);
+        const build = (size: number): void => {
+          const length = size * scale - 2 * inset;
+          if (length >= JOIN) this.visit(node.between!, this.box(c, line, mid, q, key, { ...base, length }));
+        };
+        // On a line drawn beside this one the piece has another length.
+        const more = sections[segment].end - sections[segment].stop.s - piece.size;
+        if (misfit && n === 1 && to - from < spacing) piece.spacing = Math.max(piece.spacing, spacing - more);
+        if (piece.trials.length < MAX_PIECES) {
+          piece.trials.push((size) => {
+            const pieces = count(size + more);
+            if (node.fit !== "fixed") build((size + more) / pieces);
+            else for (const last of pieces > 1 ? [spacing, size + more - spacing * (pieces - 1)] : [size + more]) build(last);
+          });
+        }
         return;
       }
       const top = Math.min(height, o.y1);
       const place = (child: Node | undefined, y0: number, y1: number): void => {
-        if (child && y1 - y0 > JOIN) this.visit(child, this.box(c, line, [mid[0], mid[1] + y0, mid[2]], q, key, { ...base, height: y1 - y0 }));
+        if (!child || y1 - y0 <= JOIN) return;
+        const k = this.box(c, line, [mid[0], mid[1] + y0, mid[2]], q, key, { ...base, height: y1 - y0 });
+        this.measured(o, k, length / 2, () => this.visit(child, k));
       };
       // Openings in a drawn line have no height of their own: the kit decides.
       const inside = nodes[o.kind];
       if (line.world) {
-        if (inside) this.visit(inside, this.box(c, line, mid, q, key, base));
+        const k = this.box(c, line, mid, q, key, base);
+        if (inside) this.measured(o, k, length / 2, () => this.visit(inside, k));
         return;
       }
       place(nodes.under, 0, o.y0);
@@ -674,11 +774,194 @@ class Generator implements Scope {
         index += n;
         return;
       }
+      const next = stops[segment + 1];
+      const free = (s: Stop | undefined): boolean => s !== undefined && (s.role === "edge" || s.role === "start" || s.role === "end");
+      const short = !opening && end - stop.s < SHORT - ROUNDING && free(stop) && free(next) ? openings.filter((o) => Math.abs(o.b - stop.s) < 1e-9 || Math.abs(o.a - end) < 1e-9).map((o) => o.id) : [];
+      const piece = !opening && n > 0 && line.world ? this.pieceBeside(openings, line, stop.s, end, corners) : null;
       for (let k = 0; k < n && !this.out.stopped; k++) {
         const a = stop.s + k * gap;
         const b = wrap && opening === tail ? head.b : k === n - 1 ? end : a + gap;
-        placeSpan(a, b, mix(mix(key, k), 0x5a), segment, opening);
+        placeSpan(a, b, n, mix(mix(key, k), 0x5a), segment, opening, short, piece, k);
       }
+    });
+  }
+
+  // --- openings that do not fit --------------------------------------------------------------
+
+  /** Build something that belongs to an opening and note how far it reaches beside it. */
+  private measured(o: Opening, c: Context, half: number, build: () => void): void {
+    const before = this.measure;
+    // Inside an opening the outermost node counts.
+    this.measure ??= { id: o.id, p: c.p, along: qrot(c.q, 1, 0, 0), across: qrot(c.q, 0, 0, 1), half, scale: c.s };
+    build();
+    this.measure = before;
+  }
+
+  private besideOf(id: number): Beside {
+    let beside = this.beside.get(id);
+    if (!beside) this.beside.set(id, (beside = { frame: 0, post: 0, tight: false }));
+    return beside;
+  }
+
+  /** What a piece of a drawn line lies between, if there is an opening beside it. All nodes share it. */
+  private pieceBeside(openings: readonly Opening[], line: LineRef, from: number, to: number, corners: readonly number[]): Piece | null {
+    const before = openings.find((o) => Math.abs(o.b - from) < 1e-9);
+    const after = openings.find((o) => Math.abs(o.a - to) < 1e-9);
+    if (!before && !after) return null;
+    const ids: Piece["ids"] = [before?.id ?? null, after?.id ?? null];
+    const drawn = this.curve!;
+    const other = before ? to : from;
+    const corner = before && after ? undefined : corners.find((i) => i > 0 && Math.abs(line.curve.at[i] - other) < 1e-9);
+    const end = before && after ? null : corner !== undefined || (drawn.closed && corners[0] === 0) ? "corner" : before ? "end" : "start";
+    const key = `${ids.join(" ")} ${end}`;
+    let piece = this.pieces.get(key) ?? null;
+    if (piece || this.pieces.size >= MAX_PIECES) return piece;
+    const place = (s: number): number => mapDistance(line.curve, drawn, s);
+    const edge = corner !== undefined ? drawn.at[corner] : before ? drawn.total : 0;
+    piece = { ids, end, size: (after ? place(to) : edge) - (before ? place(from) : edge), spacing: 0, trials: [] };
+    this.pieces.set(key, piece);
+    return piece;
+  }
+
+  /**
+   * The pieces that are too short for what the kit wants to put there, and the length they need.
+   * Found by trying, as the expressions of the kit decide how long a part becomes. If a longer piece
+   * does not fit either, the opening is not to blame. The trials build into a layout of their own,
+   * with little to spend, and come last: nothing here changes what was built.
+   */
+  private tightPieces(): (Piece & { need: number })[] {
+    const tight = [...this.pieces.values()].filter((p) => p.spacing > 0);
+    if (!tight.length) return [];
+    const real = this.out;
+    this.out = new Builder(this.kit.kit, this.kit.nodeIds, { ...real.limits, maxSteps: Math.min(real.limits.maxSteps, 20000) });
+    const needed = ({ size, spacing, trials }: Piece): number => {
+      const step = NOTCH * Math.max(1, Math.ceil((spacing - size) / NOTCH / (MAX_TRIES - RUN - 1)));
+      const first = Math.floor(size / step + 1e-6) + 1;
+      for (let i = first, run = 0; i < first + MAX_TRIES && i * step <= spacing + (RUN + 1) * step; i++) {
+        this.misfit = false;
+        for (const build of trials) build(i * step);
+        if (this.out.stopped) return 0;
+        run = this.misfit ? 0 : run + 1;
+        if (run === RUN) return (i - RUN + 1) * step;
+      }
+      return 0;
+    };
+    const found = tight.map((p) => ({ ...p, need: needed(p) })).filter((p) => p.need > 0);
+    this.out = real;
+    return found;
+  }
+
+  /** Only parts in the middle of the wall count. Open shutters in front of it need no room inside. */
+  private reach(m: Measure, name: string, p: Vec3, q: Quat, s: Vec3): void {
+    const { size } = this.kit.kit.parts[name];
+    const axes = [qrot(q, (size[0] * s[0]) / 2, 0, 0), qrot(q, 0, (size[1] * s[1]) / 2, 0), qrot(q, 0, 0, (size[2] * s[2]) / 2)];
+    const d = add(add(p, axes[1]), [-m.p[0], -m.p[1], -m.p[2]]);
+    const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const extent = (way: Vec3): number => axes.reduce((sum, a) => sum + Math.abs(dot(a, way)), 0);
+    if (Math.abs(dot(d, m.across)) >= extent(m.across)) return;
+    const out = (Math.abs(dot(d, m.along)) + extent(m.along)) / m.scale - m.half;
+    const beside = this.besideOf(m.id);
+    if (m.half > 0) beside.frame = Math.max(beside.frame, out);
+    else beside.post = Math.max(beside.post, out);
+  }
+
+  /**
+   * Report openings that were cut, lie on each other or have too little wall beside them. Nothing
+   * here changes what was built. How much wall is needed follows from what the kit really put there:
+   * - A frame set into the wall needs its own width and half a post, in steps of 0.1 m. That gives the
+   *   0.3 m of the framed walls and the 0.4 m of the stone wall.
+   * - Posts on the edges must not stand in each other.
+   * - Where a part did not fit into the piece in between, 0.3 m are needed. On a drawn line the
+   *   length from which on everything fits is found by trying, also towards a corner.
+   * A kit whose openings have none of this may place them as near as it likes.
+   */
+  checkOpenings(shape: Shape): void {
+    if (!("openings" in shape) || !shape.openings) return;
+    const face = shape.type === "face";
+    const closed = shape.type === "line" && shape.closed === true;
+    const total = face ? shape.length : (this.curve?.total ?? 0);
+    const metres = (v: number): string => `${Math.round(v * 100) / 100} m`;
+    type Span = { id: number; name: string; a: number; b: number; y0: number; y1: number };
+    const spans: Span[] = [];
+    (shape.openings as (LineOpening | FaceOpening)[]).forEach((o, id) => {
+      const name = `openings[${id}] (${o.kind})`;
+      const upright = "x" in o;
+      const a = upright ? o.x : o.at - o.width / 2;
+      const b = a + o.width;
+      const top = upright ? o.y + o.height : 0;
+      if (a >= total || (!closed && b <= 0) || (face && (o as FaceOpening).y >= shape.height)) return;
+      const span: Span = { id, name, a: closed ? a : Math.max(0, a), b: closed ? b : Math.min(total, b), y0: upright ? o.y : 0, y1: face ? Math.min(shape.height, top) : 0 };
+      spans.push(span);
+      const wall = face ? "wall" : "line";
+      const over: string[] = [];
+      if (closed) {
+        if (o.width - total > ROUNDING) over.push(`is ${metres(o.width)} wide, the whole line is only ${metres(total)} long`);
+      } else {
+        if (-a > ROUNDING) over.push(`reaches ${metres(-a)} beyond the start of the ${wall}`);
+        if (b - total > ROUNDING) over.push(`reaches ${metres(b - total)} beyond the end of the ${wall}`);
+      }
+      if (face && top - shape.height > ROUNDING) over.push(`reaches ${metres(top - shape.height)} above the wall`);
+      if (!over.length) return;
+      const left = Math.min(span.b - span.a, total);
+      this.out.warn("opening-cut", 0, () => `${name} ${over.join(" and ")}; only ${metres(left)}${face ? ` x ${metres(span.y1 - span.y0)}` : ""} of it was used`, String(id));
+    });
+
+    const need = (s: Span): number => {
+      const beside = this.beside.get(s.id);
+      if (!beside) return 0;
+      const frame = beside.frame > 0.01 ? Math.min(0.4, Math.ceil((beside.frame + 0.12) * 10 - 1e-6) / 10) : 0;
+      return Math.max(frame, Math.min(0.4, 2 * beside.post - JOIN), beside.tight ? SHORT : 0);
+    };
+    // A post on the edge also serves as the end of the wall or as the post of the next opening. The
+    // frame of a door does not: it would stand outside the wall or inside the other opening.
+    const shared = (s: Span): boolean => !face || (this.beside.get(s.id)?.frame ?? 0) <= 0.01;
+    const ahead = (d: number): number => d - total * Math.floor(d / total + 1e-9);
+    const between = (s: Span, o: Span): number => (closed ? Math.min(ahead(o.a - s.a) - (s.b - s.a), ahead(s.a - o.a) - (o.b - o.a)) : Math.max(o.a - s.b, s.a - o.b));
+    const tight = this.tightPieces();
+    const room = (test: (p: Piece) => boolean): number => tight.reduce((most, p) => (test(p) ? Math.max(most, p.need) : most), 0);
+    spans.forEach((s, i) => {
+      const own = need(s);
+      let most = 0;
+      let covered: Span | null = null;
+      let stacked = false;
+      const close: string[] = [];
+      for (let k = 0; k < i; k++) {
+        const o = spans[k];
+        const d = between(s, o);
+        if (d < -ROUNDING) {
+          const apart = face && Math.min(s.y1, o.y1) - Math.max(s.y0, o.y0) <= ROUNDING;
+          // One above the other is fine unless this kit had to cut one of them.
+          if (covered || (apart && !(this.trimmed.has(s.id) && this.trimmed.has(o.id)))) continue;
+          covered = o;
+          stacked = apart;
+          continue;
+        }
+        const wanted = Math.max(own, need(o), room(({ ids: [a, b] }) => (a === s.id && b === o.id) || (a === o.id && b === s.id)));
+        if (d >= wanted - ROUNDING || (d <= ROUNDING && shared(s) && shared(o))) continue;
+        most = Math.max(most, wanted);
+        if (close.length < 3) close.push(`${metres(Math.max(0, d))} from openings[${o.id}]`);
+      }
+      if (!closed) {
+        for (const [d, where] of [[s.a, "start"], [total - s.b, "end"]] as const) {
+          // What was cut at this end has its own warning.
+          const raw = shape.openings![s.id];
+          const outside = where === "start" ? ("x" in raw ? raw.x : raw.at - raw.width / 2) < -ROUNDING : ("x" in raw ? raw.x + raw.width : raw.at + raw.width / 2) > total + ROUNDING;
+          const wanted = Math.max(own, room(({ ids, end }) => end === where && ids.includes(s.id)));
+          if (outside || d >= wanted - ROUNDING || (d < JOIN && shared(s))) continue;
+          most = Math.max(most, wanted);
+          close.push(`${metres(d)} from the ${where} of the ${face ? "wall" : "line"}`);
+        }
+      }
+      const corner = tight.find((p) => p.end === "corner" && p.ids.includes(s.id) && p.need > p.size + ROUNDING);
+      if (corner) {
+        most = Math.max(most, room((p) => p.end === "corner" && p.ids.includes(s.id)));
+        close.push(`${metres(corner.size)} from a corner`);
+      }
+      if (covered) {
+        const other = covered;
+        this.out.warn("opening-overlap", 0, () => (stacked ? `${s.name} lies above or below ${other.name}; this kit can only place openings side by side` : `${s.name} overlaps ${other.name}`), String(s.id));
+      }
+      if (close.length) this.out.warn("opening-close", 0, () => `${s.name} is only ${close.join(" and ")}; this kit needs ${metres(most)}`, String(s.id));
     });
   }
 
@@ -1485,12 +1768,16 @@ function setUp(g: Generator, shape: Shape, seed: number): Context | null {
     const curve = buildCurve(shape.points, shape.closed === true, shape.smooth === true);
     if (!curve || curve.total < 0.05) return null;
     g.curve = curve;
-    g.lineOpenings = (shape.openings ?? []).flatMap((o): Opening[] => {
+    g.lineOpenings = (shape.openings ?? []).flatMap((o, id): Opening[] => {
       const a = o.at - o.width / 2;
       const b = o.at + o.width / 2;
       const { total } = curve;
-      const rest = { y0: 0, y1: Infinity, kind: o.kind };
-      if (!curve.closed || a >= total || (a >= 0 && b <= total)) return [{ a, b, ...rest }];
+      const rest = { y0: 0, y1: Infinity, kind: o.kind, id };
+      if (a >= total || (!curve.closed && b <= 0)) {
+        g.out.warn("skipped-part", 0, () => `openings[${id}] (${o.kind}) lies outside the line`, String(id));
+        return [{ a, b, ...rest, outside: true }];
+      }
+      if (!curve.closed || (a >= 0 && b <= total)) return [{ a, b, ...rest }];
       if (o.width >= total) return [{ a: 0, b: total, ...rest }];
       // Across the start of a closed line: one half at its end, one at its beginning.
       return [
@@ -1529,12 +1816,12 @@ function setUp(g: Generator, shape: Shape, seed: number): Context | null {
   const { length, height, origin } = shape;
   const half = qrot(q, length / 2, 0, 0);
   const openings: WallOpening[] = [];
-  for (const o of shape.openings ?? []) {
+  (shape.openings ?? []).forEach((o, id) => {
     const x1 = Math.min(length, o.x + o.width);
     const y1 = Math.min(height, o.y + o.height);
-    if (x1 - o.x > JOIN && y1 - o.y > JOIN) openings.push({ x0: o.x - length / 2, x1: x1 - length / 2, y0: o.y, y1, kind: o.kind });
-    else g.out.warn("skipped-part", 0, () => "an opening lies outside the wall");
-  }
+    if (x1 - o.x > JOIN && y1 - o.y > JOIN) openings.push({ x0: o.x - length / 2, x1: x1 - length / 2, y0: o.y, y1, kind: o.kind, id });
+    else g.out.warn("skipped-part", 0, () => `openings[${id}] (${o.kind}) lies outside the wall`, String(id));
+  });
   return { ...base, p: add(origin, half), q, length, height, region: { outline: null, openings } };
 }
 
@@ -1595,7 +1882,9 @@ export function generate(kit: Kit | PreparedKit, shape: Shape, options: Generate
   for (const note of notes) out.warn("param-adjusted", 0, () => note);
   const g = new Generator(ready, out, params, options.terrain ?? null);
   const root = setUp(g, clean, seed);
-  if (root) g.visit(ready.kit.root, root);
-  else out.warn("degenerate-shape", 0, () => "the shape has no usable extent, nothing was placed");
+  if (root) {
+    g.visit(ready.kit.root, root);
+    g.checkOpenings(clean);
+  } else out.warn("degenerate-shape", 0, () => "the shape has no usable extent, nothing was placed");
   return out.finish({ kit: ready.kit.id, kitVersion: ready.kit.version, kitHash: ready.hash, seed, shape: clean, params });
 }
