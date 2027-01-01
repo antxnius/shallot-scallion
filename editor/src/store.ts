@@ -19,6 +19,9 @@ const PROJECT_KEY = "scallion.project";
 const PREVIOUS_KEY = "scallion.previous";
 const UNREAD_KEY = "scallion.unread";
 const BUILDING_KEY = "scallion.building";
+const DRAWING_KEY = "scallion.drawing";
+const UNDRAWN_KEY = "scallion.undrawn";
+const MAX_UNDRAWN = 50;
 const MAX_PREVIOUS = 5;
 const SETTINGS_KEY = "scallion.settings";
 
@@ -273,7 +276,7 @@ export class Store {
     this.conflict = false;
     this.seen = raw;
     if (use === "mine") {
-      if (raw !== null && other?.project.items.length) this.remember(JSON.parse(raw));
+      if (raw !== null && (other?.project.items.length || other?.project.kits.length)) this.remember(JSON.parse(raw));
       this.changed = true;
       this.saveNow();
     } else {
@@ -289,7 +292,7 @@ export class Store {
 
   /** Keep a copy of the user's own work before something else takes its place. */
   private keepPrevious(): boolean {
-    return !this.project.items.length || !this.own || this.remember(toFile(this.project));
+    return (!this.project.items.length && !this.project.kits.length) || !this.own || this.remember(toFile(this.project));
   }
 
   private remember(project: unknown): boolean {
@@ -383,6 +386,39 @@ export class Store {
 
   wasBuilding(): boolean {
     return this.stored(BUILDING_KEY) !== null;
+  }
+
+  /**
+   * Remember which kit a small picture is being drawn of. If the page is killed meanwhile, that kit
+   * gets no picture any more, until it is changed.
+   */
+  drawing(hash: string | null): void {
+    try {
+      if (hash !== null) localStorage.setItem(DRAWING_KEY, hash);
+      else localStorage.removeItem(DRAWING_KEY);
+    } catch {
+      // Without storage the same kits do not come back at the next start either.
+    }
+  }
+
+  private undrawn: string[] | null = null;
+
+  /** Whether the page has survived drawing this kit so far. */
+  mayDraw(hash: string): boolean {
+    if (!this.undrawn) {
+      this.undrawn = (this.stored(UNDRAWN_KEY) ?? "").split(" ").filter(Boolean);
+      const last = this.stored(DRAWING_KEY);
+      if (last !== null) {
+        this.undrawn = [...new Set([last, ...this.undrawn])].slice(0, MAX_UNDRAWN);
+        try {
+          localStorage.setItem(UNDRAWN_KEY, this.undrawn.join(" "));
+        } catch {
+          // It still holds for this time.
+        }
+        this.drawing(null);
+      }
+    }
+    return !this.undrawn.includes(hash);
   }
 
   /** Take over a stored project, without an undo step. */

@@ -221,6 +221,7 @@ const TEXT = {
   askChangedText: ["Ein anderes Programm oder ein anderer Rechner hat die Datei verändert. Überschreibst du sie, gehen diese Änderungen verloren. Unter einem anderen Namen bleibt beides erhalten.", "Another program or computer has changed the file. If you overwrite it, those changes are lost. Under another name both are kept."],
   askOverwrite: ["Überschreiben", "Overwrite"],
   filesMissed: ["Es kann immer nur ein Projekt offen sein. Nicht geöffnet: {names}", "Only one project can be open at a time. Not opened: {names}"],
+  closeWaits: ["Ein Export wird noch geschrieben. Danach schließt sich Scallion.", "An export is still being written. Scallion closes afterwards."],
   askDiscard: ["Nicht sichern", "Do not save"],
   fileGone: ["Die Datei oder ihr Ordner ist nicht mehr da.", "The file or its folder is no longer there."],
   fileDenied: ["Windows lässt das hier nicht zu. Vielleicht ist die Datei schreibgeschützt oder in einem anderen Programm offen. Nimm „Sichern unter“ und einen anderen Ort.", "Windows does not allow this here. The file may be write-protected or open in another program. Use “Save as” and another place."],
@@ -359,6 +360,7 @@ const TEXT = {
   wsDiscard: ["Verwerfen", "Discard"],
   wsKeep: ["Weiter bearbeiten", "Keep editing"],
   wsReference: ["Alle Felder erklärt die Datei docs/KIT-FORMAT.md im Projektordner.", "The file docs/KIT-FORMAT.md in the project folder explains every field."],
+  wsReferenceApp: ["Alle Felder erklärt die Datei docs/KIT-FORMAT.md im Quelltext auf GitHub. Den Link dorthin findest du in der Hilfe.", "The file docs/KIT-FORMAT.md in the source code on GitHub explains every field. You find the link in the help."],
   copyOf: ["{name} (Kopie)", "{name} (copy)"],
 
   // Help

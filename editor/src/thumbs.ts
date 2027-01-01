@@ -7,8 +7,9 @@ import * as THREE from "three";
 import { generate } from "../../src/index.ts";
 import type { Kit, Layout, Params } from "../../src/index.ts";
 import { buildObject, disposeObject } from "./assets.ts";
-import { ready } from "./project.ts";
+import { isBuiltin, ready } from "./project.ts";
 import { sampleShape } from "./shapes.ts";
+import { store } from "./store.ts";
 
 let stage: { renderer: THREE.WebGLRenderer; scene: THREE.Scene; camera: THREE.PerspectiveCamera } | null = null;
 
@@ -72,10 +73,16 @@ function work(): void {
     running = false;
     return;
   }
-  try {
-    drawKit(next.canvas, next.kit);
-  } catch (e) {
-    console.warn(`no picture for ${next.kit.id}`, e);
+  // A kit of the user, or from a file of somebody else, may be too much for the page.
+  const risky = isBuiltin(next.kit.id) ? null : ready(next.kit).hash;
+  if (risky === null || store.mayDraw(risky)) {
+    if (risky !== null) store.drawing(risky);
+    try {
+      drawKit(next.canvas, next.kit);
+    } catch (e) {
+      console.warn(`no picture for ${next.kit.id}`, e);
+    }
+    if (risky !== null) store.drawing(null);
   }
   setTimeout(work, 8);
 }

@@ -5,7 +5,7 @@
 
 import { toleranceOf } from "../core/builder.ts";
 import { hashString, mix } from "../core/hash.ts";
-import type { Axis, PartDef, PartLibrary, PartMesh, Range } from "../core/types.ts";
+import type { Axis, PartDef, PartLibrary, PartMesh, Range, Vec3 } from "../core/types.ts";
 import type { ModelLibrary } from "../models/index.ts";
 import { partInfo } from "./catalog.ts";
 import { bake, Geo, Rng } from "./geometry.ts";
@@ -21,6 +21,13 @@ export { paint } from "./meshes.ts";
 
 const COLUMN: Record<Axis, number> = { x: 0, y: 1, z: 2 };
 
+/**
+ * Many parts get more pieces the larger they are, like the sticks of a wattle panel. A kit may ask
+ * for parts of a kilometre, which would take all memory. So no part is modelled larger than this many
+ * times the longest side in the catalogue; beyond that the finished mesh is stretched.
+ */
+const LARGEST = 4;
+
 /** What to do about a mesh name that is not known. */
 export const UNKNOWN_MESH = "The built-in ones are listed in src/parts/README.md; if it is a model made in Blender, load models/models.glb first.";
 
@@ -34,9 +41,10 @@ function buildPart(def: PartDef): PartMesh {
   const axis = def.axis ?? info.axis;
   const key = mix(hashString(def.mesh), variant);
   const g = new Geo(new Rng(key), axis);
+  const largest = Math.max(...info.size) * LARGEST;
   recipe.build({
     g,
-    size: def.size,
+    size: def.size.map((v) => Math.min(v, largest)) as Vec3,
     axis,
     variant,
     pick: (name, values) => values.find((v) => v === options[name]) ?? values[0],

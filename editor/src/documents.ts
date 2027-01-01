@@ -60,6 +60,11 @@ export class Documents {
     return this.doc.file === null ? null : (this.stamps.get(this.doc.file) ?? null);
   }
 
+  /** Whether this file was written from here since `stamp` was the stamp of the current document. */
+  writtenSince(file: number, stamp: string | null): boolean {
+    return this.doc.file === file && this.stamp !== stamp;
+  }
+
   changed(project: Project): boolean {
     const { clean, file } = this.doc;
     if (project === clean) return false;

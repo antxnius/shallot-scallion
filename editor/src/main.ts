@@ -266,9 +266,17 @@ class Editor {
 
   /** Building goes on or has ended. */
   private progress(): void {
-    store.building(this.view.progress !== null);
+    if (this.view.progress) store.building(true);
+    else this.built();
     this.showNotice();
     if (!this.view.progress) store.notify();
+  }
+
+  /** Everything is built. The mark may only go once the picture has been drawn as well. */
+  private built(): void {
+    requestAnimationFrame(() => setTimeout(() => {
+      if (!this.view.progress) store.building(false);
+    }));
   }
 
   /** The box on top: another tab has changed the project, or it is not built completely. */
@@ -567,7 +575,7 @@ class Editor {
 
   /** Put another project in place of the current one. It can be undone. */
   private replace(project: Project, message: string, own = false): void {
-    const had = store.project.items.length > 0;
+    const had = store.project.items.length > 0 || store.project.kits.length > 0;
     this.tools.select();
     store.select(null);
     const kept = store.replace(project, own);
@@ -575,7 +583,7 @@ class Editor {
     store.building(true);
     // Build at once, so that the camera knows where everything is.
     this.view.sync(store.project);
-    if (!this.view.progress) store.building(false);
+    if (!this.view.progress) this.built();
     this.view.frame(null, false);
     // Only as long as nothing else was changed: undo would take that back instead.
     this.toast(message, had ? { label: t("back"), go: () => store.undo(), valid: () => store.project === project } : undefined);
@@ -828,7 +836,7 @@ class Editor {
     }
     store.building(true);
     this.view.sync(store.project);
-    if (!this.view.progress) store.building(false);
+    if (!this.view.progress) this.built();
     if (damaged) {
       const text = !kept ? t("unreadLost") : loaded ? t("unreadPart", { n: loaded.skipped }) : t("unreadFound");
       this.toast(text, { label: t("saveFile"), go: () => this.saveUnread(raw) });

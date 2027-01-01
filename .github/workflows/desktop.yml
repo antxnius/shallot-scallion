@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: LicenseRef-MITNC-1.1
 # Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
 
-# Builds the program for Windows and puts it into a draft release. Nobody sees a draft until the
-# owner publishes it by hand.
+# Builds the program for Windows. For a tag it also puts it into a draft release, which nobody sees
+# until the owner publishes it by hand. Started by hand it only keeps the files with the run.
 name: Desktop
 
 on:
@@ -56,6 +56,7 @@ jobs:
 
   draft:
     needs: build
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -73,5 +74,8 @@ jobs:
           COMMIT: ${{ github.sha }}
         run: |
           (cd release && sha256sum --check SHA256SUMS.txt)
+          # GitHub would make a second draft with the same name, and the wrong one might be published.
+          known=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
+          if grep -Fxq "v$VERSION" <<< "$known"; then echo "There already is a release or draft v$VERSION."; exit 1; fi
           gh release create "v$VERSION" release/* --draft --target "$COMMIT" --title "Scallion $VERSION" \
             --notes "Windows 10 and 11, 64 bit. The setup file installs Scallion for the current user; the portable file runs without installing and needs WebView2 by Microsoft, which most computers already have. SHA256SUMS.txt holds the checksums. The files are not signed, so Windows may ask before the first start."

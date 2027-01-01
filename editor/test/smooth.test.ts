@@ -98,6 +98,32 @@ test("surfaces keep their order where they cover each other", () => {
   assert.deepEqual(layersOf(list), [0, 1, 2, 0, 0]);
 });
 
+test("surfaces of any size are sorted quickly, and like small ones", () => {
+  // Every surface against every earlier one: slow, but easy to see that it is right.
+  const simple = (list: { group: string; box: THREE.Box3 }[]): number[] => {
+    const layers: number[] = [];
+    for (const { group, box: a } of list) {
+      let layer = 0;
+      layers.forEach((l, k) => {
+        const b = list[k].box;
+        if (b.min.x <= a.max.x && b.max.x >= a.min.x && b.min.z <= a.max.z && b.max.z >= a.min.z) layer = Math.max(layer, l + (list[k].group === group ? 0 : 1));
+      });
+      layers.push(layer);
+    }
+    return layers;
+  };
+  const list = [];
+  for (let i = 0; i < 300; i++) {
+    const at = (n: number): number => ((i * n) % 997) - 500;
+    const [x, z, w] = [at(131), at(577), i % 7 === 0 ? 900_000 : i % 5 === 0 ? 700 : 20];
+    list.push({ group: `g${i % 3}`, box: box(x - w, z - w, x + w, z + w) });
+  }
+  const start = performance.now();
+  const layers = layersOf(list);
+  assert.ok(performance.now() - start < 2000);
+  assert.deepEqual(layers, simple(list));
+});
+
 function meshes(scenery: Scenery): { parts: number; triangles: number; draws: number; sum: string } {
   scenery.flush();
   let [parts, triangles, draws, sum] = [0, 0, 0, 0];

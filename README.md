@@ -55,23 +55,26 @@ In the menu “View” you choose between “Game style”, which uses the model
 ## The program for Windows
 
 The same editor also comes as a small program with its own window, for Windows 10 and 11 (64 bit). It
-opens and saves `.scallion` files directly and works without internet. Finished versions will be on
-the [Releases](https://github.com/antxnius/shallot-scallion/releases) page; until one is published
-there, build it yourself:
+opens and saves `.scallion` files directly and works without internet. Download
+it from the [latest release](https://github.com/antxnius/shallot-scallion/releases/latest):
 
 - `Scallion_…_x64-setup.exe` installs it for your user account and opens `.scallion` files with a
   double-click.
 - `Scallion_…_x64-portable.exe` runs without installing. It needs WebView2 by Microsoft, which most
-  Windows computers already have; the setup file fetches it if it is missing.
+  Windows computers already have; the setup file fetches it if it is missing. Settings and the
+  automatic copy of your project stay in the Windows profile of that computer, in the folders
+  `io.github.antxnius.scallion` under `%APPDATA%` and `%LOCALAPPDATA%`; only what you save as a file
+  travels along.
 
 **Windows will probably warn you at the first start** (“Windows protected your PC”). The files are
 not signed, because a certificate costs money every year, so Windows cannot tell who made them. The
 warning does not mean that something was found, and it does not prove the opposite either. Only
 download from the page above and compare the checksum with `SHA256SUMS.txt`
 (`Get-FileHash <file>` in PowerShell). If it matches and you trust this project, choose “More info”
-and “Run anyway”. If you would rather not, use the editor in the browser: it can do the same.
+and “Run anyway”. If you would rather not, start the editor in the browser from the source code as
+described above. It can do the same, but needs Node.js.
 
-To build it you need Node.js 24, [Rust](https://rustup.rs) and the C++ build tools of Visual Studio
+To build it yourself you need Node.js 24, [Rust](https://rustup.rs) and the C++ build tools of Visual Studio
 (“Desktop development with C++”):
 
 ```sh

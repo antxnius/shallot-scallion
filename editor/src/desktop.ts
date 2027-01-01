@@ -19,6 +19,9 @@ import type { Loaded, Project } from "./project.ts";
 import { store } from "./store.ts";
 
 type Opened = FileInfo & { text: string; missed: string[] };
+/** How long the start waits for the file that was used last. It may be on a drive that does not answer. */
+const LOOKUP = 1500;
+
 type Begun = { name: string; materials: string | null };
 type Trouble = "tooLarge" | "notAProject" | "notFound" | "noAccess" | "diskFull" | "changedElsewhere" | "busy" | "failed";
 
@@ -57,6 +60,10 @@ const bytes = (data: string | Uint8Array): Uint8Array => (typeof data === "strin
 async function deliver(kind: FileKind, name: string, make: Make): Promise<string[] | null> {
   const place = await call<Begun | null>("begin_export", { kind, name });
   if (!place) return null;
+  return desktop.writing(() => hand(place, make));
+}
+
+async function hand(place: Begun, make: Make): Promise<string[]> {
   const made = make(place.materials ?? undefined);
   const write = async (data: string | Uint8Array, part: string): Promise<void> => {
     try {
@@ -83,6 +90,10 @@ class Desktop {
   /** A question is open. */
   private asking = false;
   private waiting: (() => void)[] = [];
+  /** Exports that are being written, and whether they worked. */
+  private readonly exports = new Set<Promise<boolean>>();
+  /** The search for the file that was used last. */
+  private lookup: Promise<unknown> = Promise.resolve();
 
   /** Connect the page. Called once, when the editor is ready. */
   async begin(page: Page): Promise<void> {
@@ -94,9 +105,10 @@ class Desktop {
       this.report();
     });
     this.report();
-    const opened = await this.openWaiting(page);
-    // Is this still what is in the file that was used last? Then saving goes there again.
-    if (!opened) await this.findAgain(first);
+    // Is this still what is in the file that was used last? Then saving goes there again, and there is
+    // nothing to ask before another file is opened.
+    this.lookup = Promise.race([this.findAgain(first), new Promise((go) => setTimeout(go, LOOKUP))]);
+    await this.openWaiting(page);
   }
 
   /** Show the window. Also needed if the editor could not start, so that its message can be seen. */
@@ -110,6 +122,21 @@ class Desktop {
       else void this.close(this.page);
     };
     this.version = await invoke<string>("start", { news });
+  }
+
+  /** The window stays open until this is done. */
+  async writing<T>(go: () => Promise<T>): Promise<T> {
+    const work = go();
+    const end = work.then(
+      () => true,
+      () => false,
+    );
+    this.exports.add(end);
+    try {
+      return await work;
+    } finally {
+      this.exports.delete(end);
+    }
   }
 
   note(text: string): void {
@@ -187,28 +214,35 @@ class Desktop {
   }
 
   /** Open what was double-clicked, if anything was. */
-  private async openWaiting(page: Page): Promise<boolean> {
+  private async openWaiting(page: Page): Promise<void> {
     let opened: Opened | null;
     // Another question may be open. The file then waits for the answer.
+    await this.lookup;
     await this.quiet();
+    const { stamp } = this.documents;
     try {
       opened = await call<Opened | null>("take_pending");
     } catch (e) {
       page.toast(e instanceof Refused ? e.message : t("fileFailed"));
-      return false;
+      return;
     }
-    if (!opened) return false;
+    if (!opened) return;
+    const { file } = opened;
     if (opened.missed.length) page.toast(t("filesMissed", { names: opened.missed.join(", ") }));
     await this.quiet();
-    page.settle(() => this.leave(() => void this.take(opened)));
-    return true;
+    page.settle(() =>
+      this.leave(() => {
+        // If the answer was to save into this very file, what was read before is the old version.
+        if (!this.documents.writtenSince(file, stamp)) this.take(opened);
+      }),
+    );
   }
 
   private async findAgain(first: Project): Promise<void> {
     if (!first.items.length) return;
     const { doc } = this.documents;
     const last = await invoke<Opened | null>("last_project").catch(() => null);
-    if (!last || doc.file !== null || last.text.length > MAX_FILE) return;
+    if (!last || doc !== this.documents.doc || doc.file !== null || last.text.length > MAX_FILE) return;
     try {
       const loaded = fromFile(JSON.parse(last.text));
       if (loaded.skipped || JSON.stringify(toFile(loaded.project)) !== JSON.stringify(toFile(first))) return;
@@ -291,9 +325,15 @@ class Desktop {
 
   /** The user wants to close the window. */
   private async close(page: Page): Promise<void> {
-    await invoke("closing", { answer: "heard" });
-    let decided = false;
     const stay = (): void => void invoke("closing", { answer: "stay" });
+    await invoke("closing", { answer: "heard" });
+    if (this.exports.size) {
+      this.toast(t("closeWaits"));
+      const worked = await Promise.all(this.exports);
+      // The message about what went wrong has to be seen.
+      if (worked.includes(false)) return stay();
+    }
+    let decided = false;
     const quit = (): void => {
       store.leave();
       void invoke("closing", { answer: "quit" });

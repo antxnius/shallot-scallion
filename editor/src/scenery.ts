@@ -201,26 +201,38 @@ function joined(list: Flat[]): THREE.BufferGeometry {
  */
 export function layersOf(list: { group: string; box: THREE.Box3 }[]): number[] {
   const CELL = 16;
+  // A surface over more cells than this is compared with all others instead of being put into cells.
+  const MANY = 1024;
+  const wide: number[] = [];
   const cells = new Map<string, number[]>();
   const layers: number[] = [];
   list.forEach(({ group, box: { min, max } }, i) => {
     let layer = 0;
     const seen = new Set<number>();
-    for (let x = Math.floor(min.x / CELL); x <= Math.floor(max.x / CELL); x++) {
-      for (let z = Math.floor(min.z / CELL); z <= Math.floor(max.z / CELL); z++) {
+    const look = (k: number): void => {
+      if (seen.has(k)) return;
+      seen.add(k);
+      const b = list[k].box;
+      if (b.min.x > max.x || b.max.x < min.x || b.min.z > max.z || b.max.z < min.z) return;
+      layer = Math.max(layer, layers[k] + (list[k].group === group ? 0 : 1));
+    };
+    const [x0, x1, z0, z1] = [min.x, max.x, min.z, max.z].map((v) => Math.floor(v / CELL));
+    if ((x1 - x0 + 1) * (z1 - z0 + 1) > MANY) {
+      for (let k = 0; k < i; k++) look(k);
+      wide.push(i);
+      layers.push(layer);
+      return;
+    }
+    wide.forEach(look);
+    for (let x = x0; x <= x1; x++) {
+      for (let z = z0; z <= z1; z++) {
         const key = `${x} ${z}`;
         const others = cells.get(key);
         if (!others) {
           cells.set(key, [i]);
           continue;
         }
-        for (const k of others) {
-          if (seen.has(k)) continue;
-          seen.add(k);
-          const b = list[k].box;
-          if (b.min.x > max.x || b.max.x < min.x || b.min.z > max.z || b.max.z < min.z) continue;
-          layer = Math.max(layer, layers[k] + (list[k].group === group ? 0 : 1));
-        }
+        others.forEach(look);
         others.push(i);
       }
     }

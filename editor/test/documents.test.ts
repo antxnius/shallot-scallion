@@ -68,6 +68,17 @@ test("undo past opening a file does not save into that file", async () => {
   assert.deepEqual([files.doc.file, files.changed(store.project)], [2, false]);
 });
 
+test("a file that was saved after it was read is known to be newer", () => {
+  const project = demoProject("a");
+  const files = new Documents(project, false);
+  files.begin(project, false, { file: 1, name: "a.scallion", stamp: "old" });
+  const { stamp } = files;
+  assert.equal(files.writtenSince(1, stamp), false);
+  files.saved(files.doc, project, { file: 1, name: "a.scallion", stamp: "new" });
+  assert.equal(files.writtenSince(1, stamp), true);
+  assert.equal(files.writtenSince(2, stamp), false, "another file");
+});
+
 test("the last known content belongs to the file, also after undo", async () => {
   const store = new Store();
   store.replace(demoProject("a"));

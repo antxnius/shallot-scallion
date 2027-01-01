@@ -20,7 +20,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeBody, Request};
 use tauri::webview::{NewWindowResponse, WebviewWindow, WebviewWindowBuilder};
-use tauri::{AppHandle, Manager, State, Url, WindowEvent};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, State, Url, WindowEvent};
 use tauri_plugin_window_state::StateFlags;
 
 use files::{Kind, MAX_EXPORT, MAX_PROJECT, Trouble};
@@ -471,15 +471,16 @@ fn wants_to_close(app: &AppHandle) {
         if desk.closing.load(Ordering::SeqCst) != ASKED {
             return;
         }
-        if desk.changed.load(Ordering::SeqCst) {
+        // The page also does not answer while it makes the data of a large export.
+        if desk.changed.load(Ordering::SeqCst) || lock(&desk.export).is_some() {
             let lang = *lock(&desk.lang);
             let answer = rfd::MessageDialog::new()
                 .set_parent(&window)
                 .set_level(rfd::MessageLevel::Warning)
                 .set_title("Scallion")
                 .set_description(lang.pick(
-                    "Scallion antwortet gerade nicht. Trotzdem schließen? Was noch in keiner Datei steht, kann dann fehlen.",
-                    "Scallion is not responding right now. Close it anyway? Work that is not in a file yet may be missing then.",
+                    "Scallion antwortet gerade nicht. Trotzdem schließen? Was noch in keiner Datei steht, kann dann fehlen, auch ein laufender Export.",
+                    "Scallion is not responding right now. Close it anyway? Work that is not in a file yet may be missing then, also a running export.",
                 ))
                 .set_buttons(rfd::MessageButtons::YesNo)
                 .show();
@@ -513,6 +514,72 @@ fn is_own_page(url: &Url, dev: Option<&Url>) -> bool {
         && url.host_str() == Some("tauri.localhost")
         && url.port().is_none();
     own || dev.is_some_and(|dev| dev.origin() == url.origin())
+}
+
+/// Where a stretch of the window starts and how long it is, so that it fits between `from` and
+/// `from + room`.
+fn fit(start: i32, length: u32, from: i32, room: u32) -> (i32, u32) {
+    let length = length.min(room);
+    let last = from.saturating_add_unsigned(room - length);
+    (start.clamp(from, last), length)
+}
+
+/// Whether a point lies on the stretch that starts at `from` and is `room` long.
+fn holds(point: i32, from: i32, room: u32) -> bool {
+    point >= from && point < from.saturating_add_unsigned(room)
+}
+
+/// The window comes back as it was left, perhaps on a larger screen that is not there any more. Its
+/// title bar and its lower edge have to be in reach.
+fn keep_on_screen(window: &WebviewWindow) {
+    let screen = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let (Some(screen), Ok(at), Ok(outer), Ok(inner), Ok(false)) = (
+        screen,
+        window.outer_position(),
+        window.outer_size(),
+        window.inner_size(),
+        window.is_maximized(),
+    ) else {
+        return;
+    };
+    // Windows counts an invisible frame of a few pixels left, right and below as part of the window.
+    let frame = outer.width.saturating_sub(inner.width);
+    let side = frame / 2;
+    // A window may also be spread over several screens.
+    let screens = window.available_monitors().unwrap_or_default();
+    let seen = |x: i32, y: i32| {
+        screens.iter().any(|screen| {
+            let area = screen.work_area();
+            holds(x, area.position.x, area.size.width)
+                && holds(y, area.position.y, area.size.height)
+        })
+    };
+    let edge = |start: i32, length: u32| start.saturating_add_unsigned(length);
+    let across = [
+        edge(at.x, side),
+        edge(at.x, outer.width.saturating_sub(side + 1)),
+    ];
+    let down = [at.y, edge(at.y, outer.height.saturating_sub(side + 1))];
+    if across.iter().all(|x| down.iter().all(|y| seen(*x, *y))) {
+        return;
+    }
+    let area = screen.work_area();
+    let left = area.position.x.saturating_sub_unsigned(side);
+    let (x, width) = fit(at.x, outer.width, left, area.size.width + 2 * side);
+    let (y, height) = fit(at.y, outer.height, area.position.y, area.size.height + side);
+    if (width, height) != (outer.width, outer.height) {
+        let _ = window.set_size(PhysicalSize::new(
+            width.saturating_sub(frame),
+            height.saturating_sub(outer.height.saturating_sub(inner.height)),
+        ));
+    }
+    if (x, y) != (at.x, at.y) {
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    }
 }
 
 /// Something went wrong before there was a window that could say so. The language is not known yet.
@@ -599,6 +666,7 @@ fn main() {
                 .build()
                 // An error returned from here would end the program without a word.
                 .unwrap_or_else(|e| no_start(&e));
+            keep_on_screen(&window);
             thread::spawn(move || {
                 thread::sleep(LATEST_SHOW);
                 if !window.is_visible().unwrap_or(true) {
@@ -645,6 +713,17 @@ mod tests {
             &Url::parse("http://localhost:5190/a").unwrap(),
             Some(&dev)
         ));
+    }
+
+    #[test]
+    fn the_window_is_kept_on_the_screen() {
+        assert_eq!(fit(100, 800, 0, 1920), (100, 800), "fits already");
+        assert_eq!(fit(-300, 800, 0, 1920), (0, 800), "too far left");
+        assert_eq!(fit(1800, 800, 0, 1920), (1120, 800), "too far right");
+        assert_eq!(fit(50, 3000, 0, 1920), (0, 1920), "too large");
+        assert_eq!(fit(-2500, 800, -1920, 1920), (-1920, 800), "second screen");
+        assert!(holds(0, 0, 1920) && holds(1919, 0, 1920) && holds(-1, -1920, 1920));
+        assert!(!holds(1920, 0, 1920) && !holds(-1, 0, 1920));
     }
 
     #[test]

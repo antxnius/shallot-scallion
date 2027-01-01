@@ -268,6 +268,30 @@ test("a mark stays if the page dies while it builds", () => {
   assert.equal(new Store().wasBuilding(), false);
 });
 
+test("a kit that killed the page gets no picture any more", () => {
+  browser();
+  const s = new Store();
+  assert.equal(s.mayDraw("a"), true);
+  s.drawing("a");
+  for (let i = 0; i < 3; i++) {
+    const later = new Store();
+    assert.deepEqual([later.mayDraw("a"), later.mayDraw("b")], [false, true], `start ${i}`);
+    later.drawing("b");
+    later.drawing(null);
+  }
+});
+
+test("own kits without a structure are kept as an earlier project", () => {
+  browser();
+  const s = new Store();
+  s.open();
+  const own = { ...fenceKit, id: "my-fence" };
+  s.update((p) => ({ ...p, name: "kits", kits: [own] }));
+  assert.equal(s.replace(withShapes("other", line)), true);
+  assert.deepEqual(s.previous().map((p) => p.name), ["kits"]);
+  assert.equal(s.previous()[0].open().project.kits.length, 1);
+});
+
 test("triangles, vertices and draw calls count towards the size of a project, not only pieces", () => {
   for (const key of Object.keys(MAX_LOAD) as (keyof typeof MAX_LOAD)[]) {
     const sum = noLoad();

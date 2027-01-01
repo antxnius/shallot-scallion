@@ -165,3 +165,16 @@ test("the README lists every mesh and material", () => {
   for (const info of partCatalog) assert.ok(text.includes(`| \`${info.mesh}\` | [${info.size.join(", ")}] | ${info.axis} | ${info.material} |`), info.mesh);
   for (const name of materialNames) assert.ok(text.includes(`| \`${name}\` |`), name);
 });
+
+test("parts of any size are built quickly and fit exactly", () => {
+  for (const info of partCatalog) {
+    for (const size of [[1000, 1000, 1000], [1000, 1, 1000], [1000, 0.01, 0.01], [0.01, 1000, 0.01]] as Vec3[]) {
+      for (const options of [{}, ...Object.entries(OPTIONS[info.mesh] ?? {}).flatMap(([name, values]) => values.map((v) => ({ [name]: v })))]) {
+        const m = partLibrary.build({ mesh: info.mesh, size, axis: info.axis, options });
+        assert.ok(m.indices.length / 3 <= 20_000, `${info.mesh} ${size}: ${m.indices.length / 3} triangles`);
+        assert.ok(m.positions.every(Number.isFinite), info.mesh);
+        assert.deepEqual(m.size, size);
+      }
+    }
+  }
+});
