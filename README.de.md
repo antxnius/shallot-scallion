@@ -5,6 +5,9 @@
 
 # Scallion für Shallot
 
+**Zäune, Mauern und Häuser für dein Spiel, nach deinen Maßen. Ohne Modellieren.**
+Bau selbst mit der Maus, oder lass deine KI bauen.
+
 Zieh eine Linie, und es entsteht ein Zaun, eine Mauer oder ein Weg. Zieh ein Rechteck, und es
 entsteht Pflaster, ein Acker oder ein Wald. Scallion ist ein Editor im Browser und eine
 TypeScript-Bibliothek, die Bauwerke für Spiele nach Regeln aus vielen kleinen Teilen zusammensetzt.

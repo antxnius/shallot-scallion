@@ -5,6 +5,9 @@ English | [Deutsch](README.de.md)
 
 # Scallion for Shallot
 
+**Fences, walls and houses for your game, to your own measurements. No modelling.**
+Build with the mouse yourself, or let your AI build.
+
 Draw a line and get a fence, a wall or a road. Draw a rectangle and get paving, a field or a wood.
 Scallion is a browser editor and a TypeScript library that build low-poly structures for games out of
 many small parts, by rule. It is made for the [Shallot](https://github.com/dylanebert/shallot) engine
