@@ -5,7 +5,7 @@
 
 # Scallion für Shallot
 
-Ein prozeduraler Generator für Zäune, Mauern, Wege und Häuser, gemacht für [Shallot](https://github.com/dylanebert/shallot).
+Ein Procedural Building Tool für Zäune, Mauern, Wege und Häuser, gemacht für [Shallot](https://github.com/dylanebert/shallot).
 Geht auch ohne Shallot, zum Beispiel mit three.js.
 
 ![Scallion mit dem Beispielhof](https://raw.githubusercontent.com/antxnius/shallot-scallion/main/docs/images/yard.png)

@@ -1,7 +1,7 @@
 {
   "name": "@antxnius/scallion",
   "version": "0.0.6",
-  "description": "Procedural generator for fences, walls, paths and houses in games. Made for the Shallot engine, also works with three.js. Unofficial.",
+  "description": "Procedural building tool for fences, walls, paths and houses in games. Made for the Shallot engine, also works with three.js. Unofficial.",
   "type": "module",
   "private": true,
   "author": "antxnius",
