@@ -348,31 +348,37 @@ export const recipes: Record<string, MeshRecipe> = {
       const { g, size } = i;
       const [l, h, d] = size;
       const sticks = Math.max(2, Math.round(l / 0.34));
-      const rods = Math.max(3, Math.round(h / 0.085));
-      const step = (h * 0.97) / rods;
-      const amp = d * 0.27;
+      const rods = Math.max(3, Math.min(10, Math.round(h / 0.062)));
+      const step = h / rods;
+      const amp = d * 0.19;
       g.grain = "y";
       for (let k = 0; k < sticks; k++) {
         const x = ((k + 0.5) / sticks - 0.5) * l;
-        const r = d * 0.22;
-        const top = h * (k === 0 ? 1 : g.rng.range(0.96, 1));
-        g.loft([Geo.ring(0, r, r, 5), Geo.ring(top, r * 0.85, r * 0.85, 5)].map((ring) => ring.map((p): Vec3 => [p[0] + x, p[1], p[2]])), bark("#4f3f31"), undefined, bark(PALE));
+        const r = d * 0.17;
+        g.loft([Geo.ring(0, r, r, 5), Geo.ring(h, r * 0.85, r * 0.85, 5)].map((ring) => ring.map((p): Vec3 => [p[0] + x, p[1], p[2]])), bark("#4f3f31"), undefined, bark(PALE));
       }
       g.grain = "x";
       const colors = ["#7d6650", "#6c5641", "#8c755b", "#776049"].map(bark);
       for (let row = 0; row < rods; row++) {
         const y = (row + 0.5) * step;
         const c = of(colors, Math.floor(g.rng.range(0, 4)));
-        const thick = step * g.rng.range(0.52, 0.62);
+        // Each rod reaches over its neighbours, so that the weave is closed. The outer ones end level
+        // with the panel, as another one may stand on top.
+        const outer = row === 0 || row === rods - 1;
+        const thick = step * g.rng.range(0.74, 0.84);
+        const [up, down] = [row === rods - 1 ? step / 2 : thick, row === 0 ? step / 2 : thick];
+        const sway = outer ? amp * 0.5 : amp;
+        const ring = (x: number, z: number, lift: number, scale: number): Vec3[] =>
+          ([[up, 0], [up * 0.45, d * 0.25], [-down * 0.45, d * 0.25], [-down, 0], [-down * 0.45, -d * 0.25], [up * 0.45, -d * 0.25]] as const).map(([u, v]) => [x, y + lift + u, z + v * scale]);
         const rings: Vec3[][] = [];
         for (let k = 0; k <= sticks + 1; k++) {
           const inner = k > 0 && k <= sticks;
           const x = k === 0 ? -l / 2 : inner ? ((k - 0.5) / sticks - 0.5) * l : l / 2;
-          const z = inner ? ((k + row + i.variant) % 2 ? amp : -amp) : 0;
-          const lift = inner ? g.rng.signed(step * 0.12) : 0;
-          rings.push(([[thick, 0], [0, d * 0.23], [-thick, 0], [0, -d * 0.23]] as const).map(([u, v]) => [x, y + lift + u, z + v]));
+          const z = inner ? ((k + row + i.variant) % 2 ? sway : -sway) : 0;
+          // Thin ends stay inside the post, also where the fence turns a corner.
+          rings.push(ring(x, z, inner && !outer ? g.rng.signed(step * 0.08) : 0, inner ? 1 : 0.6));
         }
-        g.loft(rings, (_, j) => (j === 1 || j === 2 ? mul(c, 0.72) : c), bark(PALE), bark(PALE));
+        g.loft(rings, (_, j) => (j === 2 || j === 3 ? mul(c, 0.72) : c), bark(PALE), bark(PALE));
       }
     },
   },

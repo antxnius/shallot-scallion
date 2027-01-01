@@ -178,3 +178,22 @@ test("parts of any size are built quickly and fit exactly", () => {
     }
   }
 });
+
+test("woven panels have no holes, seen from the front", () => {
+  const library = createPartLibrary({});
+  for (const size of [[1.05, 0.4, 0.13], [0.45, 0.4, 0.13], [1.7, 0.4, 0.13], [1, 1, 0.12]] as const) {
+    const { positions: p, indices } = library.build({ mesh: "wattle", size: [...size] });
+    let open = 0;
+    for (let i = 0; i < 1200; i++) {
+      const [x, y] = [(((i % 40) + 0.5) / 40 - 0.5) * size[0], ((Math.floor(i / 40) + 0.5) / 30) * size[1]];
+      let covered = false;
+      for (let t = 0; t < indices.length && !covered; t += 3) {
+        const c = [0, 1, 2].map((k) => [p[indices[t + k] * 3], p[indices[t + k] * 3 + 1]]);
+        const side = c.map(([ax, ay], k) => (c[(k + 1) % 3][0] - ax) * (y - ay) - (c[(k + 1) % 3][1] - ay) * (x - ax));
+        covered = side.every((v) => v >= 0) || side.every((v) => v <= 0);
+      }
+      if (!covered) open++;
+    }
+    assert.ok(open <= 12, `${size.join(" x ")}: ${open} of 1200 points are open`);
+  }
+});
