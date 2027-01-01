@@ -137,7 +137,7 @@ houses and gates, and stones of a meadow may lie in a fence. Keep them away with
 ## Working with the person
 
 The same file opens in the program for people: with a double-click if Scallion for Windows is installed, otherwise with
-“Open a file” in the editor in the browser. Tell them where it lies. **After that, their file is the truth.** Before every
+“Open a file” in Scallion in the browser. Tell them where it lies. **After that, their file is the truth.** Before every
 change read it again and change only what was asked for. Keep all other structures and fields. Never write it again from
 your first plan or from a script: that deletes their work.
 Exported files (`.glb`, `.png`) are results; change the `.scallion` file and build again.

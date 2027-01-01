@@ -5,44 +5,35 @@
 
 # Scallion für Shallot
 
-**Zäune, Mauern und Häuser für dein Spiel, nach deinen Maßen. Ohne Modellieren.**
-Bau selbst mit der Maus, oder lass deine KI bauen.
+Ein Tool für [Shallot](https://github.com/dylanebert/shallot), mit dem man Zäune, Mauern, Wege und Häuser baut.
+Geht auch ohne Shallot, zum Beispiel mit three.js.
 
-Zieh eine Linie, und es entsteht ein Zaun, eine Mauer oder ein Weg. Zieh ein Rechteck, und es
-entsteht Pflaster, ein Acker oder ein Wald. Scallion ist ein Editor im Browser und eine
-TypeScript-Bibliothek, die Bauwerke für Spiele nach Regeln aus vielen kleinen Teilen zusammensetzt.
+![Scallion mit dem Beispielhof](https://raw.githubusercontent.com/antxnius/shallot-scallion/main/docs/images/yard.png)
 
-Gemacht für die Engine [Shallot](https://github.com/dylanebert/shallot), geht aber auch ohne sie.
-Inoffiziell: Das Projekt gehört nicht zu Shallot und wird von dort nicht unterstützt.
+Man zeichnet mit der Maus eine Linie oder ein Rechteck, und Scallion setzt dort den Zaun, die Mauer oder das Pflaster aus
+vielen kleinen Teilen zusammen. Wer sein Spiel mit einer KI macht, kann auch [die KI bauen lassen](#mit-einer-ki-bauen).
+Die Dateien sind in beiden Fällen dieselben.
 
-![Der Editor mit dem Beispielhof](https://raw.githubusercontent.com/antxnius/shallot-scallion/main/docs/images/yard.png)
+Das Projekt ist inoffiziell, es gehört nicht zu Shallot und wird von dort nicht unterstützt.
 
-## Für wen ist das?
+## Wofür man es braucht
 
-Für alle, die Spiele machen und Zäune, Häuser und Höfe **nach eigenen Maßen** brauchen, ohne erst Modellieren zu
-lernen. Warum nicht einfach Blender?
+Scallion ist für Leute, die ein Spiel machen und Zäune, Häuser oder Höfe in bestimmten Maßen brauchen, sie aber nicht
+selbst in Blender bauen wollen. Man gibt an, wie lang und wie hoch etwas wird und wo die Tür hinkommt. Wenn man später
+eine Ecke oder eine Tür verschiebt, baut Scallion das Stück neu. Das geht auch im laufenden Spiel, zum Beispiel wenn
+Spieler eigene Zäune ziehen sollen.
 
-- Du sagst, wie lang, wie hoch und wo die Tür hinkommt. Scallion setzt die Teile.
-- Später leicht zu ändern: Verschieb eine Ecke oder eine Tür, und alles drumherum wird neu gebaut.
-- Alles passt im Stil zusammen und teilt sich eine Textur.
-- Es kann auch im laufenden Spiel bauen. So können Spieler eigene Zäune ziehen.
+Für einzelne besondere Sachen wie eine Statue oder ein Schiff nimmt man besser Blender. Fertige Häuser sind nicht dabei,
+und bisher sehen alle Bausätze mittelalterlich aus.
 
-Für ein einzelnes besonderes Stück, etwa eine Statue oder ein Schiff, bleibt Blender das bessere Werkzeug. Fertige
-Häuser bringt Scallion nicht mit, und alle Bausätze sehen mittelalterlich aus.
+## Was drin ist
 
-Du kannst selbst mit der Maus bauen oder eine KI [ohne Fenster](#mit-einer-ki-bauen) bauen lassen. Beide benutzen
-dieselben Dateien.
-
-## Was es kann
-
-- **28 Bausätze**, von Trampelpfad bis Satteldach. Sie sehen mittelalterlich aus, sind aber nicht
-  historisch geprüft.
-- **Länger heißt mehr Teile.** Teile werden nur in den Grenzen gestreckt, die der Bausatz erlaubt.
-- **Gleiche Eingabe, gleiches Ergebnis.** Im Mehrspieler werden nur Bausatz, Form, Einstellungen und
-  Startzahl verschickt.
-- **Eigene Bausätze** entstehen in der Werkstatt des Editors, ohne Programmcode.
-- **Export** als GLB, OBJ, JSON und CSV, dazu Anbindungen für three.js und
-  [Shallot](https://github.com/dylanebert/shallot).
+- 28 Bausätze, vom Trampelpfad bis zum Satteldach. Ob sie historisch stimmen, hat niemand geprüft.
+- Wird ein Zaun länger, kommen Teile dazu. Gestreckt werden sie nur so weit, wie der Bausatz es erlaubt.
+- Aus denselben Angaben entsteht immer dasselbe Bauwerk. In einem Mehrspieler-Spiel muss man deshalb nur Bausatz, Form,
+  Einstellungen und Startzahl verschicken.
+- Eigene Bausätze macht man in der Werkstatt, ohne zu programmieren.
+- Export als GLB, OBJ, JSON und CSV, dazu Anbindungen für three.js und Shallot.
 
 ## Starten
 
@@ -59,7 +50,7 @@ nichts.
 
 ## Als Programm für Windows
 
-Denselben Editor gibt es auch als kleines Programm mit eigenem Fenster, für Windows 10 und 11
+Scallion gibt es auch als kleines Programm mit eigenem Fenster, für Windows 10 und 11
 (64 Bit). Es öffnet und sichert `.scallion`-Dateien direkt und braucht kein Internet. Du
 findest es bei der [neuesten Version](https://github.com/antxnius/shallot-scallion/releases/latest):
 
@@ -76,8 +67,8 @@ Dateien sind nicht signiert, weil ein Zertifikat jedes Jahr Geld kostet. Windows
 von wem sie stammen. Die Warnung heißt nicht, dass etwas gefunden wurde, sie beweist aber auch nicht
 das Gegenteil. Lade nur von der Seite oben und vergleiche die Prüfsumme mit `SHA256SUMS.txt`
 (`Get-FileHash <Datei>` in der PowerShell). Stimmt sie und vertraust du dem Projekt, wähle „Weitere
-Informationen“ und „Trotzdem ausführen“. Sonst starte den Editor im Browser aus dem
-Quelltext, wie oben beschrieben. Er kann dasselbe, du brauchst dafür aber Node.js.
+Informationen“ und „Trotzdem ausführen“. Sonst starte Scallion im Browser aus dem
+Quelltext, wie oben beschrieben. Das kann dasselbe, du brauchst dafür aber Node.js.
 
 Zum Selberbauen brauchst du Node.js 24, [Rust](https://rustup.rs) und die C++-Werkzeuge von Visual Studio
 („Desktopentwicklung mit C++“). Dann `npm install` und `npm run desktop:build`; die Dateien liegen

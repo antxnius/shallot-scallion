@@ -5,51 +5,42 @@ English | [Deutsch](README.de.md)
 
 # Scallion for Shallot
 
-**Fences, walls and houses for your game, to your own measurements. No modelling.**
-Build with the mouse yourself, or let your AI build.
+A tool for [Shallot](https://github.com/dylanebert/shallot) to build fences, walls, paths and houses. It also works
+without Shallot, for example with three.js.
 
-Draw a line and get a fence, a wall or a road. Draw a rectangle and get paving, a field or a wood.
-Scallion is a browser editor and a TypeScript library that build low-poly structures for games out of
-many small parts, by rule. It is made for the [Shallot](https://github.com/dylanebert/shallot) engine
-and also works without it.
+![Scallion with the sample yard](https://raw.githubusercontent.com/antxnius/shallot-scallion/main/docs/images/yard.png)
 
-Unofficial: not affiliated with or endorsed by the Shallot project.
+You draw a line or a rectangle with the mouse, and Scallion puts the fence, the wall or the paving together there out of
+many small parts. If you make your game with an AI, you can also [let the AI build](#building-with-an-ai). The files are
+the same either way.
 
-![The editor with the sample yard](https://raw.githubusercontent.com/antxnius/shallot-scallion/main/docs/images/yard.png)
+This is an unofficial project. It is not affiliated with Shallot or endorsed by it.
 
-## Who it is for
+## What it is for
 
-For people who make games and need fences, houses and yards **to their own measurements**, without learning to
-model. Why not simply use Blender?
+Scallion is for people who are making a game and need fences, houses or yards in certain sizes, but do not want to build
+them in Blender themselves. You set how long and how high something is and where the door goes. If you move a corner or a
+door later, Scallion builds that piece again. This also works while the game is running, for example if players should
+draw their own fences.
 
-- You say how long, how high and where the door goes; Scallion places the parts.
-- Easy to change later: move a corner or a door, and everything around it is built anew.
-- All pieces share one style and one texture.
-- It can also build inside the running game, so players can draw their own fences.
+For single special things like a statue or a ship, Blender is the better choice. There are no finished houses in it, and
+so far all kits look medieval.
 
-For a single special piece, such as a statue or a ship, Blender stays the better tool. Scallion brings no finished
-houses either, and its kits all look medieval.
+## What is in it
 
-You can draw with the mouse in the [editor](#the-editor) or the [program for Windows](#the-program-for-windows), or let
-an AI build for you [without the window](#building-with-an-ai). Both use the same files.
+- 28 kits: paths, roads, fences, palisade, hedge, dry stone wall, rampart, footbridge, stream, timber-frame, plank, barn
+  and stone walls, paving, floor, field, meadow, woodland, rubble, market stall, wood pile, shelf, clutter and a gable
+  roof. Nobody has checked them against history.
+- A longer fence gets more parts. Parts are only stretched as far as the kit allows, and you get a warning if something
+  does not fit.
+- The same settings always give the same structure. A multiplayer game therefore only has to send the kit, the shape, the
+  settings and a seed, see [examples/multiplayer.md](https://github.com/antxnius/shallot-scallion/blob/main/examples/multiplayer.md).
+- A kit is a JSON file without code. Kits from other people are checked before they are loaded. You can make your own in
+  the workshop or with [docs/KIT-FORMAT.md](docs/KIT-FORMAT.md).
+- Export as GLB (merged or instanced), OBJ, JSON and CSV parts lists, and as PNG pictures from the command line. There are
+  adapters for three.js and Shallot.
 
-## What it can do
-
-- **28 kits**: paths, roads, fences, palisade, hedge, dry stone wall, rampart, footbridge, stream,
-  timber-frame, plank, barn and stone walls, paving, floor, field, meadow, woodland, rubble, market
-  stall, wood pile, shelf, clutter and a gable roof. They look medieval; nobody has checked them
-  against history.
-- **Longer means more parts.** Pieces are only scaled within limits set by the kit. If something
-  does not fit, the result says so in a warning.
-- **Same input, same output.** A multiplayer game only sends the kit, the shape, the settings and a
-  seed; every client builds the same thing. See [examples/multiplayer.md](https://github.com/antxnius/shallot-scallion/blob/main/examples/multiplayer.md).
-- **Kits are data.** A kit is a JSON file without code, so kits from others can be loaded and are
-  checked first. Write your own in the workshop of the editor or with
-  [docs/KIT-FORMAT.md](docs/KIT-FORMAT.md).
-- **Exports**: GLB (merged or instanced), OBJ, JSON and CSV parts lists, and pictures as PNG from the command line. Adapters for three.js and
-  the [Shallot](https://github.com/dylanebert/shallot) engine.
-
-## The editor
+## In the browser
 
 Needs [Node.js](https://nodejs.org) 24 or newer and a browser with WebGL 2.
 
@@ -61,7 +52,7 @@ npm run build:editor   # writes static files to dist/editor, for any web server
 
 On Windows you can double-click `Scallion starten.cmd` instead.
 
-The editor speaks German and English and also works on a phone. Projects stay in your browser until
+Scallion speaks German and English and also works on a phone. Projects stay in your browser until
 you save them as a file or share them as a link; the link contains the whole project and nothing is
 uploaded.
 
@@ -75,7 +66,7 @@ In the menu “View” you choose between “Game style”, which uses the model
 
 ## The program for Windows
 
-The same editor also comes as a small program with its own window, for Windows 10 and 11 (64 bit). It
+Scallion also comes as a small program with its own window, for Windows 10 and 11 (64 bit). It
 opens and saves `.scallion` files directly and works without internet. Download
 it from the [latest release](https://github.com/antxnius/shallot-scallion/releases/latest):
 
@@ -92,7 +83,7 @@ not signed, because a certificate costs money every year, so Windows cannot tell
 warning does not mean that something was found, and it does not prove the opposite either. Only
 download from the page above and compare the checksum with `SHA256SUMS.txt`
 (`Get-FileHash <file>` in PowerShell). If it matches and you trust this project, choose “More info”
-and “Run anyway”. If you would rather not, start the editor in the browser from the source code as
+and “Run anyway”. If you would rather not, start Scallion in the browser from the source code as
 described above. It can do the same, but needs Node.js.
 
 To build it yourself you need Node.js 24, [Rust](https://rustup.rs) and the C++ build tools of Visual Studio
@@ -191,7 +182,7 @@ node dist/cli/index.js validate examples/placements/farm.json
 node dist/cli/index.js build examples/placements/farm.json --out farm.png
 ```
 
-It is the same tool as the editor, only without a window, and reads and builds the same `.scallion` files. `validate`
+It is the same tool, only without a window, and reads and builds the same `.scallion` files. `validate`
 names everything that is wrong, with the number and name of the structure. A `.png` shows the result from four sides,
 with the numbers of the structures; `--view`, `--focus` and `--size` change it, `--no-labels` leaves out numbers and
 titles. The command line always builds on flat ground and never overwrites a file it reads.
