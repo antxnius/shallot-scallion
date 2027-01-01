@@ -34,7 +34,9 @@ und bisher sehen alle Bausätze mittelalterlich aus.
 - Aus denselben Angaben entsteht immer dasselbe Bauwerk. In einem Mehrspieler-Spiel muss man deshalb nur Bausatz, Form,
   Einstellungen und Startzahl verschicken.
 - Eigene Bausätze macht man in der Werkstatt, ohne zu programmieren.
-- Export als GLB, OBJ, JSON und CSV, dazu Anbindungen für three.js und Shallot.
+- Export als GLB, OBJ, JSON und CSV, dazu Anbindungen für three.js und Shallot, jeweils mit
+  [Beispiel](https://github.com/antxnius/shallot-scallion/tree/main/examples) und Anleitung auf Englisch ([Shallot](skills/scallion/references/shallot.md),
+  [three.js](skills/scallion/references/three.md)).
 
 ## Starten
 

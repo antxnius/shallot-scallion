@@ -128,7 +128,9 @@ export class ThreeAssets {
       t.colorSpace = SRGBColorSpace;
       t.wrapS = t.wrapT = RepeatWrapping;
       t.magFilter = smooth ? LinearFilter : NearestFilter;
-      t.minFilter = smooth ? LinearMipmapLinearFilter : NearestMipmapLinearFilter;
+      // Paths and grass would be smeared into streaks at a low angle without going smoothly between their sizes.
+      // The picture of the models lies in rows, which would run into each other that way.
+      t.minFilter = smooth || !isPng(image) ? LinearMipmapLinearFilter : NearestMipmapLinearFilter;
       t.generateMipmaps = true;
       this.textures.set(image, t);
     }

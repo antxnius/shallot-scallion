@@ -50,7 +50,7 @@ Options for build:
   --size <w>x<h>       PNG: pixels, default 1232x924
   --no-labels          PNG: only the picture, without numbers, titles and the scale of the top view
   --mode <mode>        GLB: "merged" (default) or "instanced" (EXT_mesh_gpu_instancing, smaller;
-                       Shallot cannot load it, use merged there)
+                       three.js loads both, Shallot only merged)
   --no-textures        GLB: plain colours instead of textures
   --look <game|plain>  PNG, GLB, OBJ: models made in Blender (default, if they are there) or plain meshes
   --separator <char>   CSV: "," (default) or ";"

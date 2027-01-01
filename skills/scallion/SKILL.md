@@ -1,6 +1,6 @@
 ---
 name: scallion
-description: Build fences, walls, houses, roofs, paths, floors, fields and yards for a game to your own measurements with the command "scallion", look at the result as a picture and load it into a Shallot game. Use it whenever such structures are to be built or changed, or when a .scallion file is in the project.
+description: Build fences, walls, houses, roofs, paths, floors, fields and yards for a game to your own measurements with the command "scallion", look at the result as a picture and load it into a game made with Shallot or three.js. Use it whenever such structures are to be built or changed, or when a .scallion file is in the project.
 ---
 <!-- SPDX-License-Identifier: LicenseRef-MITNC-1.1 -->
 <!-- Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE -->
@@ -63,7 +63,7 @@ along −X, 270 along +Z.
 
 | Shape | What you give | Openings |
 |---|---|---|
-| `line` | `points`, optional `closed`, `smooth` | `gate`, `gap`: **`at` is the middle**, in metres along the line from the first point |
+| `line` | `points`, optional `closed`, `smooth` | `gate` (stays shut in the game, nobody gets through), `gap` (open): **`at` is the middle**, in metres along the line from the first point |
 | `face` | `origin` (foot where the wall starts), `angle`, `length`, `height` | `door`, `window`, `gap`: **`x` is the left edge**, in metres from `origin`; `y` is its foot |
 | `area` | `points` around it, optional `holes`, `avoid` | |
 | `spot` | `position` (middle of the foot), `angle`, `size` `[length, height, depth]` | |
@@ -144,6 +144,6 @@ Exported files (`.glb`, `.png`) are results; change the `.scallion` file and bui
 
 ## Into the game
 
-- **Shallot:** load the `.scallion` file itself with `loadProject()` and the adapter; walls and fences are then solid.
-  Follow [references/shallot.md](references/shallot.md).
+- **Shallot:** load the file with `loadProject()` and the adapter, walls are then solid: [references/shallot.md](references/shallot.md).
+- **three.js:** the same way, with a few lines of your own for collision: [references/three.md](references/three.md).
 - **Anything else, or only for looks:** `scallion build yard.scallion --out yard.glb --strict`. Without collision.

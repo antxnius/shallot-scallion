@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FrontSide, InstancedMesh, Matrix4, Mesh, NearestFilter, NearestMipmapLinearFilter, PerspectiveCamera, Quaternion, Raycaster, SRGBColorSpace, Vector3 } from "three";
+import { FrontSide, InstancedMesh, LinearMipmapLinearFilter, Matrix4, Mesh, NearestFilter, NearestMipmapLinearFilter, PerspectiveCamera, Quaternion, Raycaster, SRGBColorSpace, Vector3 } from "three";
 import type { MeshStandardMaterial } from "three";
 import { LayoutView, ThreeAssets } from "../../src/adapters/three.ts";
 import { generate, prepareKit } from "../../src/core/index.ts";
@@ -143,6 +143,14 @@ test("a failing update leaves the old picture", () => {
   const broken: Kit = { ...kit, parts: { ...kit.parts, post: { ...kit.parts.post, mesh: "nope" } } };
   assert.throws(() => view.update(structure(undefined, 3).layout, broken), /nope/);
   assert.deepEqual(view.object.children, before);
+});
+
+test("textures of paths and grass stay sharp at a low angle", () => {
+  const assets = new ThreeAssets({ library: partLibrary, looks: partLooks() });
+  const { map } = assets.material("dirt", true) as MeshStandardMaterial;
+  assert.ok(map);
+  assert.deepEqual([map.magFilter, map.minFilter, map.generateMipmaps], [NearestFilter, LinearMipmapLinearFilter, true]);
+  assets.dispose();
 });
 
 test("models share two materials and one picture, which arrives later", async (t) => {

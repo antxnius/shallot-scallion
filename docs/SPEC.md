@@ -25,8 +25,8 @@ Target: a coarse, low-poly medieval co-op game on the Shallot engine (WebGPU, Ty
    finite numbers, prototype-pollution keys) and return readable errors with a path. Never hang.
 5. Units metres, Y up, right-handed, like glTF. Rotation as quaternion [x,y,z,w]. Forward along a
    line is +X of the part, +Z is to the right of travel, origin at the bottom centre unless noted.
-6. Core has zero runtime dependencies. three/vite are used by the editor only. Shallot is an
-   optional peer dependency of its adapter only.
+6. Core has zero runtime dependencies. vite is used by the editor and the examples only. Shallot
+   and three.js are optional peer dependencies, each of its adapter only.
 7. Original shapes and colours. Nothing copied from Valheim, Valve or any other game.
 8. No historical claims. Kits are "medieval-looking"; say that historical accuracy is unchecked.
 

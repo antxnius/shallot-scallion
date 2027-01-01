@@ -9,9 +9,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { Mesh, PerspectiveCamera, Raycaster, Vector3 } from "three";
 import { main } from "../src/cli/main.ts";
 import { withBlock, withoutBlock } from "../src/cli/setup.ts";
+import { createPlacement } from "../src/core/index.ts";
+import type { Collider, Shape } from "../src/core/index.ts";
+import { builtinKit } from "../src/kits/index.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const guide = join(root, "skills", "scallion");
@@ -65,16 +69,24 @@ test("the guide is short, and its links and commands exist", () => {
   }
 });
 
-test("the code of the guide fits Scallion and Shallot", () => {
-  // In dist, which git ignores: only inside of the project does the compiler find Shallot.
+/** The code of three.md by the file names in the first lines. */
+const threeFiles = (): Map<string, string> => new Map(blocksOf(textOf("references/three.md"), "ts").map((text) => [/^\/\/ (\w+\.ts)\n/.exec(text)![1], text]));
+
+test("the code of the guide fits Scallion, Shallot and three.js", () => {
+  // In dist, which git ignores: only inside of the project does the compiler find the engines.
   mkdirSync(join(root, "dist"), { recursive: true });
   const folder = mkdtempSync(join(root, "dist", "guide-"));
   try {
     const blocks = blocksOf(textOf("references/shallot.md"), "ts");
     assert.equal(blocks.length, 2);
     blocks.forEach((text, i) => writeFileSync(join(folder, `block${i}.ts`), text));
+    const three = threeFiles();
+    assert.deepEqual([...three.keys()], ["ground.ts", "structures.ts", "game.ts", "build.ts", "pick.ts", "walk.ts", "player.ts", "model.ts"]);
+    const [page] = blocksOf(textOf("references/three.md"), "html");
+    assert.ok(three.has(/src="\.\/(\w+\.ts)"/.exec(page)![1]));
+    for (const [name, text] of three) writeFileSync(join(folder, name), text);
     const source = (path: string): string[] => [join(root, "src", path).replaceAll("\\", "/")];
-    const paths = { "@antxnius/scallion": source("index.ts"), "@antxnius/scallion/shallot": source("adapters/shallot.ts"), "@antxnius/scallion/*": source("*/index.ts") };
+    const paths = { "@antxnius/scallion": source("index.ts"), "@antxnius/scallion/shallot": source("adapters/shallot.ts"), "@antxnius/scallion/three": source("adapters/three.ts"), "@antxnius/scallion/*": source("*/index.ts") };
     writeFileSync(join(folder, "tsconfig.json"), JSON.stringify({ extends: "../../tsconfig.json", compilerOptions: { noUnusedLocals: false, paths }, include: ["*.ts"], exclude: [] }));
     const { stdout } = spawnSync(process.execPath, [join(root, "node_modules", "typescript", "bin", "tsc"), "-p", folder], { encoding: "utf8" });
     // Shallot ships its source, which needs types of Bun that are not installed here.
@@ -83,6 +95,138 @@ test("the code of the guide fits Scallion and Shallot", () => {
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
+});
+
+test("the code for three.js loads, builds, picks, collides and cleans up", async (t) => {
+  mkdirSync(join(root, "dist"), { recursive: true });
+  const folder = mkdtempSync(join(root, "dist", "guide-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  // Node knows neither "?url" nor the names of the package before it is built; the rest stays as it is.
+  const names: Record<string, string> = { "": "index.ts", "/three": "adapters/three.ts" };
+  const files: Record<string, string> = { modelsUrl: join(root, "models", "models.glb"), yardUrl: join(folder, "yard.scallion") };
+  for (const [name, text] of threeFiles()) {
+    const code = text
+      .replace(/import (\w+) from "[^"]+\?url";/g, (_, id: string) => `const ${id} = ${JSON.stringify(files[id])};`)
+      .replace(/"@antxnius\/scallion(\/\w+)?"/g, (_, path = "") => JSON.stringify(pathToFileURL(join(root, "src", names[path] ?? `${path}/index.ts`)).href));
+    writeFileSync(join(folder, name), code);
+  }
+  writeFileSync(files.yardUrl, blocksOf(textOf("SKILL.md"), "json").find((b) => JSON.parse(b).name === "House")!);
+  t.mock.method(globalThis, "fetch", async (path: string) => new Response(readFileSync(path)));
+  const listeners: Record<string, (e: object) => void> = {};
+  t.after(() => delete (globalThis as any).addEventListener);
+  (globalThis as any).addEventListener = (type: string, f: (e: object) => void) => (listeners[type] = f);
+  const load = (name: string): Promise<any> => import(pathToFileURL(join(folder, name)).href);
+  const [{ groundMesh, ground }, { collection, structures, sync, views }, { setFence, setWall, setGate, remove, clear }, { pick }, { solids, keepOut, walk: move }, { player, play: playStep, refresh }] = await Promise.all(["ground.ts", "structures.ts", "build.ts", "pick.ts", "walk.ts", "player.ts"].map(load));
+
+  assert.equal(views.size, 6);
+  assert.equal(structures.children.length, 6);
+  const sheet = groundMesh(20, 1) as Mesh;
+  const [heights, normals] = [sheet.geometry.getAttribute("position"), sheet.geometry.getAttribute("normal")];
+  for (let i = 0; i < heights.count; i++) assert.ok(Math.abs(heights.getY(i) - ground.height(heights.getX(i), heights.getZ(i))) < 1e-6 && normals.getY(i) > 0.9);
+
+  // Against the front wall from outside, beside the door and through it, into a corner from inside.
+  const boxes = solids(collection);
+  const walk = (x: number, z: number, dx: number, dz: number): Vector3 => {
+    const feet = new Vector3(x, 0, z);
+    for (let i = 0; i < 100; i++) {
+      feet.add(new Vector3(dx, -0.05, dz));
+      keepOut(feet, boxes);
+      feet.y = Math.max(feet.y, 0);
+    }
+    return feet;
+  };
+  const near = (a: Vector3, b: [number, number, number]): void => assert.ok(a.distanceTo(new Vector3(...b)) < 0.03, `${a.toArray()} instead of ${b}`);
+  near(walk(6, 8, 0, -0.1), [6, 0, 5.39]);
+  const inside = walk(2, 8, 0, -0.1);
+  assert.ok(inside.z > 0.3 && inside.z < 0.5 && inside.y === 0, `${inside.toArray()}`);
+  const corner = walk(4, 2.5, 0.1, -0.1);
+  assert.ok(corner.x > 7.4 && corner.x < 7.7 && corner.z > 0.3 && corner.z < 0.6, `${corner.toArray()}`);
+  // On top of a turned box, and out of its middle.
+  const s = Math.SQRT1_2;
+  const box = { center: [0, 0.5, 0], half: [2, 0.5, 1], rotation: [0, s, 0, s], walkable: true, node: 0 };
+  const top = new Vector3(0.9, 0.9, 1.9);
+  keepOut(top, [box]);
+  near(top, [0.9, 1, 1.9]);
+  const beside = new Vector3(0.8, 0, 0);
+  keepOut(beside, [box]);
+  near(beside, [1.3, 0, 0]);
+
+  setFence("own", [0, 0, 10], [4, 0, 10]);
+  const view = views.get("own");
+  const parts = [...view.object.children];
+  setFence("own", [0, 0, 10], [4.05, 0, 10]);
+  assert.equal(views.get("own"), view);
+  assert.ok(parts.some((p) => view.object.children.includes(p)), "buffers are kept");
+  const found = pick(new Raycaster(new Vector3(2, 0.6, 14), new Vector3(0, 0, -1)));
+  assert.equal(found.id, "own");
+  assert.ok(Math.abs(found.point.z - 10) < 0.2);
+  assert.ok(solids(collection).length > boxes.length);
+  remove("own");
+
+  // Over low things to stand on: the floor in a doorway, a road of logs and a footbridge.
+  const boxesOf = (kit: string, shape: Shape): Collider[] => {
+    collection.set("test", createPlacement(builtinKit(kit)!, shape));
+    sync();
+    const found = solids(collection);
+    remove("test");
+    return found;
+  };
+  const line: Shape = { type: "line", points: [[30, 0, 5], [30, 0, -3]] };
+  const ways: [Collider[], number, number][] = [
+    [boxesOf("plank-floor", { type: "area", points: [[0, 0, 0], [8, 0, 0], [8, 0, 5], [0, 0, 5]] }), 2, 1],
+    [boxesOf("corduroy-road", line), 30, -3.5],
+    [boxesOf("footbridge", line), 30, -3.5],
+  ];
+  const ahead = (around: Collider[], x: number, speed: number, pictures: number, to: number): { feet: Vector3; fall: number } => {
+    const person = { feet: new Vector3(x, 0, 8), fall: 0 };
+    for (let i = 0; i < ((8 - to) / speed) * 1.1 * pictures; i++) move(person, 0, -speed, 1 / pictures, around);
+    return person;
+  };
+  for (const [around, x, to] of ways) for (const speed of [1.5, 4, 6]) for (const pictures of [30, 60]) {
+    const { feet, fall } = ahead(around, x, speed, pictures, to);
+    assert.ok(feet.z < to && fall < 1, `${around.length} boxes, ${speed} m/s, ${pictures} pictures: ${feet.toArray()}`);
+  }
+  // The head counts too: nobody of 1.7 m walks through a door of 1.5 m, but through one of 1.8 m.
+  const door = (height: number): Collider[] => boxesOf("stone-wall", { type: "face", origin: [27, 0, 0], angle: 0, length: 6, height: 2.6, openings: [{ kind: "door", x: 2.5, y: 0, width: 1, height }] });
+  assert.ok(ahead(door(1.5), 30, 1.5, 60, -2).feet.z > 0.3);
+  assert.ok(ahead(door(1.8), 30, 1.5, 60, -2).feet.z < -2);
+
+  // With the keys through a gate, which is closed, then open, then closed again.
+  const fence = createPlacement(builtinKit("wattle-fence")!, { type: "line", points: [[26, 0, 0], [34, 0, 0]], openings: [{ kind: "gate", at: 4, width: 1.6 }] });
+  collection.set("yard", fence);
+  sync();
+  refresh();
+  player.feet.set(30, 0, 3);
+  const camera = new PerspectiveCamera();
+  let time = 0;
+  const play = (seconds: number): void => {
+    for (let i = 0; i < seconds * 60; i++) playStep(camera, (time += 1000 / 60));
+  };
+  listeners.keydown({ code: "KeyW" });
+  play(2);
+  assert.ok(player.feet.z > 0.2, `${player.feet.toArray()}`);
+  setGate("yard", 0, true);
+  refresh();
+  play(1);
+  assert.ok(player.feet.z < -1, `${player.feet.toArray()}`);
+  assert.ok(Math.abs(camera.position.y - 1.6) < 0.01);
+  listeners.keyup({ code: "KeyW" });
+  const rest = player.feet.clone();
+  play(1);
+  assert.ok(player.feet.distanceTo(rest) < 1e-9);
+  setGate("yard", 0, false);
+  assert.deepEqual(collection.get("yard"), fence);
+  remove("yard");
+
+  // A wall built on a hill stands on it.
+  ground.height = (x: number) => x * 0.05;
+  setWall("wall", [40, 0, 0], 0, 6);
+  assert.ok(Math.abs(collection.layout("wall").bounds.min[1] - 2) < 0.05);
+  remove("wall");
+  assert.equal(views.size, 6);
+  assert.equal(pick(new Raycaster(new Vector3(2, 0.6, 14), new Vector3(0, 1, 0))), null);
+  clear();
+  assert.deepEqual([views.size, structures.children.length, solids(collection).length], [0, 0, 0]);
 });
 
 test("--skill prints the guide and where it lies", () => {

@@ -39,7 +39,7 @@ so far all kits look medieval.
 - A kit is a JSON file without code. Kits from other people are checked before they are loaded. You can make your own in
   the workshop or with [docs/KIT-FORMAT.md](docs/KIT-FORMAT.md).
 - Export as GLB (merged or instanced), OBJ, JSON and CSV parts lists, and as PNG pictures from the command line. There are
-  adapters for three.js and Shallot.
+  adapters for three.js and Shallot, each with a guide and a small example, see [examples](https://github.com/antxnius/shallot-scallion/tree/main/examples).
 
 ## In the browser
 
@@ -168,7 +168,7 @@ const file = toGlb({ layout, kit }, { library: createPartLibrary({ models }), lo
 `look: "plain"` in `createPartLibrary` turns them off. Layouts and share codes are the same either way.
 
 A project file (`.scallion`) is loaded with `loadProject` from `@antxnius/scallion/project`, see
-[the guide for Shallot](skills/scallion/references/shallot.md). `@antxnius/scallion/preview` draws pictures without a browser; it is for
+the guides for [Shallot](skills/scallion/references/shallot.md) and [three.js](skills/scallion/references/three.md). `@antxnius/scallion/preview` draws pictures without a browser; it is for
 Node.js only. `checkParams(kit, params)` names every setting that a kit does not know or allow.
 
 Pass `terrain: { height: (x, z) => number }` to follow uneven ground.
