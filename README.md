@@ -14,7 +14,8 @@ You draw a line or a rectangle with the mouse, and Scallion puts the fence, the 
 many small parts. If you make your game with an AI, you can also [let the AI build](#building-with-an-ai). The files are
 the same either way.
 
-This is an unofficial project. It is not affiliated with Shallot or endorsed by it.
+Scallion is free, also for games you sell. It is an early work in progress, and all of the code is written with AI tools.
+This is an unofficial project, not affiliated with Shallot or endorsed by it.
 
 ## What it is for
 
@@ -198,5 +199,6 @@ described in [docs/SPEC.md](docs/SPEC.md).
 
 ## License
 
-MIT + No Capture License (MITNC-1.1), see [LICENSE](LICENSE). It is source-available, not an OSI
-open-source license: it excludes certain AI companies and reserves text and data mining rights.
+MIT + No Capture License (MITNC-1.1), see [LICENSE](LICENSE). You may use, change and share Scallion for free, as
+long as the license text stays with it. The source is available to everyone, but this is not an OSI open-source license,
+because it excludes certain AI companies and reserves text and data mining rights.

@@ -14,7 +14,8 @@ Man zeichnet mit der Maus eine Linie oder ein Rechteck, und Scallion setzt dort 
 vielen kleinen Teilen zusammen. Wer sein Spiel mit einer KI macht, kann auch [die KI bauen lassen](#mit-einer-ki-bauen).
 Die Dateien sind in beiden Fällen dieselben.
 
-Das Projekt ist inoffiziell, es gehört nicht zu Shallot und wird von dort nicht unterstützt.
+Scallion ist kostenlos, auch für Spiele, die man verkauft. Es ist noch früh in der Entwicklung, und der ganze Code ist
+mit KI-Tools geschrieben. Das Projekt ist inoffiziell, es gehört nicht zu Shallot und wird von dort nicht unterstützt.
 
 ## Wofür man es braucht
 
@@ -112,6 +113,6 @@ Alles Weitere, auch zur Bibliothek und Kommandozeile, steht in der [englischen A
 
 ## Lizenz
 
-MIT + No Capture License (MITNC-1.1), siehe [LICENSE](LICENSE). Der Quelltext ist offen einsehbar, es
-ist aber keine Open-Source-Lizenz im Sinne der OSI: Sie schließt bestimmte KI-Firmen aus und behält
-sich Text- und Data-Mining vor.
+MIT + No Capture License (MITNC-1.1), siehe [LICENSE](LICENSE). Man darf Scallion kostenlos benutzen, ändern und
+weitergeben, der Lizenztext muss dabei bleiben. Der Quelltext ist für alle einsehbar. Open Source im Sinne der OSI ist das
+aber nicht, weil die Lizenz bestimmte KI-Firmen ausschließt und sich Text- und Data-Mining vorbehält.
