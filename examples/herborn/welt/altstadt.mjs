@@ -48,7 +48,7 @@ const facade = { type: "group",
     ] },
     { type: "group", when: "f > 0 && mouldings != 'none' && (s == 0 || s == 1 && e1 == 2)", children: [
       part("mould", { when: "look == 1 && rich", length: "length + 2 * out", tile: true, offset: [0, -0.28, -0.07] }),
-      part("mouldPlain", { when: "look == 1 && !rich", length: "length + out", tile: true, tint: k, offset: [0, -0.28, -0.07] }),
+      part("mouldPlain", { when: "look == 1 && !rich", length: "length + out", tile: true, tint: k, offset: [0, -0.28, "(s == 1 ? jx : jetty) > 0.02 ? -0.07 : -0.03"] }),
       part("mouldPlain", { when: "look != 1", length: "length + out", tile: true, tint: C("c"), height: 0.2, width: 0.22, offset: [0, -0.2, 0.02] }),
     ] },
     { type: "along", spacing: "pp", height: "h",
@@ -66,6 +66,9 @@ const facade = { type: "group",
         ] },
         { type: "group", when: "look != 1 && (blank || dd)", children: [wall("plasterSide", C("w"), PL, [[0, "yH"], [0, "yS"]], { when: "look == 0" }), wall("slateWallSide", ONE, SL, [[0.02, "yH"], [0.02, "yS"]], { when: "look == 2" })] },
         { type: "repeat", when: "look != 1 && !blank && !dd", count: 2, step: ["p - pier", 0, 0], node: { type: "along", spacing: 1000, margin: ["(p - pier) / 2", "(p - pier) / 2"], height: "h", between: group(wall("plasterSide", C("w"), PL, [[0, "yH"], [0, "yS"]], { when: "look == 0" }), wall("slateWallSide", ONE, SL, [[0.02, "yH"], [0.02, "yS"]], { when: "look == 2" })) } },
+        // Timber with wide fields: plaster between window and post, and a slim post on both sides of the window
+        { type: "repeat", id: "infill", when: "look == 1 && !blank && p - (dd ? min(1.1, p - 0.2) : ww) > 0.26", vars: { side: "(p - (dd ? min(1.1, p - 0.2) : ww)) / 2 + 0.045" }, count: 2, step: ["p - side", 0, 0], node: { type: "along", spacing: 1000, margin: ["(p - side) / 2", "(p - side) / 2"], height: "h", between: wall("plasterSide", ["wr * tone", "wg * tone", "wb * tone"], PL, [[-0.018, "yH"], [-0.018, "yS"]]) } },
+        { type: "repeat", id: "jambs", when: "look == 1 && !blank && !dd && p - ww > 0.7", count: 2, step: ["ww + 0.24", 0, 0], node: post({ height: "wh", length: 0.14, offset: [0, "yS", Z] }) },
         windowSet("ww", "wh", "yS", "!blank && !dd"),
         { type: "group", when: "dd", vars: { dh: "min(2.4, h - 0.55)", dk: "floor(rand(9) * 3)", ...colour("d", "doorPaint", DOOR), dw: "min(1.1, p - 0.2)", stony: "look != 1" }, children: [
           ...[0, 1, 2].map((v) => part("rd" + v, { when: `dk == ${v}`, length: "dw", height: "dh", offset: [0, 0.15, 0.05], tint: C("d") })),
@@ -197,7 +200,8 @@ storey.children = [{ type: "along", spacing: 1000, height: "h", width: "df", bet
   { type: "strip", when: "f > 0 && jetty > 0.01", on: "right", material: "plasterSide", color: k, uv: PL, ...SKIN, profile: [[0.02, 0.01], ["0 - jetty - 0.05", 0.01]] }, { type: "strip", when: "f > 0 && jx > 0.01", on: "back", material: "plasterSide", color: k, uv: PL, ...SKIN, profile: [[0.02, 0.01], ["0 - jx - 0.05", 0.01]] },
   // A dark core: whoever looks through a crack between two walls sees a dark house, not the sky behind it.
   { type: "strip", on: "outline", when: "df > 2.4 && lf > 2.4 && look != 3 && !(f == 0 && (ground == 'open' || ground == 'front'))", material: "plasterSide", color: [0.05, 0.05, 0.05], uv: PL, ...SKIN, profile: [["-min(1, min(df, lf) * 0.3)", "h + 0.02"], ["-min(1, min(df, lf) * 0.3)", "f == 0 ? 0 : -0.3"]] },
-  { type: "along", on: "outline", spacing: 1000, height: "h", between: group({ ...facade, vars: { seg: "(segment + 3) % 4", ...facade.vars } }, wall("plasterSide", [0.55, 0.53, 0.5], PL, [["f == 0 ? 0 : -0.03", "h"], ["f == 0 ? 0 : -0.03", 0]], { when: "(segment == 2 && e1 == 0) || (segment == 3 && e2 == 0) || (segment == 0 && e3 == 0)" }),
+  { type: "along", on: "outline", spacing: 1000, height: "h", between: group({ ...facade, vars: { seg: "(segment + 3) % 4", ...facade.vars } }, { type: "group", when: "(segment == 2 && e1 == 0) || (segment == 3 && e2 == 0) || (segment == 0 && e3 == 0)", children: [ // a wall towards a neighbour: plain, but in the colour of the house and with its plinth, for where a gap stays
+      wall("plasterSide", C("w").map((q) => `look == 3 ? 0.54 : 0.94 * ${q}`), PL, [["f == 0 ? 0 : -0.03", "h"], ["f == 0 ? 0 : -0.03", 0]], { when: "look != 2" }), wall("slateWallSide", ONE, SL, [["f == 0 ? 0 : -0.03", "h"], ["f == 0 ? 0 : -0.03", 0]], { when: "look == 2" }), wall("rubbleSide", ONE, [2.5, 2.5], [[0, 0.45], [0.03, 0.42], [0.04, 0]], { when: "f == 0 && look == 0" })] },
     // Boards at both corners of the front: slate and shop fronts stand out a little, without them one looks through behind them
     { type: "group", when: "segment == 1 && (f == 0 ? ground == 'front' || ground == 'open' && e1 != 2 : look == 2)", vars: { cw: "f == 0 ? 0.34 : 0.19", cz: "f == 0 ? 0 : 0.01" }, children: ["0.03 - length / 2", "length / 2 - 0.03"].map((x, i) => ({ type: "group", children: [0, 1].map((dark) => part("edgeBoard", { when: `f ${dark ? ">" : "=="} 0`, height: "h", length: 0.06, width: "cw", offset: [x, 0, "cz"], tint: dark ? [0.27, 0.28, 0.3] : C("w") })) })) }) },
 ] } } }];
@@ -226,7 +230,7 @@ const onRoof = { type: "along", on: "outline", spacing: 1000, height: "r1", betw
 altstadthaus.root.children.at(-1).children.push({ type: "along", when: "!roofAxis && (dormers > 0 || cross)", offset: [0, "ev", "bk / 2"], spacing: 1000, height: "height", width: "D - bk", between: { type: "along", on: "left", spacing: 1000, height: "height", width: "L", between: { type: "group", vars: { rise: "rs", r1: R1, i1: I1 }, offset: [0, 0, "-length0"], children: [onRoof] } } });
 { const names = new Set(); const walk = (n) => { if (!n || typeof n !== "object") return; if (n.type === "part" || n.part) for (const q of [n.part].flat()) if (typeof q === "string") names.add(q); Object.values(n).forEach(walk); }; walk(onRoof); for (const q of names) if (!altstadthaus.parts[q]) altstadthaus.parts[q] = loft.parts[q]; }
 /** The same house with plain beams, for streets further away. */
-const LIGHT = { beam: P("townBeam", [2, 0.18, 0.14], "x", { variant: 0 }), beamShort: P("townBeam", [1, 0.18, 0.14], "x", { variant: 1 }), post: P("townPost", [0.18, 2, 0.14], "y", { variant: 0 }), postShort: P("townPost", [0.18, 1, 0.14], "y", { variant: 1 }), mouldPlain: P("townBeam", [2, 0.18, 0.14], "x", { variant: 0 }), verge: P("townBeam", [2, 0.18, 0.14], "x", { variant: 0 }), ...Object.fromEntries([0, 1, 2, 3].map((v) => ["strutX" + v, P("townCross", [1, 0.8, 0.1], "x", { variant: v % 2 })])) };
+const LIGHT = { beam: P("townBeam", [2, 0.18, 0.14], "x", { variant: 0 }), beamShort: P("townBeam", [1, 0.18, 0.14], "x", { variant: 1 }), post: P("townPost", [0.18, 2, 0.14], "y", { variant: 0 }), postShort: P("townPost", [0.18, 1, 0.14], "y", { variant: 1 }), mouldPlain: P("townBeam", [2, 0.18, 0.14], "x", { variant: 0 }), verge: P("townBeam", [2, 0.18, 0.14], "x", { variant: 0 }), strutV: P("stStrebe", [0.9, 0.75, 0.12]), ...Object.fromEntries([0, 1, 2, 3].map((v) => ["strutX" + v, P("townCross", [1, 0.8, 0.1], "x", { variant: v % 2 })])) };
 export const altstadthausLeicht = { ...altstadthaus, id: "old-town-house-light", name: { en: "Old town house (light)", de: "Altstadthaus (leicht)" }, parts: { ...altstadthaus.parts, ...LIGHT } };
 export const kits = [altstadthaus, altstadthausLeicht];
 const at = (x, z, angle, l, h, w) => ({ type: "spot", position: [x, 0, z], angle, size: [l, h, w] });

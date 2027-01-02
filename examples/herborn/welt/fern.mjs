@@ -42,7 +42,7 @@ const side = { type: "along", id: "sides", on: "outline", spacing: 1000, height:
       { type: "along", spacing: 1000, margin: ["(length - bw) / 2", "(length - bw) / 2"], between: { type: "strip", material: "ladenDielen", color: ["ur * 2.2", "ug * 2.2", "ub * 2.2"], uv: [1.6, 1.6], step: 1000, smooth: false, caps: true, profile: [[0, "bh"], [0.05, "bh"], [0.05, 0.04], [0, 0.04]] } },
       { type: "repeat", count: 2, step: ["bw + 0.2", 0, 0], node: part("post", { length: 0.22, width: 0.14, height: "bh + 0.2", tint: C("k"), offset: [0, 0, 0.03] }) }, part("post", { length: 0.07, width: 0.05, height: "bh", tint: ["ur * 0.5", "ug * 0.5", "ub * 0.5"], offset: [0, 0, 0.06] }),
       part("verge", { length: "bw + 0.42", height: 0.22, width: 0.14, tint: C("k"), offset: [0, "bh", 0.04] }),
-      ...[0.35, 0.8].map((y) => part("verge", { length: "bw - 0.1", height: 0.16, width: 0.05, tint: ["ur * 0.75", "ug * 0.75", "ub * 0.75"], offset: [0, `bh * ${y}`, 0.07] })) ] },
+      ...[0.35, 0.8].map((y) => part("verge", { length: "bw - 0.1", height: 0.16, width: 0.07, tint: ["ur * 0.75", "ug * 0.75", "ub * 0.75"], offset: [0, `bh * ${y}`, 0.07] })) ] },
     part("gate", { when: "ix == gt && !(st && from == 0)", length: "min(2.5, pp - 0.1)", height: "min(2.6, fh - 0.35)", width: 0.07, offset: [0, 0, 0.025] }),
     { type: "group", when: "floors > 1 && (!st || from > 1)", children: [pane("up", "(st ? min(from, floors) : floors) - 1", 1)] },
   ] } },
