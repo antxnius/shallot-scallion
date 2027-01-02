@@ -12,7 +12,7 @@ import { setTouch, t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { findKit, makeItem, MAX_ITEMS, newSeed, ready } from "./project.ts";
 import type { Item, Project } from "./project.ts";
-import { aroundHere, between, carried, curveOf, dock, dockSelf, endOf, follow, isRoad, nextParams, pulledBack, retune, roadShape, withPoint, withoutPoint } from "./roads.ts";
+import { aroundHere, between, carried, curveOf, dock, dockSelf, endOf, follow, isLoop, isRoad, nextParams, pulledBack, retune, roadShape, withPoint, withoutPoint } from "./roads.ts";
 import { findHouses, houseOver, houseSeen, isRoof, roofFor, roofParams } from "./roof.ts";
 import type { House } from "./roof.ts";
 import { angleOf, distance, insideArea, measureOf, moveShape, nearestOn, rectangle, roomBeside, sampleShape, turnPlace, turnShape, wallBetween } from "./shapes.ts";
@@ -366,7 +366,7 @@ export class Tools {
       const s = item.shape;
       // The corners of a road do not even lie on it.
       if (s.type === "line" && s.bends) {
-        if (!s.closed) for (const p of [s.points[0], s.points[s.points.length - 1]]) out.push([p[0], p[2]]);
+        if (!isLoop(s)) for (const p of [s.points[0], s.points[s.points.length - 1]]) out.push([p[0], p[2]]);
       } else if (s.type === "line" || s.type === "area") for (const p of s.points) out.push([p[0], p[2]]);
       else for (const p of footprint(s)) out.push([p[0], p[2]]);
       if (out.length > 4000) break;
@@ -961,7 +961,7 @@ export class Tools {
       this.view.setMarker(null);
       const { shape } = p.item;
       const road = shape.type === "line" && isRoad(findKit(store.project, p.item.kit)) ? shape : null;
-      if (road && snap.ends && !road.closed) {
+      if (road && snap.ends && !isLoop(road)) {
         // Bring one of the ends onto another road.
         const along = carried(p.before ?? store.project, p.item, null);
         for (const q of [road.points[0], road.points[road.points.length - 1]]) {

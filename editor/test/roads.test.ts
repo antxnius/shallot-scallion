@@ -235,3 +235,45 @@ test("a copy and a sample look for a place beside the roads that are there", () 
   const shapes = [...new RoadNet().update(p, flat).values()];
   assert.equal(shapes.filter((s) => s.joins?.length).length, 0, "none of them touches another one");
 });
+
+test("a loop with two points left is an open road again", () => {
+  const ring = roadShape([[-10, 0, -10], [10, 0, -10], [0, 0, 10]], true);
+  const s = withoutPoint(ring, 2);
+  assert.equal(s.closed, undefined);
+  assert.deepEqual(s.bends, [NEW_BEND, NEW_BEND]);
+  assert.equal(endOf(s, 0), "start");
+  assert.equal(endOf(s, 1), "end");
+  assert.equal(withoutPoint(roadShape([[-10, 0, -10], [10, 0, -10], [10, 0, 10], [-10, 0, 10]], true), 0).closed, true);
+  // A file may still hold one.
+  assert.equal(endOf({ ...s, closed: true }, 1), "end");
+  const main = road(line([-10, -30], [-10, 30]));
+  const side = road({ ...s, closed: true });
+  assert.ok(pulledBack(project(main, side), side.id, "start"));
+});
+
+test("a side road stays where it is when the end it lay on is deleted", () => {
+  const main = road(line([-20, -4], [0, -4], [20.35, 7.75]));
+  const side = road(line([20, -16], [20.35, 7.75]));
+  const shape = main.shape as LineShape;
+  assert.deepEqual([...follow(project(main, side), main.id, withoutPoint(shape, 2)).keys()], [main.id]);
+  assert.deepEqual([...follow(project(main, side), main.id, withoutPoint(shape, 1)).keys()], [main.id]);
+  // One on the part that is left still comes along, also when a point in the middle goes.
+  const bent = road(line([0, 0], [20, 10], [40, 0], [60, 0]));
+  const on = road(line([20, 30], [20, 8]));
+  const moved = follow(project(bent, on), bent.id, withoutPoint(bent.shape as LineShape, 1)).get(on.id) as LineShape;
+  assert.ok(Math.abs(moved.points[1][2]) < 3, JSON.stringify(moved.points));
+  assert.deepEqual([...follow(project(bent, on), bent.id, withoutPoint(bent.shape as LineShape, 3)).keys()], [bent.id]);
+});
+
+test("gaps stay at their place when an end is separated", () => {
+  const main = road(line([-40, 0], [40, 0]));
+  const gaps = (points: [number, number][], at: number[], end: "start" | "end"): [number, number][] => {
+    const side = road({ ...line(...points), openings: at.map((v) => ({ at: v, width: 4, kind: "gap" as const })) });
+    const s = pulledBack(project(main, side), side.id, end)!;
+    return (s.openings ?? []).map((o) => [Math.round((s.points[0][2] + o.at) * 100) / 100, o.width]);
+  };
+  const [[z, width], ...rest] = gaps([[0, 0], [0, 40]], [1, 30], "start");
+  assert.deepEqual([z, width, rest.length], [30, 4, 0]);
+  const back = road({ ...line([0, 40], [0, 0]), openings: [{ at: 10, width: 4, kind: "gap" }, { at: 39, width: 2, kind: "gap" }] });
+  assert.deepEqual(pulledBack(project(main, back), back.id, "end")!.openings, [{ at: 10, width: 4, kind: "gap" }]);
+});

@@ -341,6 +341,8 @@ class Editor {
       }
       const focused = this.bar.contains(document.activeElement) ? document.activeElement!.textContent : null;
       this.bar.replaceChildren(h("p", { role: "status" }, h("span", { text: hint }), h("output", { class: "size" })), ...actions.filter((a) => a !== null));
+      // While a line is drawn its buttons stay in place, or the second press of a double click would hit one.
+      this.bar.classList.toggle("steady", m.type === "draw" && m.kit.shape === "line");
       this.bar.hidden = m.type === "select" && store.project.items.length === 0;
       // The button with the focus is gone: go to the same one in the new line, or on to the view.
       if (focused !== null) ([...this.bar.querySelectorAll("button")].find((b) => b.textContent === focused) ?? this.canvas).focus({ preventScroll: true });

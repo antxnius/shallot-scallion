@@ -14,7 +14,7 @@ import { language, loc, number, t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { allKits, findKit, isBuiltin, newId, newSeed, ready } from "./project.ts";
 import type { Item } from "./project.ts";
-import { asRoad, autoBend, bendAt, besideRoad, canBecomeRoad, endOf, idle, isRoad, swapEnds, withBend } from "./roads.ts";
+import { asRoad, autoBend, bendAt, besideRoad, canBecomeRoad, endOf, idle, isLoop, isRoad, swapEnds, withBend } from "./roads.ts";
 import { lineLength, measureOf, mirrorPlace, mirrorShape, moveShape, reverseShape } from "./shapes.ts";
 import { store } from "./store.ts";
 import { thumbnail } from "./thumbs.ts";
@@ -401,7 +401,7 @@ export class Inspector {
   /** The look of an end that is joined or missing, or that a closed road does not have. */
   private unused(item: Item, name: string): boolean {
     if (name !== "start" && name !== "end") return false;
-    return (item.shape.type === "line" && item.shape.closed === true) || this.view.roadEnds(item.id)[name === "start" ? 0 : 1] !== "free";
+    return (item.shape.type === "line" && isLoop(item.shape)) || this.view.roadEnds(item.id)[name === "start" ? 0 : 1] !== "free";
   }
 
   /** How round the road is at the chosen point, or how it ends there. */

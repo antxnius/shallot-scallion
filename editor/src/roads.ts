@@ -9,7 +9,7 @@ import { endStyle, roadSize } from "../../src/core/road-kit.ts";
 import { turnRadius } from "../../src/core/road.ts";
 import type { RoadSize } from "../../src/core/road-kit.ts";
 import { defaultParams } from "../../src/index.ts";
-import type { Kit, LineShape, Params, Shape, Vec3 } from "../../src/index.ts";
+import type { Kit, LineOpening, LineShape, Params, Shape, Vec3 } from "../../src/index.ts";
 import { joinShapes, onGround } from "../../src/project/index.ts";
 import type { Terrain } from "../../src/index.ts";
 import { findKit, ready } from "./project.ts";
@@ -79,7 +79,9 @@ export function withPoint(s: LineShape, index: number, p: Vec3): LineShape {
 
 export function withoutPoint(s: LineShape, index: number): LineShape {
   const cut = <T>(list: readonly T[]): T[] => list.filter((_, i) => i !== index);
-  return withAutos({ ...s, points: cut(s.points), ...(s.bends ? { bends: cut(s.bends) } : {}) }, cut(autos(s)));
+  const { closed, ...rest } = s;
+  // Two points make no loop any more, so it gets two ends again.
+  return withAutos({ ...rest, ...(closed && s.points.length > 3 ? { closed } : {}), points: cut(s.points), ...(s.bends ? { bends: cut(s.bends) } : {}) }, cut(autos(s)));
 }
 
 /**
@@ -124,9 +126,12 @@ export function bendAt(s: LineShape, index: number): { radius: number; most: num
   return b && Math.abs(b.turn) >= 0.6 ? { radius: b.radius, most: Math.min(MAX_RADIUS, Math.max(b.most, b.radius)) } : null;
 }
 
+/** A line that really goes round. With only two points it is built as an open one, whatever a file says. */
+export const isLoop = (s: LineShape): boolean => s.closed === true && s.points.length > 2;
+
 /** The first and last point of an open road. */
 export function endOf(s: Shape, index: number): "start" | "end" | null {
-  if (s.type !== "line" || s.closed) return null;
+  if (s.type !== "line" || isLoop(s)) return null;
   return index === 0 ? "start" : index === s.points.length - 1 ? "end" : null;
 }
 
@@ -181,7 +186,7 @@ export function carried(before: Project, item: Item, index: number | null): Set<
   if (index === null) return new Set(follow(before, item.id, moveShape(shape, 1, 1)).keys());
   const p = shape.points[index];
   const reach = size.half + Math.max(size.left, size.right) + MARGIN;
-  const near = (other: Item): boolean => other.shape.type === "line" && !other.shape.closed && !!p && !!sizeOf(before, other) && [other.shape.points[0], other.shape.points[other.shape.points.length - 1]].some((e) => far(e[0], e[2], p[0], p[2]) <= reach);
+  const near = (other: Item): boolean => other.shape.type === "line" && !isLoop(other.shape) && !!p && !!sizeOf(before, other) && [other.shape.points[0], other.shape.points[other.shape.points.length - 1]].some((e) => far(e[0], e[2], p[0], p[2]) <= reach);
   return new Set([item.id, ...before.items.filter((i) => i.id !== item.id && near(i)).map((i) => i.id)]);
 }
 
@@ -202,6 +207,14 @@ export function dockSelf(kit: Kit, params: Params, rest: Vec3[], first: boolean,
   return { x: cm(at.x), z: cm(at.z) };
 }
 
+/** Gaps of a line that lost `gone` metres at its start and is `total` long now: they stay where they are in the world. */
+function keptGaps(list: readonly LineOpening[], gone: number, total: number): LineOpening[] {
+  return list.flatMap((o) => {
+    const [from, to] = [Math.max(0, o.at - o.width / 2 - gone), Math.min(total, o.at + o.width / 2 - gone)];
+    return to - from < 0.1 ? [] : [{ ...o, at: cm((from + to) / 2), width: cm(to - from) }];
+  });
+}
+
 /**
  * The road with one end pulled back along its line, until it lies free beside all others and its own
  * middle part. Null if too little of it would be left.
@@ -209,7 +222,7 @@ export function dockSelf(kit: Kit, params: Params, rest: Vec3[], first: boolean,
 export function pulledBack(project: Project, id: string, end: "start" | "end"): LineShape | null {
   const item = project.items.find((i) => i.id === id);
   const size = item && sizeOf(project, item);
-  if (!size || item.shape.type !== "line" || item.shape.closed) return null;
+  if (!size || item.shape.type !== "line" || isLoop(item.shape)) return null;
   const s = item.shape;
   const c = curveOf(s);
   if (!c) return null;
@@ -242,7 +255,12 @@ export function pulledBack(project: Project, id: string, end: "start" | "end"): 
     const old = s.points[end === "start" ? 0 : s.points.length - 1];
     const fresh = { v: [cm(x), old[1], cm(z)] as Vec3, k: -1, on: at };
     const all = end === "start" ? [fresh, ...kept] : [...kept, fresh];
-    return { ...s, points: all.map((v) => v.v), ...(s.bends ? { bends: all.map((v) => (v.k < 0 ? NEW_BEND : s.bends![v.k])) } : {}) };
+    const next: LineShape = { ...s, points: all.map((v) => v.v), ...(s.bends ? { bends: all.map((v) => (v.k < 0 ? NEW_BEND : s.bends![v.k])) } : {}) };
+    if (!s.openings) return next;
+    const total = curveOf(next)?.total ?? c.total;
+    const { openings: _old, ...bare } = next;
+    const openings = keptGaps(s.openings, end === "start" ? c.total - total : 0, total);
+    return openings.length ? { ...bare, openings } : bare;
   }
   return null;
 }
@@ -284,8 +302,10 @@ export function follow(before: Project, id: string, next: Shape, map?: (x: numbe
     if (!size || item.shape.type !== "line" || now.type !== "line") continue;
     const [a, b] = [curveOf(item.shape), curveOf(now)];
     if (!a || !b) continue;
+    // Without its first or last point the road ends earlier. What lay on the part that is gone stays where it is.
+    const fewer = !b.closed && now.points.length < item.shape.points.length;
     for (const other of before.items) {
-      if (other.hidden || out.has(other.id) || other.shape.type !== "line" || other.shape.closed || !sizeOf(before, other)) continue;
+      if (other.hidden || out.has(other.id) || other.shape.type !== "line" || isLoop(other.shape) || !sizeOf(before, other)) continue;
       const { points } = other.shape;
       const moved = points.slice();
       for (const k of [0, points.length - 1]) {
@@ -300,6 +320,7 @@ export function follow(before: Project, id: string, next: Shape, map?: (x: numbe
         const [dx, dz] = shift(item.shape, now, n.x, n.z);
         const m = nearest(b, n.x + dx, n.z + dz);
         if (far(m.x, m.z, n.x, n.z) < 0.005) continue;
+        if (fewer && (m.at < 0.01 || m.at > b.total - 0.01) && m.away > size.side) continue;
         moved[k] = [cm(x + m.x - n.x), y, cm(z + m.z - n.z)];
       }
       if (moved.every((p, i) => p === points[i])) continue;
@@ -376,7 +397,7 @@ export const aroundHere = (project: Project, kit: string, params: Params, shape:
 function turningPlaces(project: Project, item: Item, size: RoadSize): { x: number; z: number; reach: number }[] {
   const kit = findKit(project, item.kit);
   const s = item.shape;
-  if (!kit || s.type !== "line" || s.closed) return [];
+  if (!kit || s.type !== "line" || isLoop(s)) return [];
   const params = { ...defaultParams(ready(kit).kit), ...item.params };
   const reach = turnRadius(size.half) + Math.max(size.left, size.right);
   return (["start", "end"] as const).flatMap((end) => {

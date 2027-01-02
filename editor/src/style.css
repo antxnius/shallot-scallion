@@ -908,6 +908,7 @@ td {
   left: 50%;
   bottom: 1rem;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: 0.4rem 0.5rem;
@@ -923,7 +924,7 @@ td {
   pointer-events: none;
 }
 
-/* Two lines are as high as the buttons, so that the bar does not grow over the last point. */
+/* Two lines are as high as the buttons. */
 .bar p {
   min-height: 42px;
   line-height: 1.3;
@@ -931,6 +932,25 @@ td {
   align-items: center;
   gap: 0.7rem;
   padding-right: 0.5rem;
+}
+
+/*
+ * While a line is drawn: always the same size, the text above and two buttons of equal width below.
+ * A longer text only makes it grow upwards, so the buttons never move under the pointer.
+ */
+.bar.steady {
+  width: min(40rem, calc(100% - 1.5rem));
+  padding: 0.5rem;
+}
+
+.bar.steady p {
+  flex: 1 0 100%;
+  justify-content: center;
+  padding-inline: 0.6rem;
+}
+
+.bar.steady button {
+  flex: 1 1 0;
 }
 
 .bar .size:not(:empty) {
@@ -1447,6 +1467,11 @@ body[data-drop]::after {
   #app {
     grid-template-columns: 236px minmax(0, 1fr) 290px;
   }
+
+  /* Room for the longer texts, so that it does not grow while the pointer moves. */
+  .bar.steady p {
+    min-height: calc(3.9em + 0.4rem);
+  }
 }
 
 @media (max-width: 899px) {
@@ -1552,7 +1577,6 @@ body[data-drop]::after {
   }
 
   .bar {
-    flex-wrap: wrap;
     bottom: 0.6rem;
     width: calc(100% - 1.2rem);
     max-width: none;
