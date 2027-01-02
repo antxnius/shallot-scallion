@@ -206,22 +206,23 @@ function mirroring(m: THREE.MeshStandardMaterial, pane = false): void {
         "#include <common>",
         `#include <common>
         uniform samplerCube mirror; uniform vec3 mirrorFrom;
-        vec3 mirrored(vec3 toEye, vec3 n) {
+        vec3 mirrored(vec3 toEye, vec3 n, float away) {
           vec3 from = (inverse(viewMatrix) * vec4(-vViewPosition, 1.0)).xyz - mirrorFrom;
           vec3 d = inverseTransformDirection(reflect(-toEye, n), viewMatrix);
           vec3 room = vec3(19.0, 70.0, 19.0);
           vec3 far = (sign(d) * max(room, abs(from) + 4.0) - from) / (d + sign(d) * 1e-5);
           if (d.y < 0.0) far.y = (-mirrorFrom.y - from.y) / (d.y - 1e-5);
-          vec3 c = textureCube(mirror, from + d * max(0.1, min(far.x, min(far.y, far.z)))).rgb;
+          // The size of the picture is chosen here: inside a branch the graphics card guesses it wrong, and far windows sparkle.
+          vec3 c = textureLod(mirror, from + d * max(0.1, min(far.x, min(far.y, far.z))), clamp(log2(max(away, 1.0) / 18.0), 0.0, 6.0)).rgb;
           return min(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.7), vec3(1.5));
         }`,
       )
       .replace(
         "#include <opaque_fragment>",
         `${pane ? "{" : "if (roughnessFactor < 0.16) {"}
-          vec3 toEye = normalize(vViewPosition);
+          vec3 toEye = normalize(vViewPosition); float away = length(vViewPosition);
           float part = mix(0.10, 1.0, pow(1.0 - clamp(abs(dot(normal, toEye)), 0.0, 1.0), 4.6));
-          ${pane ? "outgoingLight = mirrored(toEye, normal); diffuseColor.a = min(1.0, part * 1.25);" : "outgoingLight = outgoingLight * (1.0 - part) + mirrored(toEye, normal) * part;"}
+          ${pane ? "outgoingLight = mirrored(toEye, normal, away); diffuseColor.a = min(1.0, part * 1.25);" : "part *= mix(1.0, 0.45, smoothstep(70.0, 260.0, away)); outgoingLight = min(outgoingLight, vec3(mix(3.0, 0.8, smoothstep(30.0, 140.0, away)))) * (1.0 - part) + mirrored(toEye, normal, away) * part;"}
         }
         #include <opaque_fragment>`,
       );
