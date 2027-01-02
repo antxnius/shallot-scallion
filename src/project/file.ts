@@ -7,6 +7,7 @@ import { checkParams, resolveParams } from "../core/params.ts";
 import { validateShape } from "../core/shape.ts";
 import type { Kit } from "../core/types.ts";
 import { validateKit } from "../core/validate.ts";
+import { pretty } from "./json.ts";
 import { kitTable, ready } from "./kits.ts";
 import type { AnyKit } from "./kits.ts";
 import { MAX_FILE, MAX_OWN_KITS, MAX_STRUCTURES, PROJECT_FORMAT, PROJECT_VERSION } from "./types.ts";
@@ -167,7 +168,7 @@ export function writeProject(project: ProjectData, kits: Iterable<AnyKit>): unkn
 /** The text of a project file, easy to read if there is room for it. Null if it could not be opened again. */
 export function projectText(project: ProjectData, kits: Iterable<AnyKit>): string | null {
   const file = writeProject(project, kits);
-  const readable = JSON.stringify(file, null, 1);
+  const readable = pretty(file, "", 140);
   const text = readable.length > MAX_FILE ? JSON.stringify(file) : readable;
   return text.length > MAX_FILE ? null : text;
 }

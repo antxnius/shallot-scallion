@@ -178,3 +178,18 @@ test("the shared code uses nothing that may differ between machines", () => {
 test("only the kits named in the guide use the drawn heights", () => {
   assert.deepEqual(builtinKits.filter(usesHeights).map((k) => k.id).sort(), ["footbridge", "plank-floor"]);
 });
+
+test("a saved file is short, and every name in it stays as it is", () => {
+  const names = ["Hof [ alt ]", "{ a }  b", 'Tor "Süd" \\ 1', "x\ny", "[ ]"];
+  const structures = names.map((name) => ({ kit: "wattle-fence", name, shape: { type: "line", points: [[0, 0, 0], [10.25, 0, 6]] } }));
+  const { project } = readProject({ format: "scallion-project", name: "Dorf [ 1 ]", structures }, builtinKits);
+  const text = projectText(project, builtinKits)!;
+  const again = readProject(JSON.parse(text), builtinKits).project;
+  assert.deepEqual(again, project);
+  assert.deepEqual(JSON.parse(text), JSON.parse(JSON.stringify(writeProject(project, builtinKits))));
+  assert.deepEqual(again.structures.map((s) => s.name), project.structures.map((s) => s.name));
+  assert.equal(again.structures[0].name, names[0]);
+  assert.match(text, /\[10\.25, 0, 6\]/);
+  const farm = readProject(JSON.parse(readFileSync(new URL("../../examples/three/src/farm.scallion", import.meta.url), "utf8")), builtinKits).project;
+  assert.ok(projectText(farm, builtinKits)!.length < 0.8 * JSON.stringify(writeProject(farm, builtinKits), null, 1).length);
+});

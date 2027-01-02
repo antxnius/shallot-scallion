@@ -3,15 +3,7 @@
 
 // Readable JSON text and finding places in it.
 
-/** Like JSON.stringify with two spaces, but short lists and objects stay on one line. */
-export function pretty(value: unknown, indent = ""): string {
-  const flat = JSON.stringify(value, null, 1)?.replace(/\n\s*/g, " ") ?? "null";
-  if (typeof value !== "object" || value === null || flat.length + indent.length <= 100) return flat.replace(/\[ /g, "[").replace(/ \]/g, "]");
-  const inner = `${indent}  `;
-  if (Array.isArray(value)) return `[\n${value.map((v) => inner + pretty(v, inner)).join(",\n")}\n${indent}]`;
-  const rows = Object.entries(value).filter(([, v]) => v !== undefined);
-  return `{\n${rows.map(([k, v]) => `${inner}${JSON.stringify(k)}: ${pretty(v, inner)}`).join(",\n")}\n${indent}}`;
-}
+export { pretty } from "../../src/project/json.ts";
 
 /** Start of every value by path ("root.children[2].spacing"), and where the text stops being JSON. */
 export function scan(text: string): { places: Map<string, number>; error: number | null } {
