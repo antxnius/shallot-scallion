@@ -61,11 +61,25 @@ export function centreOf(shape: Shape): [number, number] {
 
 /** Turn around the middle, counter-clockwise seen from above. */
 export function turnShape(shape: Shape, degrees: number): Shape {
+  const turn = turnPlace(shape, degrees);
+  const out = mapPoints(shape, (p) => {
+    const [x, z] = turn(p[0], p[2]);
+    return [x, p[1], z];
+  });
+  return out.type === "face" || out.type === "spot" ? { ...out, angle: ((((out.angle ?? 0) + degrees) % 360) + 360) % 360 } : out;
+}
+
+/** Where a place lands when a shape is turned, or mirrored. */
+export function turnPlace(shape: Shape, degrees: number): (x: number, z: number) => [number, number] {
   const [cx, cz] = centreOf(shape);
   const a = (degrees * Math.PI) / 180;
   const [c, s] = [Math.cos(a), Math.sin(a)];
-  const out = mapPoints(shape, (p) => [cx + (p[0] - cx) * c + (p[2] - cz) * s, p[1], cz - (p[0] - cx) * s + (p[2] - cz) * c]);
-  return out.type === "face" || out.type === "spot" ? { ...out, angle: ((((out.angle ?? 0) + degrees) % 360) + 360) % 360 } : out;
+  return (x, z) => [cx + (x - cx) * c + (z - cz) * s, cz - (x - cx) * s + (z - cz) * c];
+}
+
+export function mirrorPlace(shape: Shape): (x: number, z: number) => [number, number] {
+  const [cx] = centreOf(shape);
+  return (x, z) => [2 * cx - x, z];
 }
 
 /** Let a line run the other way or a wall look to the other side, at the same place. */

@@ -5,10 +5,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { terrainOf } from "../../src/project/index.ts";
 import type { LineShape, Params, Vec3 } from "../../src/index.ts";
-import { asRoad, bendAt, besideRoad, curveOf, dock, endOf, follow, idle, isRoad, NEW_BEND, nextParams, RoadNet, roadShape, swapEnds, withBend, withPoint, withoutPoint } from "../src/roads.ts";
+import { asRoad, bendAt, besideRoad, between, curveOf, dock, dockSelf, endOf, follow, idle, isRoad, NEW_BEND, nextParams, retune, RoadNet, roadShape, swapEnds, withBend, withPoint, withoutPoint } from "../src/roads.ts";
 import { emptyProject, findKit, fromFragment, makeItem, toFragment } from "../src/project.ts";
 import type { Item, Project } from "../src/project.ts";
-import { mirrorShape, reverseShape, sampleShape } from "../src/shapes.ts";
+import { mirrorPlace, mirrorShape, reverseShape, sampleShape, turnPlace, turnShape } from "../src/shapes.ts";
 
 const none = emptyProject();
 const kit = findKit(none, "town-road")!;
@@ -110,4 +110,40 @@ test("roads survive a share link, and the sample has a bend", async () => {
   const loaded = "project" in (back as object) ? (back as { project: Project }).project : (back as unknown as Project);
   assert.deepEqual(loaded.items[0].shape, p.items[0].shape);
   assert.equal((sampleShape(kit, 0, 0, false) as LineShape).bends!.length, 3);
+});
+
+test("new bends stay near their point, and bends nobody has set keep fitting", () => {
+  const past = (s: LineShape, i: number): number => Math.min(...curveOf(s)!.points.map((p) => Math.hypot(p[0] - s.points[i][0], p[2] - s.points[i][2])));
+  for (const end of [[0, 2], [0, 20], [20, 30]] as [number, number][]) assert.ok(past(line([0, 0], [40, 0], end), 1) < 5.3, String(end));
+  const wide = line([0, 0], [40, 0], [40, 40]);
+  const sharp = { ...wide, points: line([0, 0], [40, 0], [0, 8]).points };
+  assert.ok((retune(wide, sharp) as LineShape).bends![1] < 2);
+  assert.equal((retune(withBend(wide, 1, 7), { ...sharp, bends: [12, 7, 12] }) as LineShape).bends![1], 7);
+});
+
+test("the place for a new point lies on the road", () => {
+  const s = line([0, 0], [20, 0], [20, 20], [0, 30]);
+  for (let i = 0; i < 3; i++) {
+    const p = between(s, i);
+    const c = curveOf(s)!;
+    const more = curveOf(withPoint(s, i + 1, p))!;
+    assert.ok(Math.abs(more.total - c.total) < 0.05, `piece ${i}`);
+  }
+});
+
+test("an end docks to its own road, but not to the piece beside it", () => {
+  const rest: Vec3[] = [[0, 0, 0], [30, 0, 0], [30, 0, 20], [10, 0, 20]];
+  assert.deepEqual(dockSelf(kit, {}, rest, false, [10, 0, 1], [10, 0, 1], 0.5), { x: 10, z: 0 });
+  assert.equal(dockSelf(kit, {}, rest, false, [12, 0, 20], [12, 0, 20], 0.5), null);
+  assert.equal(dockSelf(kit, {}, rest, false, [10, 0, 9], [10, 0, 9], 0.5), null);
+});
+
+test("side roads come along when a road is turned or mirrored", () => {
+  const main = road(line([-20, 0], [20, 0]));
+  const side = road(line([10, 0], [10, 30]));
+  const p = project(main, side);
+  const turned = follow(p, main.id, turnShape(main.shape, 90), turnPlace(main.shape, 90));
+  assert.deepEqual((turned.get(side.id) as LineShape).points[0].map((v) => v || 0), [0, 0, -10]);
+  const mirrored = follow(p, main.id, mirrorShape(main.shape), mirrorPlace(main.shape));
+  assert.deepEqual((mirrored.get(side.id) as LineShape).points, [[-10, 0, 0], [10, 0, 30]]);
 });

@@ -16,10 +16,10 @@ import type { Format } from "./exporting.ts";
 import { language, number, setLanguage, t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { chooseLook, loadModels, style } from "./look.ts";
-import { changeShape, Costs, duplicate, Gallery, Inspector, itemName, kitName, Layers, newVariant, turnRound } from "./panels.ts";
+import { Costs, duplicate, Gallery, Inspector, itemName, kitName, Layers, newVariant, turnRound } from "./panels.ts";
 import { emptyProject, findKit, fragmentIn, fromFile, fromFragment, isBuiltin, makeItem, MAX_FILE, MAX_ITEMS, projectText, ready, toFragment } from "./project.ts";
 import type { Loaded, Project } from "./project.ts";
-import { mirrorShape, moveShape } from "./shapes.ts";
+import { mirrorPlace, mirrorShape } from "./shapes.ts";
 import { store } from "./store.ts";
 import { forgetThumbnails } from "./thumbs.ts";
 import { Tools } from "./tools.ts";
@@ -141,8 +141,8 @@ class Editor {
     this.workshop.toast = (text) => this.toast(text);
     this.barKey = "";
 
-    this.undo = iconButton(t("undo"), "undo", { onclick: () => store.undo() });
-    this.redo = iconButton(t("redo"), "redo", { onclick: () => store.redo() });
+    this.undo = iconButton(t("undo"), "undo", { onclick: () => this.tools.undo() });
+    this.redo = iconButton(t("redo"), "redo", { onclick: () => this.tools.redo() });
     this.project = h("input", { type: "text", class: "project-name", maxlength: 80, "aria-label": t("projectName"), placeholder: t("unnamed"), oninput: () => store.update((p) => ({ ...p, name: this.project.value }), "project name") });
     this.unsaved = h("p", { class: "unsaved", hidden: true }, icon("warning"), h("span", { text: t("notSaved") }));
     this.notice = h("div", { class: "notice", hidden: true });
@@ -225,8 +225,8 @@ class Editor {
     }
     app.dataset.sheet = this.sheet ?? "";
     for (const el of app.querySelectorAll<HTMLElement>("[data-sheet][type=button]")) el.setAttribute("aria-pressed", String(this.sheet === "kits" ? el.dataset.sheet === "kits" : this.sheet === "panel" && el.dataset.sheet === this.tab));
-    this.undo.disabled = !store.canUndo;
-    this.redo.disabled = !store.canRedo;
+    this.undo.disabled = !this.tools.canUndo;
+    this.redo.disabled = !this.tools.canRedo;
     this.unsaved.hidden = store.saved;
     for (const [el, valid] of this.actions) {
       if (valid() && el.isConnected) continue;
@@ -365,7 +365,6 @@ class Editor {
 
   private startWalk(): void {
     this.sheet = null;
-    store.select(null);
     this.tools.walk();
     document.body.classList.add("walking");
     this.barKey = "";
@@ -785,8 +784,8 @@ class Editor {
         return;
       }
       if (ctrl) {
-        if (key === "z") act(() => (e.shiftKey ? store.redo() : store.undo()));
-        else if (key === "y") act(() => store.redo());
+        if (key === "z") act(() => (e.shiftKey ? this.tools.redo() : this.tools.undo()));
+        else if (key === "y") act(() => this.tools.redo());
         else if (key === "d") act(duplicate);
         return;
       }
@@ -800,7 +799,7 @@ class Editor {
         // Along the world axis that comes closest to the direction on screen.
         const quarter = Math.round(this.view.yaw / (Math.PI / 2)) * (Math.PI / 2);
         const [c, s] = [Math.round(Math.cos(quarter)), Math.round(Math.sin(quarter))];
-        if (store.item) changeShape((shape) => moveShape(shape, (right * c + down * s) * step, (-right * s + down * c) * step), "nudge");
+        if (store.item) this.tools.nudge((right * c + down * s) * step, (-right * s + down * c) * step);
         else this.view.slide(-right * 60, -down * 60);
       };
       const list: Record<string, () => void> = {
@@ -808,7 +807,7 @@ class Editor {
         Backspace: () => (this.tools.mode.type === "draw" ? this.tools.back() : this.tools.remove()),
         Delete: () => this.tools.remove(),
         r: () => this.tools.turn(e.shiftKey ? -15 : 15),
-        m: () => turnRound(mirrorShape),
+        m: () => turnRound(mirrorShape, mirrorPlace),
         n: () => newVariant(this.tools),
         f: () => this.view.frame(store.selected),
         t: () => this.toggleTop(),

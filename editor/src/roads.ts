@@ -19,6 +19,8 @@ export const NEW_BEND = 12;
 /** An end this much beside the other road is still joined; see JOIN_MARGIN in src/project/roads.ts. */
 const MARGIN = 0.25;
 const MAX_RADIUS = 60;
+/** A new bend does not run further past its point than this, or a sharp turn would end far from where it was drawn. */
+const PAST = 5;
 
 const cm = (v: number): number => Math.round(v * 100) / 100 || 0;
 const far = (ax: number, az: number, bx: number, bz: number): number => Math.hypot(ax - bx, az - bz);
@@ -35,17 +37,54 @@ function sizeOf(project: Project, item: Item): RoadSize | null {
 // ---------------------------------------------------------------------------------------------
 // Points and bends
 
-export const roadShape = (points: Vec3[], closed = false): LineShape => ({ type: "line", points, bends: points.map(() => NEW_BEND), ...(closed ? { closed: true } : {}) });
+/** The radius a bend gets by itself: large, but smaller the sharper the road turns there. */
+export function autoBend(points: readonly Vec3[], closed: boolean, i: number): number {
+  const n = points.length;
+  if (!closed && (i === 0 || i === n - 1)) return NEW_BEND;
+  const [a, p, b] = [points[(i + n - 1) % n], points[i], points[(i + 1) % n]];
+  const [ux, uz, vx, vz] = [p[0] - a[0], p[2] - a[2], b[0] - p[0], b[2] - p[2]];
+  const turn = Math.abs(Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz));
+  const past = 1 / Math.max(1e-3, Math.cos(turn / 2)) - 1;
+  return past * NEW_BEND <= PAST + 0.05 ? NEW_BEND : Math.max(0.1, Math.round((PAST / past) * 10) / 10);
+}
+
+const autos = (s: LineShape): boolean[] => (s.bends ?? []).map((r, i) => r === autoBend(s.points, s.closed === true, i));
+
+/** Give the marked bends the radius that fits the line as it is now. */
+function withAutos(s: LineShape, marks: readonly boolean[]): LineShape {
+  return s.bends && marks.includes(true) ? { ...s, bends: s.bends.map((r, i) => (marks[i] ? autoBend(s.points, s.closed === true, i) : r)) } : s;
+}
+
+/** A road after its points were moved: bends that nobody has set keep fitting. */
+export function retune(old: Shape, next: Shape): Shape {
+  if (old.type !== "line" || next.type !== "line" || !old.bends || !next.bends || old.points.length !== next.points.length || (old.points === next.points && old.closed === next.closed)) return next;
+  const was = old.bends;
+  return withAutos(next, autos(old).map((auto, i) => auto && next.bends![i] === was[i]));
+}
+
+export const roadShape = (points: Vec3[], closed = false): LineShape => ({ type: "line", points, bends: points.map((_, i) => autoBend(points, closed, i)), ...(closed ? { closed: true } : {}) });
 
 /** A new point in the list, with a radius if the line has any. */
 export function withPoint(s: LineShape, index: number, p: Vec3): LineShape {
   const put = <T>(list: readonly T[], v: T): T[] => [...list.slice(0, index), v, ...list.slice(index)];
-  return { ...s, points: put(s.points, p), ...(s.bends ? { bends: put(s.bends, NEW_BEND) } : {}) };
+  return withAutos({ ...s, points: put(s.points, p), ...(s.bends ? { bends: put(s.bends, NEW_BEND) } : {}) }, put(autos(s), true));
 }
 
 export function withoutPoint(s: LineShape, index: number): LineShape {
   const cut = <T>(list: readonly T[]): T[] => list.filter((_, i) => i !== index);
-  return { ...s, points: cut(s.points), ...(s.bends ? { bends: cut(s.bends) } : {}) };
+  return withAutos({ ...s, points: cut(s.points), ...(s.bends ? { bends: cut(s.bends) } : {}) }, cut(autos(s)));
+}
+
+/** Where a new point between two others goes: in the middle of what runs straight there, so always on the road. */
+export function between(s: Shape, index: number): Vec3 {
+  const points = "points" in s ? s.points : [];
+  const next = (index + 1) % points.length;
+  const [a, b] = [points[index], points[next]];
+  const bends = s.type === "line" && s.bends ? curveOf(s)?.bends : undefined;
+  const tangent = (point: number): number => bends?.find((x) => x.point === point)?.tangent ?? 0;
+  const l = far(a[0], a[2], b[0], b[2]);
+  const t = l > 0 ? Math.max(0, Math.min(1, (l + tangent(index) - tangent(next)) / (2 * l))) : 0.5;
+  return [cm(a[0] + (b[0] - a[0]) * t), cm(a[1] + (b[1] - a[1]) * t), cm(a[2] + (b[2] - a[2]) * t)];
 }
 
 export function withBend(s: LineShape, index: number | "all", radius: number): LineShape {
@@ -106,6 +145,23 @@ export function dock(project: Project, p: Vec3, wanted: Vec3, reach: number, exc
   return best && { x: cm(best.x), z: cm(best.z) };
 }
 
+/**
+ * Where an end docks to its own road. `rest` are the points without that end, `first` if it is the start.
+ * The piece next to it does not count, a road cannot turn around that tightly.
+ */
+export function dockSelf(kit: Kit, params: Params, rest: Vec3[], first: boolean, p: Vec3, wanted: Vec3, reach: number): { x: number; z: number } | null {
+  const size = rest.length > 1 ? roadSize(ready(kit), { ...defaultParams(ready(kit).kit), ...params }) : null;
+  const c = size && curveOf(roadShape(rest));
+  if (!c) return null;
+  const clear = (size.half * 2 + size.left + size.right) * 1.5;
+  const open = (n: { at: number }): boolean => (first ? n.at : c.total - n.at) > clear;
+  const n = nearest(c, p[0], p[2]);
+  if (n.away > Math.max(reach, size.half) || !open(n)) return null;
+  const to = nearest(c, wanted[0], wanted[2]);
+  const at = open(to) && to.away < size.half + 1 ? to : n;
+  return { x: cm(at.x), z: cm(at.z) };
+}
+
 // ---------------------------------------------------------------------------------------------
 // Side roads come along
 
@@ -130,9 +186,10 @@ function shift(a: LineShape, b: LineShape, x: number, z: number): [number, numbe
 
 /**
  * All shapes after one road got a new one: ends of other roads that lay on it stay on it, and those
- * on these roads too. `before` is the project from before the change.
+ * on these roads too. `before` is the project from before the change. `map` says where a turned or
+ * mirrored road has its places now.
  */
-export function follow(before: Project, id: string, next: Shape): Map<string, Shape> {
+export function follow(before: Project, id: string, next: Shape, map?: (x: number, z: number) => [number, number]): Map<string, Shape> {
   const out = new Map<string, Shape>([[id, next]]);
   const todo = [id];
   for (let one = todo.shift(); one !== undefined; one = todo.shift()) {
@@ -150,13 +207,18 @@ export function follow(before: Project, id: string, next: Shape): Map<string, Sh
         const [x, y, z] = points[k];
         const n = nearest(a, x, z);
         if (n.away > size.half + (n.right ? size.right : size.left) + MARGIN) continue;
+        if (map && one === id) {
+          const [mx, mz] = map(x, z);
+          moved[k] = [cm(mx), y, cm(mz)];
+          continue;
+        }
         const [dx, dz] = shift(item.shape, now, n.x, n.z);
         const m = nearest(b, n.x + dx, n.z + dz);
         if (far(m.x, m.z, n.x, n.z) < 0.005) continue;
         moved[k] = [cm(x + m.x - n.x), y, cm(z + m.z - n.z)];
       }
       if (moved.every((p, i) => p === points[i])) continue;
-      out.set(other.id, { ...other.shape, points: moved });
+      out.set(other.id, retune(other.shape, { ...other.shape, points: moved }));
       todo.push(other.id);
     }
   }

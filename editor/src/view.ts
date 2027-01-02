@@ -565,6 +565,10 @@ export class View {
     if (any) this.onSettled();
   }
 
+  layoutOf(id: string): Layout | null {
+    return this.built.get(id)?.layout ?? null;
+  }
+
   /** Whether the start and the end of a road belong to a junction, so that their own look does not show. */
   joinedEnds(id: string): [boolean, boolean] {
     const b = this.built.get(id);
@@ -957,6 +961,11 @@ export class View {
       this.range = range;
       this.placeCamera();
     } else this.glide.aim({ x: to.x, z: to.z, range }, GLIDE.view);
+  }
+
+  /** Show at least this much, from further away. */
+  widen(range: number): void {
+    if (this.glide.goal.range < range) this.glide.aim({ range }, GLIDE.view);
   }
 
   /** Stop where the camera is. */

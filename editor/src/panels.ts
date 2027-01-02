@@ -14,8 +14,8 @@ import { language, loc, number, t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { allKits, findKit, isBuiltin, newId, newSeed, ready } from "./project.ts";
 import type { Item } from "./project.ts";
-import { asRoad, bendAt, besideRoad, canBecomeRoad, endOf, idle, isRoad, NEW_BEND, swapEnds, withBend } from "./roads.ts";
-import { lineLength, measureOf, mirrorShape, moveShape, reverseShape } from "./shapes.ts";
+import { asRoad, autoBend, bendAt, besideRoad, canBecomeRoad, endOf, idle, isRoad, swapEnds, withBend } from "./roads.ts";
+import { lineLength, measureOf, mirrorPlace, mirrorShape, moveShape, reverseShape } from "./shapes.ts";
 import { store } from "./store.ts";
 import { thumbnail } from "./thumbs.ts";
 import { setShape } from "./tools.ts";
@@ -63,11 +63,13 @@ export function changeShape(change: (s: Shape) => Shape, key = ""): void {
 }
 
 /** A mirrored or reversed road keeps the look of its ends at their places. */
-export function turnRound(change: (s: Shape) => Shape): void {
+export function turnRound(change: (s: Shape) => Shape, place?: (s: Shape) => (x: number, z: number) => [number, number]): void {
   const item = store.item;
   if (!item) return;
   const road = isRoad(findKit(store.project, item.kit));
-  store.changeItem(item.id, (i) => ({ ...i, shape: change(i.shape), params: road ? swapEnds(i.params) : i.params }));
+  const params = (p: Params): Params => (road ? swapEnds(p) : p);
+  if (place) setShape(item.id, change(item.shape), "", place(item.shape), params);
+  else store.changeItem(item.id, (i) => ({ ...i, shape: change(i.shape), params: params(i.params) }));
 }
 
 export function newVariant(tools: Tools): void {
@@ -330,7 +332,7 @@ export class Inspector {
         "div",
         { class: "actions" },
         button(t("duplicate"), { onclick: duplicate }, "copy"),
-        button(t("mirror"), { onclick: () => turnRound(mirrorShape) }, "mirror"),
+        button(t("mirror"), { onclick: () => turnRound(mirrorShape, mirrorPlace) }, "mirror"),
         shape.type === "area" ? null : button(t("flip"), { onclick: () => turnRound(reverseShape) }, "flip"),
         button(t("delete"), { class: "danger", onclick: () => { store.focus = null; this.tools.remove(); } }, "trash"),
       ),
@@ -393,7 +395,7 @@ export class Inspector {
     const sync = (): void => void (slider.hidden = wanted() === 0);
     sync();
     f.syncs.push(sync);
-    return [f.choice(t("corner"), [{ value: "round", label: t("round") }, { value: "sharp", label: t("sharp") }], () => (wanted() > 0 ? "round" : "sharp"), (v) => set(v === "sharp" ? 0 : wanted() || NEW_BEND)), slider];
+    return [f.choice(t("corner"), [{ value: "round", label: t("round") }, { value: "sharp", label: t("sharp") }], () => (wanted() > 0 ? "round" : "sharp"), (v) => set(v === "sharp" ? 0 : wanted() || autoBend(line().points, line().closed === true, index))), slider];
   }
 
   /** The chosen point, if any. */
@@ -493,8 +495,8 @@ export class Inspector {
       controls.push(info);
       if (shape.points.length > 2) controls.push(f.toggle(t("closed"), () => (now() as typeof shape).closed === true, (v) => changeShape((s) => (s.type === "line" ? { ...s, closed: v } : s))));
       if (isRoad(kit)) {
-        const all = (label: Key, radius: number): HTMLElement => button(t(label), { onclick: () => changeShape((s) => (s.type === "line" ? { ...withBend(s, "all", radius), smooth: false } : s)) });
-        if (shape.points.length > 2) controls.push(h("div", { class: "field" }, h("span", { class: "label", text: t("bends") }), h("div", { class: "actions" }, all("allRound", NEW_BEND), all("allSharp", 0))));
+        const all = (label: Key, round: boolean): HTMLElement => button(t(label), { onclick: () => changeShape((s) => (s.type === "line" ? { ...s, bends: s.points.map((_, i) => (round ? autoBend(s.points, s.closed === true, i) : 0)), smooth: false } : s)) });
+        if (shape.points.length > 2) controls.push(h("div", { class: "field" }, h("span", { class: "label", text: t("bends") }), h("div", { class: "actions" }, all("allRound", true), all("allSharp", false))));
       } else controls.push(f.toggle(t("smooth"), () => (now() as typeof shape).smooth === true, (v) => changeShape((s) => (s.type === "line" ? { ...s, smooth: v, bends: undefined } : s))));
     } else if (shape.type === "area") controls.push(info);
     else if (shape.type === "face") {
