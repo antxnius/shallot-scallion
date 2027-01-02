@@ -200,7 +200,7 @@ export function readSource(source: string, data: unknown, kits: ReadonlyMap<stri
   else if (!list.length) out.errors.push({ path: "", message: `${source} has no structures` });
   else list.forEach((v, i) => add(v, i, `${Array.isArray(data) ? "" : "structures"}[${i}]`));
   // Placements that a game has saved may bring their junctions along.
-  if (!out.entries.some(({ placement: { shape } }) => shape.type === "line" && (shape.joins || shape.stretch))) {
+  if (!out.entries.some(({ placement: { shape } }) => shape.type === "line" && (shape.joins || shape.stretch || shape.room))) {
     joinRoads(out.entries.map((e) => e.placement), kits.values(), out.terrain).forEach((placement, i) => (out.entries[i].placement = placement));
   }
   out.advice = adviceFor(data);

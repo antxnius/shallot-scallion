@@ -244,8 +244,9 @@ const recipes: Record<MaterialName, Recipe> = {
     name: { en: "Asphalt", de: "Asphalt" },
     roughness: 1,
     tile: 3,
-    shades: [[76, 74, 72], [83, 81, 78], [89, 87, 84], [95, 93, 89], [102, 99, 95]],
-    pattern: ground,
+    shades: [[83, 81, 78], [87, 85, 82], [90, 88, 85], [94, 92, 88]],
+    // Fine grain with soft patches. Larger spots would look like boards from close by.
+    pattern: (x, y, k) => 0.4 * smooth(k, x, y, 16, 16) + 0.6 * noise(k + 1, x, y),
   },
   paving: {
     name: { en: "Paving slabs", de: "Gehwegplatten" },

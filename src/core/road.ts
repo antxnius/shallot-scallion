@@ -86,6 +86,12 @@ export interface Corner {
  * to be reached; with `build` off only `lack` is worked out.
  */
 export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, level = 1, build = true): Corner {
+  if (build && a.right < 0.05 !== b.left < 0.05) {
+    // Only one road has a pavement: it goes round the corner in full width and ends there, rounded.
+    const w = Math.max(a.right, b.left);
+    const both = cornerBetween({ ...a, right: w }, { ...b, left: w }, gap, radius, level);
+    if (both.lack[0] + both.lack[1] === 0) return { edge: endPavement(both.edge, a.right < 0.05, w), lack: cornerBetween(a, b, gap, radius, level, false).lack };
+  }
   const d: Flat = [a.dx, a.dz];
   const e: Flat = [b.dx, b.dz];
   const p = mouthPoint(a, a.half);
@@ -97,14 +103,18 @@ export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, 
   const cos = clamp(d[0] * e[0] + d[1] * e[1], -1, 1);
   const tan = cos > -0.9999999 ? Math.sqrt(Math.max(0, 1 - cos) / (1 + cos)) : 1e9;
   // Between roads at a sharp angle a large radius would begin far away.
-  const wanted = radius ?? (inner ? cornerRadius(wide) * Math.min(1, 1.5 * tan) : cornerRadius(wide) + a.half + b.half);
+  // On the outside it stays near the place where the middles of both roads meet, however sharp they turn.
+  const sin = Math.sqrt(Math.max(0, 1 - cos) / 2);
+  const wanted = radius ?? (inner ? cornerRadius(wide) * Math.min(1, 1.5 * tan) : Math.min(cornerRadius(wide) + a.half + b.half, Math.max(a.half, b.half) / Math.max(1e-9, 1 - sin)));
   const k = meet(p, d, q, e);
   const o = meet(p2, d, q2, e);
   // Side by side without touching, each seen from the other one.
   const free = (q2[0] - p2[0]) * -d[1] + (q2[1] - p2[1]) * d[0] > 0.04 && (p2[0] - q2[0]) * e[1] - (p2[1] - q2[1]) * e[0] > 0.04;
-  const reach = (k ? Math.max(k[0], k[1]) : Infinity) < 4 * apart(p, q) + 1;
+  const reach = gap > 270 || (k ? Math.max(k[0], k[1]) : Infinity) < 4 * apart(p, q) + 1;
   const lack: [number, number] = [0, 0];
-  if (k && o && inner && reach) {
+  // Roads that come closer to each other have nothing but room between them here.
+  const closing = free && k !== null && Math.max(k[0], k[1]) < 0;
+  if (k && o && inner && reach && !closing) {
     const t = (wanted * level) / Math.max(tan, 1e-9) + 0.01;
     for (const i of [0, 1] as const) lack[i] = Math.max(0, t - k[i], 0.02 - o[i]);
     if (!free && lack[0] + lack[1] === 0) lack[0] = lack[1] = 0.25;
@@ -160,9 +170,35 @@ export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, 
   // Straight on, but not in line: there has to be room for the shift.
   const ahead = (p[0] - q[0]) * d[0] + (p[1] - q[1]) * d[1];
   const shift = Math.max(Math.abs((q[0] - p[0]) * -d[1] + (q[1] - p[1]) * d[0]), Math.abs((q2[0] - p2[0]) * -d[1] + (q2[1] - p2[1]) * d[0]));
-  const clean = gap < 150 ? free && !k : ahead > 0.2 && ahead >= 3 * shift * (1 - Math.min(1, turn / 30));
+  // Around the outside of a road that turns back any curve will do.
+  const clean = gap > 270 || (gap < 150 ? free && (!k || closing) : ahead > 0.2 && ahead >= 3 * shift * (1 - Math.min(1, turn / 30)));
   if (!clean) for (const i of [0, 1]) lack[i] = Math.max(lack[i], 0.25);
   return { edge: build ? { kerb: soft(p, q), outer: soft(p2, q2) } : { kerb: [], outer: [] }, lack };
+}
+
+/** Let a pavement end rounded off at the start or the end of an edge. */
+function endPavement(edge: Edge, atStart: boolean, width: number): Edge {
+  const { kerb, outer } = edge;
+  const at = [0];
+  for (let i = 1; i < kerb.length; i++) at.push(at[i - 1] + apart(kerb[i - 1], kerb[i]));
+  const total = at[at.length - 1];
+  const long = Math.min(width * 0.5, 0.8, total * 0.6);
+  if (!(long > 0.05)) return edge;
+  const places = [...at, ...[0.04, 0.14, 0.3, 0.5, 0.75, 1].map((v) => (atStart ? v * long : total - v * long))].sort((a, b) => a - b).filter((v, i, list) => i === 0 || v - list[i - 1] > 1e-4);
+  places[places.length - 1] = total;
+  const out: Edge = { kerb: [], outer: [] };
+  let i = 1;
+  for (const s of places) {
+    while (i < at.length - 1 && at[i] < s) i++;
+    const u = at[i] > at[i - 1] ? clamp((s - at[i - 1]) / (at[i] - at[i - 1]), 0, 1) : 0;
+    const on = (list: readonly Flat[]): Flat => [lerp(list[i - 1][0], list[i][0], u), lerp(list[i - 1][1], list[i][1], u)];
+    const [k, o] = [on(kerb), on(outer)];
+    const left = clamp((atStart ? s : total - s) / long, 0, 1);
+    const part = Math.sqrt(1 - (1 - left) * (1 - left));
+    out.kerb.push(k);
+    out.outer.push([lerp(k[0], o[0], part), lerp(k[1], o[1], part)]);
+  }
+  return out;
 }
 
 /**
@@ -175,6 +211,13 @@ export function gapsOf(mouths: readonly Mouth[], angle: (x: number, z: number) =
     const g = turns[(i + 1) % turns.length] - turns[i];
     return g <= 0 ? g + 360 : g;
   });
+  if (mouths.length === 2 && Math.min(...gaps) < 20) {
+    // Two roads side by side, as where one turns back: what lies between them is where the other one is.
+    const [a, b] = mouths;
+    const right = (b.x - a.x) * -a.dz + (b.z - a.z) * a.dx > 0;
+    const g = right === gaps[0] < 180 ? gaps[0] : right ? gaps[0] - 360 : gaps[0] + 360;
+    return [g, 360 - g];
+  }
   for (let sum = gaps.reduce((a, b) => a + b, 0); sum > 361; sum -= 360) gaps[gaps.indexOf(Math.max(...gaps))] -= 360;
   return gaps;
 }
@@ -194,6 +237,9 @@ export interface Section {
 export interface Tight {
   from: number;
   to: number;
+  /** The drawn corner itself, without the room it needs. */
+  first: number;
+  last: number;
   /** Degrees, positive to the right. */
   turn: number;
   radius: number;
@@ -216,8 +262,9 @@ export class RoadLine {
     for (const b of curve.bends ?? plainBends(curve)) {
       if (Math.abs(b.turn) < 1 || b.radius >= side + SPARE) continue;
       const extra = Math.max(0, Math.min(40, side * tanDeg(Math.min(160, Math.abs(b.turn)) / 2)) + 0.05 - b.tangent);
-      const from = curve.at[b.from] - extra - (b.to < b.from ? curve.total : 0);
-      corners.push({ from, to: curve.at[b.to] + extra, turn: b.turn, radius: b.radius, crowded: Math.abs(b.turn) > 160 });
+      const first = curve.at[b.from] - (b.to < b.from ? curve.total : 0);
+      const last = curve.at[b.to];
+      corners.push({ from: first - extra, to: last + extra, first, last, turn: b.turn, radius: b.radius, crowded: Math.abs(b.turn) > 160 });
     }
     corners.sort((a, b) => a.from - b.from);
     corners.forEach((c, i) => {
@@ -311,8 +358,6 @@ function plainBends(c: Curve): { from: number; to: number; turn: number; radius:
   }
   return out;
 }
-
-
 
 
 // ---------------------------------------------------------------------------------------------

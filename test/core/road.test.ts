@@ -152,3 +152,16 @@ test("gaps leave a way through a road", () => {
   for (const m of l.meshes) for (let i = 0; i < m.positions.length; i += 3) assert.ok(Math.abs(m.positions[i] - 15) > 1.99);
 });
 
+
+test("narrower pavements are checked and travel in the share code", () => {
+  const shape = (room: unknown): LineShape => ({ type: "line", points: [[0, 0, 0], [20, 0, 0]], bends: [0, 0], room } as LineShape);
+  const good = shape([[0, 1.5, 1.5], [10, 0.4, 1.5], [20, 0, 1]]);
+  const placed = createPlacement(kit, good);
+  const back = decodePlacement(encodePlacement(placed));
+  assert.ok(back.ok);
+  assert.deepEqual(back.value.shape, placed.shape);
+  for (const bad of [[[5, 1, 1], [2, 1, 1]], [[0, -1, 1]], [[0, 1]], [[0, 1, Number.NaN]], "x"]) assert.equal(validateShape(shape(bad)).ok, false, JSON.stringify(bad));
+  const width = (s: LineShape): number => Math.min(...generate(kit, s, { params: { grass: 0 } }).meshes.flatMap((m) => [...m.positions].filter((x, i) => i % 3 === 2 && m.positions[i - 2] > 15 && x < 0)));
+  // The left pavement ends near there, so only the carriageway and a narrow rest are left.
+  assert.ok(width(good) > width(shape(undefined)) + 1);
+});

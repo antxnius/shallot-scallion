@@ -155,13 +155,13 @@ function checksum(bytes: ArrayLike<number>, length: number): number {
   return mix(h, length);
 }
 
-const isRoad = (s: Shape): boolean => s.type === "line" && Boolean(s.bends || s.joins || s.stretch);
+const isRoad = (s: Shape): boolean => s.type === "line" && Boolean(s.bends || s.joins || s.stretch || s.room);
 
 function writeShape(w: Writer, s: Shape): void {
   w.uint(SHAPES.indexOf(s.type));
   switch (s.type) {
     case "line":
-      w.uint((s.closed ? 1 : 0) + (s.smooth ? 2 : 0) + (s.bends ? 4 : 0) + (s.joins ? 8 : 0) + (s.stretch ? 16 : 0));
+      w.uint((s.closed ? 1 : 0) + (s.smooth ? 2 : 0) + (s.bends ? 4 : 0) + (s.joins ? 8 : 0) + (s.stretch ? 16 : 0) + (s.room ? 32 : 0));
       w.points(s.points);
       w.uint(s.openings?.length ?? 0);
       for (const o of s.openings ?? []) {
@@ -171,6 +171,17 @@ function writeShape(w: Writer, s: Shape): void {
       }
       for (const r of s.bends ?? []) w.cm(r);
       if (s.stretch) for (const v of s.stretch) w.fine(v, 10000);
+      if (s.room) {
+        w.uint(s.room.length);
+        let last = 0;
+        for (const [at, left, right] of s.room) {
+          const v = Math.round(at * 10000);
+          w.uint(v - last);
+          last = v;
+          w.cm(left);
+          w.cm(right);
+        }
+      }
       if (s.joins) w.uint(s.joins.length);
       for (const j of s.joins ?? []) {
         w.uint((j.tight ? 1 : 0) + 2 * (j.arms?.length ?? 0));
@@ -220,7 +231,7 @@ function readShape(r: Reader, limits: Limits, format: number): Shape {
     return p[0];
   };
   if (type === "line") {
-    const flags = r.uint(format === WIRE_ROADS ? 31 : 3);
+    const flags = r.uint(format === WIRE_ROADS ? 63 : 3);
     const shape: Shape = { type, points: r.points(limits.maxPoints) };
     if (flags & 1) shape.closed = true;
     if (flags & 2) shape.smooth = true;
@@ -228,6 +239,13 @@ function readShape(r: Reader, limits: Limits, format: number): Shape {
     if (n) shape.openings = Array.from({ length: n }, () => ({ at: r.cm(), width: r.cm(), kind: r.pick(LINE_KINDS) }));
     if (flags & 4) shape.bends = shape.points.map(() => r.cm());
     if (flags & 16) shape.stretch = [r.int() / 10000, r.int() / 10000];
+    if (flags & 32) {
+      let at = 0;
+      shape.room = Array.from({ length: r.count(limits.maxOpenings, 3) }, (): [number, number, number] => {
+        at += r.uint();
+        return [at / 10000, r.cm(), r.cm()];
+      });
+    }
     if (flags & 8) {
       shape.joins = Array.from({ length: r.count(limits.maxOpenings, 3) }, (): LineJoin => {
         const head = r.uint(2 * MAX_ARMS + 1);

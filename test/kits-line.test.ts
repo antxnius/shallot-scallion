@@ -124,7 +124,7 @@ test("the results are pinned", () => {
   assert.deepEqual(actual, {
     "cobbled-street 1.0.0": "9ee9c8685c233502",
     "corduroy-road 1.0.0": "5b155d324998b2ec",
-    "town-road 1.0.0": "ec7ef180e8f53fd7",
+    "town-road 1.0.0": "085e8aa8e49a739a",
     "dirt-path 1.0.0": "ecb11b16bf330c31",
     "dry-stone-wall 1.0.0": "e7960feb28d2cfbf",
     "footbridge 1.0.0": "48dacbfcb939eb70",

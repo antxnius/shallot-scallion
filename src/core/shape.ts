@@ -69,7 +69,7 @@ export function validateShape(value: unknown, options?: Partial<Limits>): Result
   if (c.errors.length) return c.result(null as never);
 
   if (type === "line") {
-    const f = c.fields(value, "", ["type", "points", "closed", "smooth", "bends", "openings", "joins", "stretch"]);
+    const f = c.fields(value, "", ["type", "points", "closed", "smooth", "bends", "openings", "joins", "stretch", "room"]);
     if (!f) return c.result(null as never);
     const shape: LineShape = { type, points: points(f.points, "points", 2, limits.maxPoints) };
     extent(shape.points, "points");
@@ -99,6 +99,14 @@ export function validateShape(value: unknown, options?: Partial<Limits>): Result
     if (f.stretch !== undefined) {
       const [a, b] = c.vector(f.stretch, "stretch", 2, 0, MAX_ROAD).map((v) => fine(v, 10000));
       if (a || b) shape.stretch = [a, b];
+    }
+    if (f.room !== undefined) {
+      const room = Array.from(c.list(f.room, "room", 0, limits.maxOpenings) ?? [], (o, i): [number, number, number] => {
+        const [at, left, right] = c.vector(o, `room[${i}]`, 3, 0, MAX_COORDINATE * 10);
+        return [fine(at, 10000), toCentimetres(Math.min(left, MAX_ROAD)), toCentimetres(Math.min(right, MAX_ROAD))];
+      });
+      if (room.some((r, i) => i > 0 && !(r[0] >= room[i - 1][0]))) c.fail("room", "must be sorted by distance");
+      if (room.length) shape.room = room;
     }
     if (f.joins !== undefined) {
       const joins = Array.from(c.list(f.joins, "joins", 0, limits.maxOpenings) ?? [], (o, i): LineJoin | null => {

@@ -1578,6 +1578,7 @@ class Generator implements Scope {
       start: endStyle(this.kit, this.params, "start"),
       end: endStyle(this.kit, this.params, "end"),
       joins: shape.joins ?? [],
+      room: shape.room ?? [],
       gaps: this.roadGaps,
       ground: this.terrain ? (x, z) => this.groundAt(x, z) : null,
     }).forEach(([a, b]) => this.leaveOut(a, b));

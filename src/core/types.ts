@@ -34,6 +34,11 @@ export type LineShape = {
   joins?: LineJoin[];
   /** Metres by which a short road is longer at its start and end, so that it reaches out of a junction. Also from joinRoads(). */
   stretch?: [number, number];
+  /**
+   * Room for the pavements where another road runs close by: [distance, left, right], sorted by distance
+   * from the stretched start. Between two entries it changes evenly. Worked out by joinRoads().
+   */
+  room?: [number, number, number][];
 };
 
 /** One road where it leaves a junction. */

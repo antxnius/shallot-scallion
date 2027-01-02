@@ -114,7 +114,7 @@ Instead of `smooth` a line may have `bends`, one radius in metres for every poin
 { "type": "line", "points": [[0, 0, 0], [20, 0, 0], [20, 0, 15]], "bends": [0, 8, 0] }
 ```
 It then consists of straight pieces and arcs without a kink. Arcs get smaller where there is too little room.
-Roads also carry `joins` and `stretch`, which `joinRoads()` works out from all roads; never write them by hand.
+Roads also carry `joins`, `stretch` and `room`, which `joinRoads()` works out from all roads; never write them by hand.
 
 ```json
 { "type": "face", "origin": [0, 0, 0], "angle": 0, "length": 6, "height": 2.6,

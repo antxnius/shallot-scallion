@@ -193,3 +193,115 @@ test("a side road close to a crossing keeps its own junction", () => {
   assert.deepEqual(joins.map((j) => j.length), [2, 1, 1]);
   assert.ok(joins.flat().every((j) => !j.tight));
 });
+
+const soft = (points: [number, number][], params: Params = {}, more: Partial<LineShape> = {}): Placement => road(points, params, points.map(() => 12), more);
+const build = (list: readonly Placement[]): Layout[] => list.map((p) => generatePlacement(kit, p));
+/** Metres of a road that are left out. */
+const lost = (p: Placement): number => joinsOf(p).reduce((sum, j) => sum + (j.tight ? j.to - j.from : 0), 0);
+/** Every place on the middle of a road is covered, apart from where it gives way. */
+function covered(list: readonly Placement[], index: number, points: [number, number][]): void {
+  const all = build(list);
+  for (const [x, z] of points) {
+    const hit = all.some((l) =>
+      l.meshes.some((m) => {
+        for (let i = 0; i < m.indices.length; i += 3) {
+          const [a, b, c] = [0, 1, 2].map((k): [number, number] => [m.positions[m.indices[i + k] * 3], m.positions[m.indices[i + k] * 3 + 2]]);
+          const area = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
+          const side = (s: [number, number], e: [number, number]): number => ((e[1] - s[1]) * (x - s[0]) - (e[0] - s[0]) * (z - s[1])) / area;
+          if (Math.abs(area) > 1e-5 && side(a, b) > -1e-3 && side(b, c) > -1e-3 && side(c, a) > -1e-3) return true;
+        }
+        return false;
+      }),
+    );
+    assert.ok(hit, `road ${index} is missing at ${x}, ${z}`);
+  }
+}
+
+test("roads side by side share the pavement instead of giving way", () => {
+  for (const d of [6, 7, 8, 9]) {
+    const list = join(road([[-30, 0], [30, 0]]), road([[-25, d], [25, d]]));
+    assert.equal(tight(list), 0, `${d} m`);
+    assert.ok(list.every((p) => d > 8.5 || (p.shape as LineShape).room), `${d} m`);
+    assert.ok(layers(build(list)).twice <= 6, `${d} m`);
+  }
+  const sides = join(road([[-30, 0], [30, 0]]), road([[-4, 0], [-4, 30]]), road([[4, 0], [4, 30]]));
+  assert.equal(tight(sides), 0);
+  assert.deepEqual(arms(sides), [4]);
+  // The carriageways themselves do not fit beside each other.
+  assert.ok(tight(join(road([[-30, 0], [30, 0]]), road([[-25, 4], [25, 4]]))) > 0);
+});
+
+test("flat angles join, and roads hardly get longer than drawn", () => {
+  for (const a of [8, 10, 12, 15]) {
+    const list = join(road([[-40, 0], [70, 0]]), road([[0, 0], at(a, 70)]));
+    assert.deepEqual(arms(list), [3], `${a} degrees`);
+    assert.equal(tight(list), 0, `${a} degrees`);
+  }
+  for (const a of [140, 150, 160, 164]) {
+    const list = join(road([[-10, 0], [0, 0]]), road([[0, 0], at(a, 10)]));
+    for (const p of list) assert.ok(Math.max(...((p.shape as LineShape).stretch ?? [0])) <= 2.5, `${a} degrees`);
+  }
+});
+
+test("a road beside itself", () => {
+  // Back onto itself at a flat angle.
+  const self = join(soft([[-30, -10], [0, -10], [15, 10], [-15, -8]]));
+  assert.deepEqual(arms(self), [3]);
+  assert.ok(layers(build(self)).twice <= 4);
+  for (const gap of [6, 7]) {
+    const turn = join(soft([[-20, 0], [0, 0], [0, gap], [-20, gap]]));
+    assert.equal(tight(turn), 0, `${gap} m`);
+    assert.ok(layers(build(turn)).twice <= 4, `${gap} m`);
+  }
+  // No room for both halves: one of them stays, and a notice says so.
+  for (const points of [[[-20, 0], [0, 0], [0, 5], [-20, 5]], [[0, 0], [40, 0], [0, 2]], [[-15, -10], [10, -10], [-15, -10]]] as [number, number][][]) {
+    const list = join(soft(points));
+    const layouts = build(list);
+    assert.ok(layouts[0].warnings.some((w) => w.code === "road-tight"));
+    assert.ok(layers(layouts).twice <= 4);
+    assert.ok(lost(list[0]) < 45);
+    covered(list, 0, [[points[0][0] + 8, points[0][1]]]);
+  }
+  // Closed rings without any room in the middle are still built.
+  for (const points of [[[-3, -3], [3, -3], [3, 3], [-3, 3]], [[-15, -10], [10, -10], [-15, -10]]] as [number, number][][]) assert.ok(build(join(soft(points, {}, { closed: true })))[0].meshes.length > 0);
+});
+
+test("side roads that cross each other close to a narrow main road do not float", () => {
+  const cases: [number, [number, number], number, [number, number]][] = [[0, [10.26, 28.19], 14, [-5.28, 22.98]], [0, [6.84, 18.79], 10, [3.16, 18.79]], [0, [19.28, 22.98], 10, [-0.26, 28.19]]];
+  for (const width of [4, 5.5]) {
+    for (const [a, p, b, q] of cases) {
+      const list = join(road([[-50, 0], [60, 0]], { width }), road([[a, 0], p]), road([[b, 0], q]));
+      const layouts = build(list);
+      const main = joinsOf(list[0]);
+      assert.equal(main.length, 1);
+      // At least one of them reaches the main road whole. If the other one gives way, it says so.
+      const whole = list.slice(1).filter((r) => lost(r) === 0).length;
+      assert.ok(whole >= 1);
+      assert.equal(layouts.slice(1).some((l) => l.warnings.some((w) => w.code === "road-tight")), whole === 1);
+      assert.ok(layers(layouts).twice <= 6);
+    }
+  }
+});
+
+test("in a big town roads still give way to each other", () => {
+  const n = 12;
+  const town = Array.from({ length: n }, (_, i) => [road([[i * 50, -20], [i * 50, n * 50]]), road([[-20, i * 50], [n * 50, i * 50]])]).flat();
+  const list = join(...town, road([[-500, 0], [-460, 0]]), road([[-500, 3], [-460, 3]]));
+  assert.equal(arms(list).length, n * n);
+  assert.equal(tight(list), 1);
+});
+
+test("more side roads than a road can have junctions leave no holes", () => {
+  const main = road([[-900, 0], [900, 0]]);
+  const list = join(main, ...Array.from({ length: 80 }, (_, i) => road([[-880 + i * 22, -15], [-880 + i * 22, 15]])));
+  assert.ok(joinsOf(list[0]).length <= 64);
+  covered(list, 0, Array.from({ length: 81 }, (_, i): [number, number] => [-890 + i * 22, 0.4]));
+  assert.ok(layers(build(list.slice(-20))).twice <= 4);
+});
+
+test("a short road between two turning places needs no notice", () => {
+  for (const l of [3, 5, 12]) {
+    const list = join(road([[-l, 0], [l, 0]], { start: "turn", end: "turn" }));
+    assert.deepEqual(build(list)[0].warnings, []);
+  }
+});

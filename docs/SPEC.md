@@ -105,9 +105,12 @@ A road is a line with `bends` and a kit with a `road` node. Roads join each othe
   with the terrain of the Collection. Without one the drawn heights count and a road may pass above another.
 - The core builds from these numbers only (road.ts: shapes seen from above, used by both sides; road-mesh.ts: surfaces).
   Roads and junctions share the points where they meet, so there are no gaps on hills.
-- Where no clean junction is possible the weaker road stops in front of the other one (`road-tight`). Two roads never
-  lie on top of each other.
-- Shapes with `bends`, `joins` or `stretch` use format 2 of the share code, all others still format 1.
+- Roads side by side share the room between their carriageways: their pavements get narrower there (`room`, widths
+  along the road), and so do those of junctions at flat angles. A junction makes a road at most 2.5 m longer.
+- Junctions without room for both become one. If that cannot be built, as many of them as possible are, one by one.
+- Where carriageways would lie on each other the weaker road is left out (`road-tight`): the narrower one, then the one
+  that could not be joined, then the later one; of one road its later part. Pieces under 10 m that hang on nothing go too.
+- Shapes with `bends`, `joins`, `stretch` or `room` use format 2 of the share code, all others still format 1.
 - Work is counted and limited like everywhere else; what is beyond the limit stays without junctions.
 
 ## The project file
