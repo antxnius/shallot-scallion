@@ -102,7 +102,7 @@ once and sends the placements that changed:
 ```ts
 import { joinRoads } from "@antxnius/scallion/project";
 
-const joined = joinRoads(roads, kits); // after every road that is added, changed or removed
+const joined = joinRoads(roads, kits, terrain); // after every road that is added, changed or removed
 joined.forEach((placement, i) => {
   if (JSON.stringify(placement.shape) !== JSON.stringify(roads[i].shape)) collection.set(ids[i], placement);
 });

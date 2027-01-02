@@ -55,7 +55,7 @@ export const townRoad: Kit = {
           { material: "dirt", uv: [2, 2], fringe: 0.45 },
         ],
         pavement: { material: "paving", uv: [2, 2] },
-        kerb: { material: "stone", color: [1.18, 1.18, 1.2], uv: [1, 1] },
+        kerb: { material: "stone", color: [1.36, 1.35, 1.34], uv: [1, 1] },
         line: { when: "line && surface == 'asphalt'", material: "plaster", color: [1.2, 1.25, 1.4] },
         start: "start",
         end: "end",

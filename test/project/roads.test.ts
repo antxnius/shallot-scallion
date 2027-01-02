@@ -179,3 +179,17 @@ test("many roads and nonsense end in time", () => {
   join(...knot);
   assert.ok(performance.now() - start < 20000);
 });
+
+test("on hills roads meet where they cross, whatever the heights of their points", () => {
+  const [a, b] = [road([[-30, 0], [30, 0]], {}, undefined, { points: [[-30, 9, 0], [30, 0, 0]] }), road([[0, -30], [0, 30]])];
+  const joins = (list: Placement[]): number => list.filter((p) => p.shape.type === "line" && p.shape.joins).length;
+  assert.equal(joins(joinRoads([a, b], [kit])), 0);
+  assert.equal(joins(joinRoads([a, b], [kit], { height: (x) => x / 5 })), 2);
+});
+
+test("a side road close to a crossing keeps its own junction", () => {
+  const list = join(road([[-40, 0], [40, 0]]), road([[0, 30], [0, -30]], { width: 4.5 }), road([[22, 28], [10, 0]], { width: 4 }));
+  const joins = list.map((p) => (p.shape as LineShape).joins ?? []);
+  assert.deepEqual(joins.map((j) => j.length), [2, 1, 1]);
+  assert.ok(joins.flat().every((j) => !j.tight));
+});

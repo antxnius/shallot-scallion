@@ -71,7 +71,7 @@ export function placeProject(project: ProjectData, kits: Iterable<AnyKit>, optio
     }
   });
   const all = [...table.values()].map(ready);
-  const joined = joinRoads(placements.map((p) => p.placement), all);
+  const joined = joinRoads(placements.map((p) => p.placement), all, terrain);
   placements.forEach((p, i) => (p.placement = joined[i]));
   return { kits: all, terrain, placements, problems };
 }

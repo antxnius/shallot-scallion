@@ -33,7 +33,7 @@ export interface Edge {
 }
 
 /** Width of the kerb stones, part of the pavement. */
-export const KERB = 0.15;
+export const KERB = 0.2;
 /** Half the width of the line in the middle. */
 export const LINE = 0.06;
 /** Longest edge across a road or along a corner. */
@@ -323,12 +323,15 @@ export type EndStyle = "straight" | "round" | "turn";
 /** Radius of the turning place at the end of a road. */
 export const turnRadius = (half: number): number => Math.max(5, half * 2.2);
 
+/** Radius of the bends that lead into a turning place. */
+const neckRadius = (pavement: number): number => Math.max(6, pavement + 3);
+
 /** How much of the road an end takes, measured back from its last point. */
 export function endLength(style: EndStyle, half: number, pavement: number): number {
   if (style === "straight") return 0;
   if (style === "round") return half;
   const r = turnRadius(half);
-  const f = Math.max(3, pavement + 1);
+  const f = neckRadius(pavement);
   return Math.sqrt((r + f) * (r + f) - (half + f) * (half + f));
 }
 
@@ -348,7 +351,7 @@ export function endEdge(m: Mouth, style: EndStyle): Edge {
   };
   if (style === "turn") {
     const r = turnRadius(w);
-    const f = Math.max(3, Math.max(m.left, m.right) + 1);
+    const f = neckRadius(Math.max(m.left, m.right));
     const away = endLength("turn", w, Math.max(m.left, m.right));
     // From the edge of the road in a bend outwards, around the place and back.
     const a = atan2Deg(w + f, away);

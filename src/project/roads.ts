@@ -13,7 +13,7 @@ import type { RoadSize } from "../core/road-kit.ts";
 import { cornerBetween, gapsOf, laneOffsets, mouthPoint, turnRadius } from "../core/road.ts";
 import type { Flat, Mouth, RoadLine } from "../core/road.ts";
 import { MAX_ARMS, validateShape } from "../core/shape.ts";
-import type { LineJoin, LineShape, Params, Placement, RoadArm, Shape } from "../core/types.ts";
+import type { LineJoin, LineShape, Params, Placement, RoadArm, Shape, Terrain } from "../core/types.ts";
 import type { PreparedKit } from "../core/validate.ts";
 
 /** A road for solveRoads(). */
@@ -347,8 +347,12 @@ class Solver {
     // The same place found several times, such as three ends at one point.
     for (let i = 0; i < list.length; i++) {
       for (let k = i + 1; k < list.length; ) {
-        if (!this.charge(4)) return [];
         const [a, b] = [list[i], list[k]];
+        if (!this.charge(meet(a, b) ? 4 : 0.05)) return [];
+        if (!meet(a, b)) {
+          k++;
+          continue;
+        }
         const close = (p: Pass, q: Pass): number => ((p.first && q.first) || (p.last && q.last) ? Infinity : a.passes.length === 2 && b.passes.length === 2 && a.passes.every((x) => b.passes.some((y) => y.road === x.road)) ? x2(p.road.size.side) : 1);
         const shared = a.passes.some((p) => b.passes.some((q) => p.road === q.road && this.between(p, q)! <= close(p, q)));
         if (!shared) {
@@ -366,11 +370,14 @@ class Solver {
       again = false;
       search: for (let i = 0; i < list.length; i++) {
         for (let k = i + 1; k < list.length; k++) {
-          if (!this.charge(4)) return [];
           const [a, b] = [list[i], list[k]];
+          if (!this.charge(meet(a, b) ? 4 : 0.05)) return [];
+          if (!meet(a, b)) continue;
           const need = (p: Pass, q: Pass): number => {
-            const cut = (j: Junction, x: Pass): number => Math.max(0, ...j.arms.map((m, n) => (m.pass === x ? j.least[n] : 0)));
-            return cut(a, p) + cut(b, q) + BETWEEN;
+            // Only the arms that face each other count. Around a closed road it may be either.
+            const way = p.road.line.closed ? 0 : q.lo >= p.hi ? 1 : -1;
+            const cut = (j: Junction, x: Pass, to: number): number => Math.max(0, ...j.arms.map((m, n) => (m.pass === x && (!to || m.way === to) ? j.least[n] : 0)));
+            return cut(a, p, way) + cut(b, q, -way) + BETWEEN;
           };
           const tight = a.passes.some((p) => b.passes.some((q) => p.road === q.road && this.between(p, q)! < need(p, q)));
           if (!tight) continue;
@@ -378,7 +385,8 @@ class Solver {
           const fits = both.passes.every((p) => p.hi - p.lo <= MAX_NODE);
           const solved = fits ? this.settle(both) : null;
           list.splice(k, 1);
-          if (solved) list[i] = solved;
+          // If a road had to be left out, one of the two alone may be as good and is smaller.
+          if (solved && (solved.passes.length === both.passes.length || this.weight(solved) > Math.max(this.weight(a), this.weight(b)))) list[i] = solved;
           else if (this.weight(b) > this.weight(a)) list[i] = b;
           again = true;
           break search;
@@ -561,6 +569,12 @@ class Solver {
 
 const x2 = (v: number): number => v * 2;
 
+/** One road goes through both. */
+function meet(a: Junction, b: Junction): boolean {
+  for (const p of a.passes) for (const q of b.passes) if (p.road === q.road) return true;
+  return false;
+}
+
 function along(q: Piece, x: number, z: number): number {
   return Math.min(1, Math.max(0, ((x - q.a[0]) * (q.b[0] - q.a[0]) + (z - q.a[1]) * (q.b[1] - q.a[1])) / (q.length * q.length))) * q.length;
 }
@@ -596,9 +610,10 @@ export function withoutJoins<S extends Shape>(shape: S): S {
 
 /**
  * The shapes of these structures with junctions where roads meet. Everything that is no road comes back
- * as it is. Junctions that a shape already has are ignored and worked out anew.
+ * as it is. Junctions that a shape already has are ignored and worked out anew. With a terrain all roads
+ * lie on the ground and meet wherever they cross; without one a road may pass above another.
  */
-export function joinShapes(list: readonly RoadInput[]): Shape[] {
+export function joinShapes(list: readonly RoadInput[], terrain?: Terrain): Shape[] {
   const out = list.map((e) => withoutJoins(e.shape));
   const roads: Road[] = [];
   list.forEach((e, index) => {
@@ -608,7 +623,8 @@ export function joinShapes(list: readonly RoadInput[]): Shape[] {
     if (!valid.ok || valid.value.type !== "line") return;
     const { params } = resolveParams(e.kit.kit, e.params ?? {});
     const size = roadSize(e.kit, params);
-    const line = size && roadLine(valid.value, size);
+    const shape: LineShape = terrain ? { ...valid.value, points: valid.value.points.map((p) => [p[0], 0, p[2]]) } : valid.value;
+    const line = size && roadLine(shape, size);
     if (!size || !line) return;
     const place = (which: "start" | "end"): number => (!line.closed && endStyle(e.kit, params, which) === "turn" ? turnRadius(size.half) + size.side - size.half : 0);
     roads.push({ index, line, size, cuts: [], stretch: [0, 0], places: [place("start"), place("end")] });
@@ -623,15 +639,16 @@ export function joinShapes(list: readonly RoadInput[]): Shape[] {
 
 /**
  * Join the roads of a game. Call it with all placements whenever a road is added, changed or removed,
- * and hand the result to Collection.set(). placeProject() has already done it for the roads of a file.
+ * and hand the result to Collection.set(), with the same terrain as the Collection has. placeProject()
+ * has already done it for the roads of a file.
  */
-export function joinRoads<P extends Placement>(placements: readonly P[], kits: Iterable<PreparedKit> | ((id: string) => PreparedKit | undefined)): P[] {
+export function joinRoads<P extends Placement>(placements: readonly P[], kits: Iterable<PreparedKit> | ((id: string) => PreparedKit | undefined), terrain?: Terrain): P[] {
   const table = typeof kits === "function" ? null : new Map([...kits].map((k) => [k.kit.id, k]));
   const find = (id: string): PreparedKit | undefined => (typeof kits === "function" ? kits(id) : table!.get(id));
   const known = placements.map((p) => ({ p, kit: find(p.kit) }));
   const roads = known.filter((e): e is { p: P; kit: PreparedKit } => Boolean(e.kit?.road));
   if (!roads.length) return [...placements];
-  const shapes = joinShapes(roads.map(({ p, kit }) => ({ kit, params: p.params, shape: p.shape })));
+  const shapes = joinShapes(roads.map(({ p, kit }) => ({ kit, params: p.params, shape: p.shape })), terrain);
   const made = new Map(roads.map(({ p }, i) => [p, shapes[i]]));
   return placements.map((p) => (made.has(p) && made.get(p) !== p.shape ? { ...p, shape: made.get(p)! } : p));
 }
