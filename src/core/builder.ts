@@ -211,8 +211,8 @@ export class Builder {
     return this.limits.maxVertices - this.vertices;
   }
 
-  /** Add a finished mesh; computes normals. `seams` are pairs of vertices that share their normal. */
-  mesh(data: MeshData, material: string, node: number, seams: [number, number][] = []): void {
+  /** Add a finished mesh; computes normals if none are given. `seams` are pairs of vertices that share their normal. */
+  mesh(data: MeshData, material: string, node: number, seams: [number, number][] = [], normals?: readonly number[]): void {
     if (data.indices.length === 0) return;
     if (data.count > this.room) {
       this.warn("limit-vertices", node, () => `more than ${this.limits.maxVertices} surface vertices`);
@@ -245,6 +245,7 @@ export class Builder {
     for (const [a, b] of seams) {
       for (let k = 0; k < 3; k++) n[a * 3 + k] = n[b * 3 + k] = n[a * 3 + k] + n[b * 3 + k];
     }
+    if (normals) for (let i = 0; i < n.length; i++) n[i] = normals[i];
     for (let i = 0; i < n.length; i += 3) {
       const l = Math.sqrt(n[i] * n[i] + n[i + 1] * n[i + 1] + n[i + 2] * n[i + 2]);
       if (l > 1e-12) {

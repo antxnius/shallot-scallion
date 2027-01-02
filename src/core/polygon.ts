@@ -317,3 +317,48 @@ export function triangulate(loops: Loop[], maxTriangles = 20000): Triangulation 
   }
   return { ...bands(loops, maxTriangles), crossing };
 }
+
+/** Halve long edges until none is longer than `size`. Returns null if that needs too many points. */
+export function refine(input: PolyPoint[], triangles: number[], size: number, maxPoints: number, charge: (points: number) => boolean): { points: PolyPoint[]; indices: number[] } | null {
+  const points = input.slice();
+  const indices: number[] = [];
+  const middle = new Map<number, number>();
+  const todo: number[] = [];
+  for (let i = triangles.length - 3; i >= 0; i -= 3) todo.push(triangles[i], triangles[i + 1], triangles[i + 2]);
+  while (todo.length) {
+    const c = todo.pop()!;
+    const b = todo.pop()!;
+    const a = todo.pop()!;
+    const tri = [a, b, c];
+    let longest = -1;
+    let most = size + 1e-9;
+    for (let k = 0; k < 3; k++) {
+      const p = points[tri[k]];
+      const q = points[tri[(k + 1) % 3]];
+      const d = hypot2(p[0] - q[0], p[1] - q[1]);
+      if (d > most) {
+        most = d;
+        longest = k;
+      }
+    }
+    if (longest < 0) {
+      indices.push(a, b, c);
+      continue;
+    }
+    const p = tri[longest];
+    const q = tri[(longest + 1) % 3];
+    const o = tri[(longest + 2) % 3];
+    // Both triangles at an edge find the same middle point, so no gaps appear.
+    const key = Math.min(p, q) * 4194304 + Math.max(p, q);
+    let m = middle.get(key);
+    if (m === undefined) {
+      if (points.length >= maxPoints || (points.length % 256 === 0 && !charge(256))) return null;
+      const u = points[p];
+      const v = points[q];
+      m = points.push([(u[0] + v[0]) / 2, (u[1] + v[1]) / 2, (u[2] + v[2]) / 2]) - 1;
+      middle.set(key, m);
+    }
+    todo.push(p, m, o, m, q, o);
+  }
+  return { points, indices };
+}

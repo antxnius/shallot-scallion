@@ -22,8 +22,42 @@ export type LineShape = {
   points: Vec3[];
   closed?: boolean;
   smooth?: boolean;
+  /**
+   * Wanted radius of the curve at every point in metres, 0 for a sharp corner. The line then consists of
+   * straight pieces and arcs that run into each other without a kink; an arc takes no more room than
+   * there is. Not together with `smooth`.
+   */
+  bends?: number[];
   /** `at` is the middle of the opening, measured horizontally from the start of the line. */
   openings?: LineOpening[];
+  /** Junctions with other roads. Worked out by joinRoads(), never drawn or stored in a project. */
+  joins?: LineJoin[];
+  /** Metres by which a short road is longer at its start and end, so that it reaches out of a junction. Also from joinRoads(). */
+  stretch?: [number, number];
+};
+
+/** One road where it leaves a junction. */
+export type RoadArm = {
+  /** Middle of the road at the edge of the junction. */
+  at: Vec3;
+  /** Horizontal direction [x, z] away from the junction. */
+  dir: [number, number];
+  /** Width of the carriageway. */
+  width: number;
+  /** Width of the pavements, seen along `dir`. 0 for none. */
+  left: number;
+  right: number;
+};
+
+/** A stretch of a road that belongs to a junction. Distances along the line, from the stretched start. */
+export type LineJoin = {
+  from: number;
+  /** On a closed line it may lie before `from`. */
+  to: number;
+  /** All roads of the junction, in turn around it. Only the one road that builds the junction has them. */
+  arms?: RoadArm[];
+  /** There is no clean junction here: this road gives way to another one. */
+  tight?: boolean;
 };
 
 /** x, y is the lower left corner, measured from the start of the wall. */
@@ -340,7 +374,37 @@ export type RoofNode = NodeBase & {
   walkable?: boolean;
 };
 
-export type Node = PartNode | GroupNode | ChoiceNode | RepeatNode | AlongNode | GridNode | ScatterNode | StackNode | StripNode | FillNode | RoofNode;
+export type RoadSurface = SurfaceLook & {
+  /** The first surface whose condition is not 0 is used. */
+  when?: Num;
+  /** Soft outer edge of this width where there is no pavement, instead of an upright one. */
+  fringe?: Num;
+};
+
+/**
+ * A road with kerbs, pavements, junctions and ends, along the whole line. It is the root of the kit or
+ * a direct child of the root group. Sizes and ends may only use parameters, so that other roads can
+ * find out how wide it is.
+ */
+export type RoadNode = { [K in Exclude<keyof NodeBase, "id">]?: undefined } & {
+  type: "road";
+  id?: string;
+  /** Width of the carriageway. */
+  width: Num;
+  /** Width of the pavements with their kerbs, 0 for none. */
+  left?: Num;
+  right?: Num;
+  surfaces: RoadSurface[];
+  pavement: SurfaceLook;
+  kerb: SurfaceLook;
+  /** Dashes along the middle. */
+  line?: SurfaceLook & { when?: Num };
+  /** "straight", "round" or "turn" for a turning place. Used where the road is not joined. */
+  start?: Num;
+  end?: Num;
+};
+
+export type Node = PartNode | GroupNode | ChoiceNode | RepeatNode | AlongNode | GridNode | ScatterNode | StackNode | StripNode | FillNode | RoofNode | RoadNode;
 export type NodeType = Node["type"];
 
 export type Kit = {
@@ -393,6 +457,7 @@ export type WarningCode =
   | "opening-cut"
   | "opening-overlap"
   | "opening-close"
+  | "road-tight"
   | "limit-instances"
   | "limit-vertices"
   | "limit-colliders"

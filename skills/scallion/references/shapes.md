@@ -23,6 +23,26 @@ Every example is one entry for `"structures"` in a `.scallion` file. Metres, Y u
   to corners. Roads and bridges need more at corners. If it is too little, `opening-close` names the gate and the distance.
 - Lines follow the ground and ignore the Y of their points. Only `footbridge` uses it.
 
+## Roads
+
+```json
+{ "name": "Main road", "kit": "town-road",
+  "shape": { "type": "line", "points": [[0, 0, 0], [30, 0, 0], [45, 0, 20]], "bends": [0, 15, 0] } }
+```
+
+```json
+{ "name": "Side road", "kit": "town-road", "params": { "surface": "setts", "width": 4, "end": "turn" },
+  "shape": { "type": "line", "points": [[15, 0, 0], [15, 0, -25]], "bends": [0, 0] } }
+```
+
+- `bends`: one radius in metres for **every** point, 0 for a sharp corner. The line is straight in between. It does not run
+  through a rounded point but cuts the corner. 8 to 20 looks good; what does not fit gets smaller by itself. Not with `smooth`.
+- Roads join by themselves: let one end on the middle line of another, or cross it. Nothing else is needed.
+- `width` is only the carriageway. A pavement of `pavementWidth` comes on each side (`pavement`: `auto`, `both`, `left`, `right`,
+  `none`; `auto` leaves it out on earth). A usual road is 8.5 m wide in all, so walls stay 4.5 m away from its middle.
+- Open ends: `start` and `end` are `straight`, `round` or `turn`, a turning place. Keep 7 m free around one.
+- `road-tight` means the angle is too sharp or two roads are too close: turn or move one of them.
+
 ## Face: walls of houses
 
 ```json

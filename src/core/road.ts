@@ -1,0 +1,369 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.1
+// Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
+
+// Shape of roads seen from above: cross-sections, corners and ends. Used both to find out where roads
+// join (src/project/roads.ts) and to build them (road-mesh.ts), so that both agree to the last digit.
+//
+// Places are [x, z]. "Right" is the right hand in the direction of travel: of +x it is +z.
+
+import type { Curve } from "./curve.ts";
+import { atan2Deg, clamp, cosDeg, hypot2, lerp, sinDeg, tanDeg } from "./dmath.ts";
+
+export type Flat = [number, number];
+
+/** A road cut off at a right angle, looking away from the junction or end it belongs to. */
+export interface Mouth {
+  x: number;
+  y: number;
+  z: number;
+  /** Direction away, length 1. */
+  dx: number;
+  dz: number;
+  /** Half the carriageway. */
+  half: number;
+  /** Pavements, seen along the direction. */
+  left: number;
+  right: number;
+}
+
+/** The way from one mouth to the next: kerb line and outer edge, point by point beside each other. */
+export interface Edge {
+  kerb: Flat[];
+  outer: Flat[];
+}
+
+/** Width of the kerb stones, part of the pavement. */
+export const KERB = 0.15;
+/** Half the width of the line in the middle. */
+export const LINE = 0.06;
+/** Longest edge across a road or along a corner. */
+export const LANE = 1.25;
+/** Bends need this much more radius than half the whole road; tighter ones are built like a corner. */
+const SPARE = 0.3;
+
+/** Above this angle between two roads the edge is a longer bend. */
+const SOFT = 120;
+
+/** Distances from the middle of the points across a carriageway. */
+export function laneOffsets(half: number): number[] {
+  if (half <= LINE * 2) return [-half, 0, half];
+  const n = Math.max(1, Math.ceil((half - LINE) / LANE - 1e-9));
+  const right = Array.from({ length: n + 1 }, (_, i) => (i === n ? half : LINE + ((half - LINE) * i) / n));
+  return [...right.map((v) => -v).reverse(), ...right];
+}
+
+/** Pieces across the paved part of a pavement. */
+export const pavePieces = (width: number): number => Math.max(1, Math.ceil((width - KERB) / LANE - 1e-9));
+
+export const mouthPoint = (m: Mouth, offset: number): Flat => [m.x - m.dz * offset, m.z + m.dx * offset];
+
+/** How far the lines through p and q, going against their directions, are from where they meet. */
+function meet(p: Flat, d: Flat, q: Flat, e: Flat): [number, number] | null {
+  const det = d[0] * e[1] - d[1] * e[0];
+  if (Math.abs(det) < 0.01) return null;
+  const x = p[0] - q[0];
+  const z = p[1] - q[1];
+  // p - d a = q - e b
+  return [(x * e[1] - z * e[0]) / det, (x * d[1] - z * d[0]) / det];
+}
+
+const back = (p: Flat, d: Flat, l: number): Flat => [p[0] - d[0] * l, p[1] - d[1] * l];
+const apart = (a: Flat, b: Flat): number => hypot2(a[0] - b[0], a[1] - b[1]);
+
+/** Radius a kerb should have where two roads with these pavements meet. */
+export const cornerRadius = (pavement: number): number => 2 + pavement;
+
+/** The edge between two mouths, and what it lacks. */
+export interface Corner {
+  edge: Edge;
+  /** Metres by which a and b have to be cut off further out, 0 if the corner is clean and round enough. */
+  lack: [number, number];
+}
+
+/**
+ * Kerb and outer edge from the right side of `a`, past the junction, to the left side of `b`. `gap` is
+ * the angle from a to b towards the right, in degrees. `level` is the part of the wanted radius that has
+ * to be reached; with `build` off only `lack` is worked out.
+ */
+export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, level = 1, build = true): Corner {
+  const d: Flat = [a.dx, a.dz];
+  const e: Flat = [b.dx, b.dz];
+  const p = mouthPoint(a, a.half);
+  const q = mouthPoint(b, -b.half);
+  const p2 = mouthPoint(a, a.half + a.right);
+  const q2 = mouthPoint(b, -b.half - b.left);
+  const inner = gap < 180;
+  const wide = Math.max(a.right, b.left);
+  const cos = clamp(d[0] * e[0] + d[1] * e[1], -1, 1);
+  const tan = cos > -0.9999999 ? Math.sqrt(Math.max(0, 1 - cos) / (1 + cos)) : 1e9;
+  // Between roads at a sharp angle a large radius would begin far away.
+  const wanted = radius ?? (inner ? cornerRadius(wide) * Math.min(1, 1.5 * tan) : cornerRadius(wide) + a.half + b.half);
+  const k = meet(p, d, q, e);
+  const o = meet(p2, d, q2, e);
+  // Side by side without touching, each seen from the other one.
+  const free = (q2[0] - p2[0]) * -d[1] + (q2[1] - p2[1]) * d[0] > 0.04 && (p2[0] - q2[0]) * e[1] - (p2[1] - q2[1]) * e[0] > 0.04;
+  const reach = (k ? Math.max(k[0], k[1]) : Infinity) < 4 * apart(p, q) + 1;
+  const lack: [number, number] = [0, 0];
+  if (k && o && inner && reach) {
+    const t = (wanted * level) / Math.max(tan, 1e-9) + 0.01;
+    for (const i of [0, 1] as const) lack[i] = Math.max(0, t - k[i], 0.02 - o[i]);
+    if (!free && lack[0] + lack[1] === 0) lack[0] = lack[1] = 0.25;
+  }
+  if (k && o && reach && Math.min(...k, ...o) > 0.01) {
+    if (!build) return { edge: { kerb: [], outer: [] }, lack };
+    const most = Math.min(k[0], k[1]);
+    // Where a road goes on almost straight the edge is a long soft bend.
+    const usual = wanted / Math.max(tan, 1e-9);
+    const t = Math.min(radius === undefined && inner && gap > SOFT ? Math.max(usual, 6) : usual, most);
+    const [x, x2] = [back(p, d, k[0]), back(p2, d, o[0])];
+    const on = (c: Flat, v: Flat, l: number): Flat => [c[0] + v[0] * l, c[1] + v[1] * l];
+    const [t1, t2] = [on(x, d, t), on(x, e, t)];
+    // The outer arc begins beside the kerb arc, on the side with less room.
+    const t3 = clamp(Math.min((t1[0] - x2[0]) * d[0] + (t1[1] - x2[1]) * d[1], (t2[0] - x2[0]) * e[0] + (t2[1] - x2[1]) * e[1]), 0.01, Math.min(o[0], o[1]));
+    const [o1, o2] = [on(x2, d, t3), on(x2, e, t3)];
+    const turn = 180 - (inner ? gap : 360 - gap);
+    const arc = Math.max(1, Math.ceil(turn / 10), Math.ceil((Math.max(t, t3) * tan * turn) / 57.3 / LANE));
+    const lead = (u: Flat, v: Flat, u2: Flat, v2: Flat): number => Math.ceil(Math.max(apart(u, v), apart(u2, v2)) / LANE - 1e-6);
+    const [n1, n2] = [lead(p, t1, p2, o1), lead(t2, q, o2, q2)];
+    const path = (from: Flat, a1: Flat, a2: Flat, to: Flat, r: number): Flat[] => {
+      const out: Flat[] = [];
+      for (let i = 0; i < n1; i++) out.push([lerp(from[0], a1[0], i / n1), lerp(from[1], a1[1], i / n1)]);
+      const side: Flat = inner ? [-d[1], d[0]] : [d[1], -d[0]];
+      for (let i = 0; i <= arc; i++) {
+        if (i === arc) out.push(a2);
+        else {
+          const c = cosDeg((turn * i) / arc);
+          const s = sinDeg((turn * i) / arc);
+          out.push([a1[0] + r * (-s * d[0] + (1 - c) * side[0]), a1[1] + r * (-s * d[1] + (1 - c) * side[1])]);
+        }
+      }
+      for (let i = 1; i <= n2; i++) out.push([lerp(a2[0], to[0], i / n2), lerp(a2[1], to[1], i / n2)]);
+      return out;
+    };
+    return { edge: { kerb: path(p, t1, t2, q, t * tan), outer: path(p2, o1, o2, q2, t3 * tan) }, lack };
+  }
+  // No corner in front of both: a soft curve that leaves each road in its own direction.
+  const turn = Math.min(180, Math.abs(180 - gap));
+  const handle = turn < 1 ? 1 / 3 : ((2 / 3) * tanDeg(turn / 4)) / sinDeg(turn / 2);
+  const long = Math.max(apart(p, q), apart(p2, q2));
+  const n = clamp(Math.ceil((long * (1 + turn / 300)) / LANE), turn < 1 ? 1 : 6, 40);
+  const soft = (from: Flat, to: Flat): Flat[] => {
+    const h = apart(from, to) * handle;
+    const [c1, c2] = [back(from, d, h), back(to, e, h)];
+    return Array.from({ length: n + 1 }, (_, i): Flat => {
+      const t = i / n;
+      const s = 1 - t;
+      const [w0, w1, w2, w3] = [s * s * s, 3 * s * s * t, 3 * s * t * t, t * t * t];
+      return [w0 * from[0] + w1 * c1[0] + w2 * c2[0] + w3 * to[0], w0 * from[1] + w1 * c1[1] + w2 * c2[1] + w3 * to[1]];
+    });
+  };
+  // Straight on, but not in line: there has to be room for the shift.
+  const ahead = (p[0] - q[0]) * d[0] + (p[1] - q[1]) * d[1];
+  const shift = Math.max(Math.abs((q[0] - p[0]) * -d[1] + (q[1] - p[1]) * d[0]), Math.abs((q2[0] - p2[0]) * -d[1] + (q2[1] - p2[1]) * d[0]));
+  const clean = gap < 150 ? free && !k : ahead > 0.2 && ahead >= 3 * shift * (1 - Math.min(1, turn / 30));
+  if (!clean) for (const i of [0, 1]) lack[i] = Math.max(lack[i], 0.25);
+  return { edge: build ? { kerb: soft(p, q), outer: soft(p2, q2) } : { kerb: [], outer: [] }, lack };
+}
+
+/**
+ * Angles between mouths that follow each other towards the right, in degrees. Together they are always
+ * one full turn: of roads side by side that come closer to each other the angle is below 0.
+ */
+export function gapsOf(mouths: readonly Mouth[], angle: (x: number, z: number) => number): number[] {
+  const turns = mouths.map((m) => angle(m.dx, m.dz));
+  const gaps = mouths.map((_, i) => {
+    const g = turns[(i + 1) % turns.length] - turns[i];
+    return g <= 0 ? g + 360 : g;
+  });
+  for (let sum = gaps.reduce((a, b) => a + b, 0); sum > 361; sum -= 360) gaps[gaps.indexOf(Math.max(...gaps))] -= 360;
+  return gaps;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cross-sections
+
+export interface Section {
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dz: number;
+}
+
+/** A corner that is too tight for cross-sections; from..to is built in one piece. */
+export interface Tight {
+  from: number;
+  to: number;
+  /** Degrees, positive to the right. */
+  turn: number;
+  radius: number;
+  /** There was not enough room for it. */
+  crowded: boolean;
+}
+
+/** The middle line of a road. Beyond open ends it goes straight on. */
+export class RoadLine {
+  readonly curve: Curve;
+  readonly total: number;
+  readonly closed: boolean;
+  readonly corners: readonly Tight[];
+
+  constructor(curve: Curve, side: number) {
+    this.curve = curve;
+    this.total = curve.total;
+    this.closed = curve.closed;
+    const corners: Tight[] = [];
+    for (const b of curve.bends ?? plainBends(curve)) {
+      if (Math.abs(b.turn) < 1 || b.radius >= side + SPARE) continue;
+      const extra = Math.max(0, Math.min(40, side * tanDeg(Math.min(160, Math.abs(b.turn)) / 2)) + 0.05 - b.tangent);
+      const from = curve.at[b.from] - extra - (b.to < b.from ? curve.total : 0);
+      corners.push({ from, to: curve.at[b.to] + extra, turn: b.turn, radius: b.radius, crowded: Math.abs(b.turn) > 160 });
+    }
+    corners.sort((a, b) => a.from - b.from);
+    corners.forEach((c, i) => {
+      const last = i > 0 ? corners[i - 1] : null;
+      if (last && c.from < last.to + 0.02) {
+        const middle = (Math.max(c.from, last.from) + Math.min(last.to, c.to)) / 2;
+        last.to = middle - 0.01;
+        c.from = middle + 0.01;
+        last.crowded = c.crowded = true;
+      }
+      if (!this.closed && (c.from < 0.02 || c.to > this.total - 0.02)) {
+        c.from = Math.max(0.02, c.from);
+        c.to = Math.min(this.total - 0.02, c.to);
+        c.crowded = true;
+      }
+    });
+    if (this.closed && corners.length > 1) {
+      const [first, last] = [corners[0], corners[corners.length - 1]];
+      if (last.to - this.total > first.from - 0.02) {
+        const middle = (last.to - this.total + first.from) / 2;
+        last.to = middle + this.total - 0.01;
+        first.from = middle + 0.01;
+        last.crowded = first.crowded = true;
+      }
+    }
+    this.corners = corners.filter((c) => c.to > c.from);
+  }
+
+  /** Distance along a closed line, brought into its length. */
+  wrap(s: number): number {
+    return this.closed ? s - this.total * Math.floor(s / this.total) : s;
+  }
+
+  section(at: number): Section {
+    const c = this.curve;
+    const s = this.wrap(at);
+    let lo = 0;
+    let hi = c.dirs.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (c.at[mid] <= s) lo = mid;
+      else hi = mid - 1;
+    }
+    const [a, b] = [c.points[lo], c.points[lo + 1]];
+    const l = c.at[lo + 1] - c.at[lo];
+    const [dx, dz] = c.dirs[lo];
+    // Straight on beyond the ends, at the same height.
+    const u = l > 0 ? (s - c.at[lo]) / l : 0;
+    const v = clamp(u, 0, 1);
+    const out = { x: a[0] + (b[0] - a[0]) * u, y: lerp(a[1], b[1], v), z: a[2] + (b[2] - a[2]) * u, dx, dz };
+    const [ta, tb] = [c.tangents?.[lo], c.tangents?.[lo + 1]];
+    if (ta && tb) {
+      const [x, z] = [lerp(ta[0], tb[0], v), lerp(ta[1], tb[1], v)];
+      const k = hypot2(x, z);
+      if (k > 0.1) [out.dx, out.dz] = [x / k, z / k];
+    }
+    return out;
+  }
+
+  /** The road at `s`, looking along (1) or against (-1) the line. */
+  mouth(s: number, way: 1 | -1, half: number, left: number, right: number): Mouth {
+    const p = this.section(s);
+    return { x: p.x, y: p.y, z: p.z, dx: p.dx * way, dz: p.dz * way, half, left: way > 0 ? left : right, right: way > 0 ? right : left };
+  }
+
+  /** The nearest place from `s` in direction `way` that does not lie in a tight corner. */
+  clear(s: number, way: 1 | -1): number {
+    const w = this.wrap(s);
+    for (let i = 0; i < this.corners.length; i++) {
+      const c = this.corners[way > 0 ? i : this.corners.length - 1 - i];
+      for (const k of this.closed ? [0, this.total, -this.total] : [0]) {
+        if (w > c.from + k - 0.02 && w < c.to + k + 0.02) return s + (way > 0 ? c.to + k + 0.02 - w : c.from + k - 0.02 - w);
+      }
+    }
+    return s;
+  }
+}
+
+/** Corners of a line that was drawn without bends. */
+function plainBends(c: Curve): { from: number; to: number; turn: number; radius: number; tangent: number }[] {
+  const out: { from: number; to: number; turn: number; radius: number; tangent: number }[] = [];
+  const n = c.dirs.length;
+  for (let i = c.closed ? 0 : 1; i < n; i++) {
+    const [a, b] = [c.dirs[(i + n - 1) % n], c.dirs[i]];
+    const cos = a[0] * b[0] + a[1] * b[1];
+    const sin = a[0] * b[1] - a[1] * b[0];
+    // Small steps of a soft curve are no corners.
+    if (c.smooth && cos > 0.9) continue;
+    if (cos > 0.9998) continue;
+    out.push({ from: i, to: i, turn: atan2Deg(sin, cos), radius: 0, tangent: 0 });
+  }
+  return out;
+}
+
+
+
+
+// ---------------------------------------------------------------------------------------------
+// Ends
+
+export type EndStyle = "straight" | "round" | "turn";
+
+/** Radius of the turning place at the end of a road. */
+export const turnRadius = (half: number): number => Math.max(5, half * 2.2);
+
+/** How much of the road an end takes, measured back from its last point. */
+export function endLength(style: EndStyle, half: number, pavement: number): number {
+  if (style === "straight") return 0;
+  if (style === "round") return half;
+  const r = turnRadius(half);
+  const f = Math.max(3, pavement + 1);
+  return Math.sqrt((r + f) * (r + f) - (half + f) * (half + f));
+}
+
+/** Kerb and outer edge around an end, from the right side of the mouth to its left. The mouth looks back along the road. */
+export function endEdge(m: Mouth, style: EndStyle): Edge {
+  // Seen from the mouth: u away from the road, v to its right side.
+  const at = (u: number, v: number): Flat => [m.x - m.dx * u - m.dz * v, m.z - m.dz * u + m.dx * v];
+  const line: { u: number; v: number; nu: number; nv: number }[] = [];
+  const w = m.half;
+  const arc = (cu: number, cv: number, r: number, from: number, to: number, out: number, skip: boolean): void => {
+    const n = Math.max(3, Math.ceil(Math.abs(to - from) / 10), Math.ceil((Math.abs(to - from) * r) / 57.3 / LANE));
+    for (let i = skip ? 1 : 0; i <= n; i++) {
+      const a = lerp(from, to, i / n);
+      const [c, s] = [cosDeg(a), sinDeg(a)];
+      line.push({ u: cu + r * c, v: cv + r * s, nu: c * out, nv: s * out });
+    }
+  };
+  if (style === "turn") {
+    const r = turnRadius(w);
+    const f = Math.max(3, Math.max(m.left, m.right) + 1);
+    const away = endLength("turn", w, Math.max(m.left, m.right));
+    // From the edge of the road in a bend outwards, around the place and back.
+    const a = atan2Deg(w + f, away);
+    arc(0, w + f, f, -90, -a, -1, false);
+    arc(away, 0, r, 180 - a, a - 180, 1, true);
+    arc(0, -w - f, f, a, 90, -1, true);
+  } else arc(0, 0, w, 90, -90, 1, false);
+  const steps = [0];
+  for (let i = 1; i < line.length; i++) steps.push(steps[i - 1] + hypot2(line[i].u - line[i - 1].u, line[i].v - line[i - 1].v));
+  const total = steps[steps.length - 1] || 1;
+  const kerb = line.map((p) => at(p.u, p.v));
+  const outer = line.map((p, i) => {
+    const t = steps[i] / total;
+    const width = lerp(m.right, m.left, t * t * (3 - 2 * t));
+    return at(p.u + p.nu * width, p.v + p.nv * width);
+  });
+  return { kerb, outer };
+}

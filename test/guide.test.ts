@@ -36,7 +36,7 @@ function run(...args: string[]): { code: number; out: string; err: string } {
 
 test("every example of the guide is built without a warning or a hint", () => {
   const examples = pages.flatMap((page) => blocksOf(textOf(page), "json").map((text) => ({ page, data: JSON.parse(text) })));
-  assert.equal(examples.length, 6);
+  assert.equal(examples.length, 8);
   const shapes = new Set<string>();
   for (const [i, { page, data }] of examples.entries()) {
     const project = data.structures ? data : { format: "scallion-project", structures: [data] };

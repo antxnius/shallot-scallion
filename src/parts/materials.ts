@@ -24,7 +24,9 @@ export type MaterialName =
   | "gravel"
   | "soil"
   | "mud"
-  | "water";
+  | "water"
+  | "asphalt"
+  | "paving";
 
 export type Material = {
   id: MaterialName;
@@ -237,6 +239,26 @@ const recipes: Record<MaterialName, Recipe> = {
     shades: [[52, 82, 88], [62, 95, 100], [74, 108, 112], [92, 126, 128], [128, 158, 156]],
     // Ripples run along v, the direction of a strip.
     pattern: (x, y, k) => 0.7 * smooth(k, x, y, 4, 16) + 0.3 * smooth(k + 1, x, y, 2, 8),
+  },
+  asphalt: {
+    name: { en: "Asphalt", de: "Asphalt" },
+    roughness: 1,
+    tile: 3,
+    shades: [[76, 74, 72], [83, 81, 78], [89, 87, 84], [95, 93, 89], [102, 99, 95]],
+    pattern: ground,
+  },
+  paving: {
+    name: { en: "Paving slabs", de: "Gehwegplatten" },
+    roughness: 1,
+    tile: 2,
+    shades: [[132, 126, 115], [156, 150, 138], [165, 159, 147], [173, 167, 155], [181, 175, 163]],
+    // Slabs of 16 pixels, every second row is shifted by half a slab. No joint lies on the edge of the picture.
+    pattern: (x, y, k) => {
+      const row = wrap(y + 8, S) >> 4;
+      const at = wrap(x + 4 + (row & 1) * 8, S);
+      if (y % 16 === 8 || at % 16 === 0) return 0;
+      return 0.3 + 0.5 * noise(k, at >> 4, row) + 0.2 * noise(k + 1, x >> 1, y >> 1);
+    },
   },
 };
 

@@ -28,9 +28,9 @@ function* settings(kit: Kit): Generator<Params> {
 
 const describe = (l: Layout): string => l.warnings.map((w) => `${w.code} ${w.node}: ${w.message}`).join("\n");
 
-test("all 13 line kits are valid plain JSON with texts in both languages", () => {
-  assert.equal(lineKits.length, 13);
-  assert.equal(new Set(lineKits.map((k) => k.id)).size, 13);
+test("all 14 line kits are valid plain JSON with texts in both languages", () => {
+  assert.equal(lineKits.length, 14);
+  assert.equal(new Set(lineKits.map((k) => k.id)).size, 14);
   for (const kit of lineKits) {
     const result = validateKit(JSON.parse(JSON.stringify(kit)));
     assert.ok(result.ok, `${kit.id}: ${JSON.stringify(result)}`);
@@ -67,7 +67,9 @@ test("no warnings and nothing stretched, for many lengths and settings", () => {
 
 test("closed loops, corners and curves work", () => {
   for (const kit of lineKits) {
-    for (const shape of [line([[0, 0, 0], [8, 0, 0], [8, 0, 6], [0, 0, 6]], { closed: true }), line([[0, 0, 0], [8, 0, 1], [15, 0, 8]], { smooth: true })]) {
+    // A road with pavements is wider than such a small yard.
+    const k = kit.id === "town-road" ? 2.5 : 1;
+    for (const shape of [line([[0, 0, 0], [8 * k, 0, 0], [8 * k, 0, 6 * k], [0, 0, 6 * k]], { closed: true }), line([[0, 0, 0], [8, 0, 1], [15, 0, 8]], { smooth: true })]) {
       const l = generate(kit, shape, { seed: 1, terrain: hill });
       assert.equal(describe(l), "", kit.id);
       assert.ok(l.stats.instances > 0);
@@ -122,6 +124,7 @@ test("the results are pinned", () => {
   assert.deepEqual(actual, {
     "cobbled-street 1.0.0": "9ee9c8685c233502",
     "corduroy-road 1.0.0": "5b155d324998b2ec",
+    "town-road 1.0.0": "d4aafc195ac7f214",
     "dirt-path 1.0.0": "ecb11b16bf330c31",
     "dry-stone-wall 1.0.0": "e7960feb28d2cfbf",
     "footbridge 1.0.0": "48dacbfcb939eb70",

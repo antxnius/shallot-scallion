@@ -152,3 +152,5 @@ Also for `strip`, `fill` and roof `surface`. There `uv` sets the metres per tile
 | `soil` | 2 | Tilled soil. |
 | `mud` | 2 | Mud. |
 | `water` | 3 | Water. Opacity 0.85 |
+| `asphalt` | 3 | Asphalt. |
+| `paving` | 2 | Paving slabs. |

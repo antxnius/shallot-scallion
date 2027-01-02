@@ -15,6 +15,7 @@ const WORDS: Record<WarningCode, Key> = {
   "skipped-part": "w_skipped",
   spacing: "w_spacing",
   "sharp-corner": "w_corner",
+  "road-tight": "w_road",
   expression: "w_expression",
   "density-reduced": "w_density",
   "param-adjusted": "w_param",

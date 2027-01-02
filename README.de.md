@@ -29,7 +29,7 @@ und bisher sehen alle Bausätze mittelalterlich aus.
 
 ## Was drin ist
 
-- 28 Bausätze, vom Trampelpfad bis zum Satteldach. Ob sie historisch stimmen, hat niemand geprüft.
+- 29 Bausätze, vom Trampelpfad über Straßen mit Gehweg, die sich von selbst verbinden, bis zum Satteldach. Ob sie historisch stimmen, hat niemand geprüft.
 - Wird ein Zaun länger, kommen Teile dazu. Gestreckt werden sie nur so weit, wie der Bausatz es erlaubt.
 - Aus denselben Angaben entsteht immer dasselbe Bauwerk. In einem Mehrspieler-Spiel muss man deshalb nur Bausatz, Form,
   Einstellungen und Startzahl verschicken.

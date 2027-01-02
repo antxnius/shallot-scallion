@@ -306,6 +306,7 @@ const TEXT = {
   w_cut: ["Eine Öffnung ragt über das Bauwerk hinaus und wurde abgeschnitten. Schieb sie weiter hinein oder mach sie kleiner.", "An opening sticks out of the structure and was cut off. Move it further in or make it smaller."],
   w_overlap: ["Zwei Öffnungen kommen sich in die Quere. Schieb sie auseinander.", "Two openings get in each other's way. Move them apart."],
   w_close: ["Eine Öffnung sitzt zu nah am Rand, an einer Ecke oder an einer anderen. Lass etwas mehr Platz.", "An opening is too close to the edge, to a corner or to another one. Leave a little more room."],
+  w_road: ["Hier treffen sich zwei Straßen zu spitz oder liegen zu dicht beieinander. Diese hört deshalb vorher auf. Zieh sie weiter auseinander.", "Two roads meet at too sharp an angle here or lie too close together, so this one stops before. Move them further apart."],
   w_limit: ["Das ist sehr groß. Ein Teil fehlt, damit alles flüssig bleibt. Teile es in mehrere Stücke.", "This is very large. Part of it is missing to keep things smooth. Split it into several pieces."],
   w_failed: ["Das lässt sich so nicht bauen.", "This cannot be built like that."],
   w_kit: ["Der Bausatz dazu fehlt.", "The kit for it is missing."],
