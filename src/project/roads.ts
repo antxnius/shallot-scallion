@@ -10,8 +10,8 @@ import { resolveParams } from "../core/params.ts";
 import { fillLoop } from "../core/road-mesh.ts";
 import { endStyle, roadLine, roadSize } from "../core/road-kit.ts";
 import type { RoadSize } from "../core/road-kit.ts";
-import { UNKNOWN, bayCorners, cornerAt, edgesOf, endLength, gapsOf, laneOffsets, mouthPoint, turnRadius } from "../core/road.ts";
-import type { Flat, Lead, Mouth, RoadLine, Section } from "../core/road.ts";
+import { UNKNOWN, bayCorners, cornerAt, edgesOf, endLength, gapsOf, innerGap, laneOffsets, mouthPoint, turnRadius } from "../core/road.ts";
+import type { Flat, Lead, Mouth, RoadLine, Section, Tight } from "../core/road.ts";
 import { MAX_ARMS, MAX_LEAD, validateShape } from "../core/shape.ts";
 import type { LineJoin, LineShape, Params, Placement, RoadArm, Shape, Terrain } from "../core/types.ts";
 import type { PreparedKit } from "../core/validate.ts";
@@ -494,32 +494,69 @@ class Solver {
     return `${roads.join()};${j.arms.map((a) => `${j.passes.indexOf(a.pass)}${a.way > 0 ? "+" : "-"}`).join("")};${j.shared ? 1 : 0}${j.crowded ? 1 : 0}${j.plain ? 1 : 0};${j.meets.map((m) => m.passes.map((p) => `${p.road.index} ${p.lo}`).join()).join("|")}`;
   }
 
+  /**
+   * The nearest place further out where a corner on the right (1) or left side (-1) of an arm may begin.
+   * Around the outside of a tight one that can also be right before it or in its bend, as the edge follows
+   * the road there.
+   */
+  private begin({ pass, way, s }: Arm, v: number, side: 1 | -1): number {
+    const { line } = pass.road;
+    const at = s + way * v;
+    const c = line.cornerOf(at);
+    if (c && roundable(c) && c.turn * way * side < 0 && (c.radius > 0 || (way > 0 ? at < c.first - 0.1 : at > c.last + 0.1))) return v;
+    return (line.clear(at, way) - s) * way;
+  }
+
   /** The arms cut off like this, with the way from there to where their corners begin. */
   private lay(j: Junction, { at, left, right, bays, parts }: Cuts): Mouth[] {
-    const rows = (stops: number[], row: (t: number) => Lead[number]): Lead => {
+    /** Around tight corners on the way the edge has cross-sections of its own, and none of the usual ones. */
+    const around = (arm: Arm, side: 1 | -1, from: number, to: number, width: (t: number) => number): { stops: number[]; fixed: Map<number, Lead> } => {
+      const { line, size } = arm.pass.road;
+      const stops = [from, ...line.between(arm.s + arm.way * from, arm.s + arm.way * to).map((s) => (s - arm.s) * arm.way), to];
+      const fixed = new Map<number, Lead>();
+      const special = (c: Tight): boolean => roundable(c) && (c.radius <= 0 || c.turn * arm.way * side > 0);
+      for (const t of stops.slice(1, -1)) {
+        const c = line.cornerOf(arm.s + arm.way * t);
+        if (!c || !special(c)) continue;
+        const [a, b] = [(c.from - arm.s) * arm.way, (c.to - arm.s) * arm.way];
+        const middle = (a + b) / 2;
+        if (!fixed.has(middle)) fixed.set(middle, line.round(c, -arm.way as 1 | -1, -side as 1 | -1, size.half, Math.min(width(a), width(b))).map(([x, z, dx, dz, w]) => [x, z, -dx, -dz, w]));
+      }
+      // On the outside the usual ones go on up to the bend itself.
+      const inside = (t: number): boolean => {
+        const c = line.cornerOf(arm.s + arm.way * t);
+        if (!c || !special(c)) return false;
+        const at = arm.s + arm.way * t;
+        return c.turn * arm.way * side > 0 ? at > c.from + 1e-3 && at < c.to - 1e-3 : at > c.first - 0.02 && at < c.last + 0.02;
+      };
+      return { stops: [from, ...[...stops.slice(1, -1).filter((t) => !inside(t)), ...fixed.keys()].sort((p, q) => q - p), to], fixed };
+    };
+    const rows = (stops: number[], row: (t: number) => Lead[number], fixed?: ReadonlyMap<number, Lead>): Lead => {
       // Pavements may change their width on the way.
       if (j.shared || j.crowded) {
         stops = stops.flatMap((t, n) => {
-          const parts = n ? Math.ceil(Math.abs(stops[n - 1] - t) / 2) : 1;
-          return Array.from({ length: parts }, (_, u) => (n ? lerp(stops[n - 1], t, (u + 1) / parts) : t));
+          const parts = n && !fixed?.has(t) && !fixed?.has(stops[n - 1]) ? Math.ceil(Math.abs(stops[n - 1] - t) / 2) : 1;
+          return Array.from({ length: parts }, (_, u) => (u + 1 < parts ? lerp(stops[n - 1], t, (u + 1) / parts) : t));
         });
       }
-      const every = Math.ceil((stops.length - 1) / (MAX_LEAD - 1));
+      // Those around corners are needed all.
+      const own = fixed ? [...fixed.values()].reduce((sum, list) => sum + list.length, 0) : 0;
+      const every = Math.ceil((stops.length - 1 - (fixed?.size ?? 0)) / Math.max(1, MAX_LEAD - 1 - own));
       this.charge(stops.length * 2);
-      return stops.filter((_, n) => n === 0 || (stops.length - 1 - n) % every === 0).map(row);
+      return stops.filter((t, n) => n === 0 || fixed?.has(t) || (stops.length - 1 - n) % every === 0).flatMap((t) => fixed?.get(t) ?? [row(t)]);
     };
     return j.arms.map((arm, i) => {
-      const { line } = arm.pass.road;
       const last = (i + at.length - 1) % at.length;
       const [l, r] = [parts[last], parts[i]];
       const place = (t: number): Mouth => scaled(this.place(j, arm, t), l, r);
       const lead = (to: number, side: 1 | -1): Lead | undefined => {
         if (at[i] - to < 0.01) return undefined;
-        const stops = [at[i], ...line.between(arm.s + arm.way * at[i], arm.s + arm.way * to).map((s) => (s - arm.s) * arm.way), to];
+        const width = (t: number): number => (side > 0 ? place(t).right : place(t).left);
+        const { stops, fixed } = around(arm, side, at[i], to, width);
         return rows(stops, (t) => {
           const p = place(t);
           return [p.x, p.z, p.dx, p.dz, side > 0 ? p.right : p.left];
-        }).slice(1);
+        }, fixed).slice(1);
       };
       const [inLeft, inRight] = [lead(left[i], -1), lead(right[i], 1)];
       const b = bays[i];
@@ -556,7 +593,7 @@ class Solver {
     return best;
   }
 
-  /** Two arms that follow each other leave the same side of a third road. */
+  /** Two arms that follow each other leave the same side of a third road, or one of them its end. */
   private bayOf(j: Junction, a: Arm, b: Arm): Bay | null {
     if (a.pass === b.pass) return null;
     for (const pass of j.passes) {
@@ -565,12 +602,13 @@ class Solver {
       const [from, to] = ends;
       if (from === null || to === null || Math.abs(to - from) < 1 || pass.road.line.turns(from, to)) continue;
       const way = to > from ? 1 : -1;
-      // Both on the left, looking from one to the other.
-      const left = [a, b].every((arm, i) => {
+      // Both on the left, looking from one to the other. Around its end the edge gets there from everywhere.
+      const left = [a, b].map((arm, i) => {
         const [m, n] = [pass.road.line.section(ends[i]!), arm.pass.road.line.section(arm.s)];
         return (m.dx * n.dz - m.dz * n.dx) * way * arm.way < -0.2;
       });
-      if (!left) continue;
+      const end = ends.map((s) => (pass.first && s! < pass.lo + 1) || (pass.last && s! > pass.hi - 1));
+      if (!left.every((v, i) => v || end[i])) continue;
       // Where their kerbs meet before they reach it, or hardly inside, they have a corner of their own.
       const [p, q] = [a, b].map((arm, i) => {
         const m = arm.pass.road.line.mouth(arm.s, arm.way, arm.pass.road.size.half, 0, 0);
@@ -580,7 +618,7 @@ class Solver {
       const t = Math.abs(det) < 1e-6 ? -Infinity : ((q.at[0] - p.at[0]) * q.m.dz - (q.at[1] - p.at[1]) * q.m.dx) / det;
       const c = pass.road.line.section((from + to) / 2);
       const off = (c.dz * (p.at[0] + p.m.dx * t - c.x) - c.dx * (p.at[1] + p.m.dz * t - c.z)) * way;
-      if (t > -Infinity && off > pass.road.size.half - 1 && off < MAX_CUT) continue;
+      if (left[0] && left[1] && t > -Infinity && off > pass.road.size.half - 1 && off < MAX_CUT) continue;
       return { pass, way, ends: [from, to], from: from + way * 0.05, to: to - way * 0.05 };
     }
     return null;
@@ -632,10 +670,10 @@ class Solver {
         // Never in the middle of a tight corner, and none between the two sides.
         const clear = (v: number): number => (a.pass.road.line.clear(a.s + a.way * v, a.way) - a.s) * a.way;
         const last = (i + n - 1) % n;
-        if (!whole[i]) right[i] = clear(right[i]);
-        if (!whole[last]) left[i] = clear(left[i]);
+        if (!whole[i]) right[i] = this.begin(a, right[i], 1);
+        if (!whole[last]) left[i] = this.begin(a, left[i], -1);
         const most = clear(Math.max(0.05, left[i], right[i], low[i]));
-        for (const [list, fixed] of [[right, whole[i]], [left, whole[last]]] as const) if (!fixed && most - list[i] > 0.01 && (j.plain || a.pass.road.line.turns(a.s + a.way * list[i], a.s + a.way * most))) list[i] = most;
+        for (const [list, fixed] of [[right, whole[i]], [left, whole[last]]] as const) if (!fixed && most - list[i] > 0.01 && (j.plain || a.pass.road.line.turns(a.s + a.way * list[i], a.s + a.way * most, (c) => !roundable(c)))) list[i] = most;
         return most;
       });
       if (Math.max(...at) > (j.shared ? MAX_CUT_SHARED : MAX_CUT)) return null;
@@ -658,7 +696,7 @@ class Solver {
             const m = this.inBay(j, bay, s, parts[i]);
             return [m.x, m.z, m.dx, m.dz, m.left];
           };
-          const [c1, c2] = bayCorners(p, q, bay.pass.road.size.half, row(bay.from), row(bay.to), level, false);
+          const [c1, c2] = bayCorners(p, q, innerGap(mouths, i, gaps), bay.pass.road.size.half, row(bay.from), row(bay.to), level, false);
           more = [c1.lack[0], c2.lack[1]];
           const grow = (v: number): number => (v <= 0 ? 0 : Math.min(2, Math.max(0.02, v)));
           bay.from += bay.way * grow(c1.lack[1]);
@@ -1131,7 +1169,6 @@ class Solver {
     for (const p of j.passes) {
       const at = (way: 1 | -1): number => j.arms.findIndex((a) => a.pass === p && a.way === way);
       const [a, b] = [at(-1), at(1)];
-      // So much of the road disappears in the junction that it has to be said.
       const { total } = p.road.line;
       if (p.blind) {
         // As far as it would lie on the junction. Further on it gives way to the road that is there.
@@ -1155,8 +1192,6 @@ class Solver {
         });
         continue;
       }
-      if (a < 0 && p.lo > p.road.size.side * 1.5) p.road.cuts.push({ from: -Infinity, to: 0, join: { from: 0, to: 0, tight: true } });
-      if (b < 0 && total - p.hi > p.road.size.side * 1.5) p.road.cuts.push({ from: total, to: Infinity, join: { from: 0, to: 0, tight: true } });
       p.road.cuts.push({
         from: a < 0 ? -Infinity : p.lo - j.cuts.at[a],
         to: b < 0 ? Infinity : p.hi + j.cuts.at[b],
@@ -1578,7 +1613,7 @@ class Solver {
       const joins = road.cuts
         .map(({ from, to, join }): LineJoin => {
           if (road.line.closed) {
-            if (to - from >= total) return { ...join, from: 0, to: round(total) };
+            if (to - from >= total - 1e-3) return { ...join, from: 0, to: round(total) };
             const at = (v: number): number => round(v === -Infinity ? 0 : v === Infinity ? total : road.line.wrap(v));
             return { ...join, from: at(from), to: at(to) };
           }
@@ -1628,6 +1663,9 @@ const bald = (m: Mouth): Mouth => {
   const way = (list: Lead): Lead => list.map(([x, z, dx, dz]) => [x, z, dx, dz, 0]);
   return { ...m, left: 0, right: 0, ...(m.inLeft ? { inLeft: way(m.inLeft) } : {}), ...(m.inRight ? { inRight: way(m.inRight) } : {}) };
 };
+
+/** The edges of a junction can go around this corner. */
+const roundable = (c: Tight): boolean => !c.crowded && Math.abs(c.turn) <= 135;
 
 const x2 = (v: number): number => v * 2;
 

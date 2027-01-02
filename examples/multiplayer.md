@@ -111,6 +111,10 @@ joined.forEach((placement, i) => {
 `roads` are all placements in an order that stays the same. Junctions they already have are ignored and worked out
 again. `placeProject()` and `loadProject()` have joined the roads of a file already.
 
+A message holds at most 16384 bytes, and junctions count: one road can carry about 50 of them, then `encodePlacement()`
+and `toShareCode()` throw. Divide such a road into several, end to end. Or send the placement without `shape.joins`, which
+is short, and let every computer call `joinRoads()` itself.
+
 ## What has to be equal everywhere
 
 | | If not |
