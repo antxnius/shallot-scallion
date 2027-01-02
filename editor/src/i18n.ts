@@ -332,6 +332,8 @@ const TEXT = {
   w_overlap: ["Zwei Öffnungen kommen sich in die Quere. Schieb sie auseinander.", "Two openings get in each other's way. Move them apart."],
   w_close: ["Eine Öffnung sitzt zu nah am Rand, an einer Ecke oder an einer anderen. Lass etwas mehr Platz.", "An opening is too close to the edge, to a corner or to another one. Leave a little more room."],
   w_road: ["Ein Stück fehlt, weil dort schon Straße ist oder beide zu spitz aufeinandertreffen. Zieh die Punkte weiter auseinander.", "A piece is missing because there already is a road or both meet at too sharp an angle. Move the points further apart."],
+  w_turn: ["Für den Wendeplatz ist hier kein Platz. Mach die Straße länger oder rück sie weiter weg.", "There is no room for the turning place. Make the road longer or move it away."],
+  w_many: ["Hier treffen sehr viele Straßen aufeinander. Nicht alle konnten verbunden werden.", "Very many roads meet here. Not all of them could be joined."],
   w_limit: ["Das ist sehr groß. Ein Teil fehlt, damit alles flüssig bleibt. Teile es in mehrere Stücke.", "This is very large. Part of it is missing to keep things smooth. Split it into several pieces."],
   w_failed: ["Das lässt sich so nicht bauen.", "This cannot be built like that."],
   w_kit: ["Der Bausatz dazu fehlt.", "The kit for it is missing."],

@@ -43,6 +43,10 @@ const SPARE = 0.3;
 
 /** Above this angle between two roads the edge is a longer bend. */
 const SOFT = 120;
+/** It begins this far from where both edges would meet. */
+const LONG = 6;
+/** Pieces of each corner of a bay. */
+const BAY = 9;
 
 /** Distances from the middle of the points across a carriageway. */
 export function laneOffsets(half: number): number[] {
@@ -73,6 +77,9 @@ const apart = (a: Flat, b: Flat): number => hypot2(a[0] - b[0], a[1] - b[1]);
 /** Radius a kerb should have where two roads with these pavements meet. */
 export const cornerRadius = (pavement: number): number => 2 + pavement;
 
+/** What a corner lacks if that cannot be worked out. */
+export const UNKNOWN = 0.25;
+
 /** The edge between two mouths, and what it lacks. */
 export interface Corner {
   edge: Edge;
@@ -81,16 +88,88 @@ export interface Corner {
 }
 
 /**
+ * Two roads side by side that leave a third one on the same side: between them the edge runs in, along
+ * the third road and out again. Without that it would run across the third road. `depth` is how far it
+ * runs in, `lack` how much the two have to be cut off further out. Null if they are no such roads.
+ */
+export function bayAt(mouths: readonly Mouth[], i: number, gap: number): { depth: number; lack: [number, number] } | null {
+  if (mouths.length < 4 || gap > 70 || gap < -70) return null;
+  const k = (i + 1) % mouths.length;
+  const [a, b] = [mouths[i], mouths[k]];
+  const [p, q] = [mouthPoint(a, a.half), mouthPoint(b, -b.half)];
+  const [p2, q2] = [mouthPoint(a, a.half + a.right), mouthPoint(b, -b.half - b.left)];
+  const [x, z] = [q2[0] - p2[0], q2[1] - p2[1]];
+  const l = hypot2(x, z);
+  // Both look at each other across the gap, neither is far behind the other one.
+  if (l < 1 || (-x * a.dz + z * a.dx) / l < 0.5 || (-x * b.dz + z * b.dx) / l < 0.5) return null;
+  for (let u = 0; u < mouths.length; u++) {
+    for (let v = u + 1; v < mouths.length; v++) {
+      if (u === i || u === k || v === i || v === k) continue;
+      const [m, n] = [mouths[u], mouths[v]];
+      if (m.dx * n.dx + m.dz * n.dz > -0.9) continue;
+      const [dx, dz] = [m.x - n.x, m.z - n.z];
+      const far = hypot2(dx, dz);
+      if (far < 1 || (dx * m.dx + dz * m.dz) / far < 0.9) continue;
+      const off = (c: Flat): number => ((c[0] - n.x) * -dz + (c[1] - n.z) * dx) / far;
+      // Away from the third road, and both to the same side of it.
+      const [up, along] = [(-a.dx * dz + a.dz * dx) / far, (-b.dx * dz + b.dz * dx) / far];
+      const side = up > 0 ? 1 : -1;
+      if (Math.min(up * side, along * side) < 0.3) continue;
+      const half = Math.max(m.half, n.half);
+      const [away, beside] = [off(p) * side - half, off(q) * side - half];
+      const tip = meet(p, [a.dx, a.dz], q, [b.dx, b.dz]);
+      if (tip && Math.min(...tip) > 0 && off(back(p, [a.dx, a.dz], tip[0])) * side > half) continue;
+      const depth = Math.min(cornerRadius(Math.max(a.right, b.left)), apart(p, q) / 2, l / 2 + Math.min(a.right, b.left));
+      return { depth, lack: [Math.max(0, depth - away), Math.max(0, depth - beside)] };
+    }
+  }
+  return null;
+}
+
+/** From `from` against d, along the bay and out again to `to`, with both corners rounded. */
+function bay(from: Flat, d: Flat, to: Flat, e: Flat, depth: number, straight: number): Flat[] {
+  const [u, v] = [back(from, d, depth), back(to, e, depth)];
+  const l = apart(u, v);
+  const [x, z] = [(v[0] - u[0]) / l, (v[1] - u[1]) / l];
+  const t = Math.min(depth, l / 2);
+  const out: Flat[] = [];
+  for (const [c, one, two] of [[u, d, [x, z]], [v, [-x, -z], e]] as [Flat, Flat, Flat][]) {
+    const [s1, s2]: [Flat, Flat] = [[c[0] + one[0] * t, c[1] + one[1] * t], [c[0] + two[0] * t, c[1] + two[1] * t]];
+    // A circle between two equal tangents.
+    const cos = clamp(-(one[0] * two[0] + one[1] * two[1]), -1, 1);
+    const turn = atan2Deg(Math.sqrt(1 - cos * cos), cos);
+    const r = t / Math.max(1e-6, tanDeg(turn / 2));
+    const side = one[0] * two[1] - one[1] * two[0] > 0 ? 1 : -1;
+    const n: Flat = [one[1] * side, -one[0] * side];
+    for (let i = 0; i <= BAY; i++) {
+      const g = (turn * i) / BAY;
+      out.push(i === BAY ? s2 : [s1[0] - one[0] * r * sinDeg(g) - n[0] * r * (1 - cosDeg(g)), s1[1] - one[1] * r * sinDeg(g) - n[1] * r * (1 - cosDeg(g))]);
+    }
+  }
+  const [a, b] = [out[BAY], out[BAY + 1]];
+  const between = Array.from({ length: straight - 1 }, (_, i): Flat => [lerp(a[0], b[0], (i + 1) / straight), lerp(a[1], b[1], (i + 1) / straight)]);
+  return [from, ...out.slice(0, BAY + 1), ...between, ...out.slice(BAY + 1), to];
+}
+
+/**
  * Kerb and outer edge from the right side of `a`, past the junction, to the left side of `b`. `gap` is
  * the angle from a to b towards the right, in degrees. `level` is the part of the wanted radius that has
  * to be reached; with `build` off only `lack` is worked out.
  */
-export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, level = 1, build = true): Corner {
-  if (build && a.right < 0.05 !== b.left < 0.05) {
-    // Only one road has a pavement: it goes round the corner in full width and ends there, rounded.
+export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, level = 1, build = true, depth = 0): Corner {
+  if (a.right < 0.05 !== b.left < 0.05 && radius === undefined && !depth) {
+    // Only one road has a pavement: it stays in line with its road and ends where the corner gets there.
+    // Where the edge hardly turns that would be a long thin tip, so it ends rounded off.
     const w = Math.max(a.right, b.left);
-    const both = cornerBetween({ ...a, right: w }, { ...b, left: w }, gap, radius, level);
-    if (both.lack[0] + both.lack[1] === 0) return { edge: endPavement(both.edge, a.right < 0.05, w), lack: cornerBetween(a, b, gap, radius, level, false).lack };
+    const [c, d] = [{ ...a, right: w }, { ...b, left: w }];
+    if (build) {
+      const both = cornerBetween(c, d, gap, radius, 0);
+      if (both.lack[0] + both.lack[1] === 0) return { edge: gap < 125 ? clipPavement(both.edge, a.right < 0.05, a.right < 0.05 ? c : a, a.right < 0.05 ? b : d) : endPavement(both.edge, a.right < 0.05, w), lack: cornerBetween({ ...a, right: 0 }, { ...b, left: 0 }, gap, radius, level, false).lack };
+    } else if (level > 0.1 && w < 10) {
+      // There has to be room for that, unless it gets too tight anyway.
+      const [one, two] = [cornerBetween(c, d, gap, radius, level, false).lack, cornerBetween({ ...a, right: 0 }, { ...b, left: 0 }, gap, radius, level, false).lack];
+      return { edge: { kerb: [], outer: [] }, lack: [Math.max(one[0], two[0]), Math.max(one[1], two[1])] };
+    }
   }
   const d: Flat = [a.dx, a.dz];
   const e: Flat = [b.dx, b.dz];
@@ -98,6 +177,11 @@ export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, 
   const q = mouthPoint(b, -b.half);
   const p2 = mouthPoint(a, a.half + a.right);
   const q2 = mouthPoint(b, -b.half - b.left);
+  if (depth) {
+    if (!build) return { edge: { kerb: [], outer: [] }, lack: [0, 0] };
+    const straight = Math.max(1, Math.ceil(apart(p, q) / LANE));
+    return { edge: { kerb: bay(p, d, q, e, depth, straight), outer: bay(p2, d, q2, e, Math.max(0.05, depth - (a.right + b.left) / 2), straight) }, lack: [0, 0] };
+  }
   const inner = gap < 180;
   const wide = Math.max(a.right, b.left);
   const cos = clamp(d[0] * e[0] + d[1] * e[1], -1, 1);
@@ -114,17 +198,17 @@ export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, 
   const lack: [number, number] = [0, 0];
   // Roads that come closer to each other have nothing but room between them here.
   const closing = free && k !== null && Math.max(k[0], k[1]) < 0;
+  // Where a road goes on almost straight the edge is a long soft bend.
+  const tangent = radius === undefined && inner && gap > SOFT ? Math.max(wanted / Math.max(tan, 1e-9), LONG) : wanted / Math.max(tan, 1e-9);
   if (k && o && inner && reach && !closing) {
-    const t = (wanted * level) / Math.max(tan, 1e-9) + 0.01;
+    const t = tangent * level + 0.01;
     for (const i of [0, 1] as const) lack[i] = Math.max(0, t - k[i], 0.02 - o[i]);
-    if (!free && lack[0] + lack[1] === 0) lack[0] = lack[1] = 0.25;
+    if (!free && lack[0] + lack[1] === 0) lack[0] = lack[1] = UNKNOWN;
   }
   if (k && o && reach && Math.min(...k, ...o) > 0.01) {
     if (!build) return { edge: { kerb: [], outer: [] }, lack };
     const most = Math.min(k[0], k[1]);
-    // Where a road goes on almost straight the edge is a long soft bend.
-    const usual = wanted / Math.max(tan, 1e-9);
-    const t = Math.min(radius === undefined && inner && gap > SOFT ? Math.max(usual, 6) : usual, most);
+    const t = Math.min(tangent, most);
     const [x, x2] = [back(p, d, k[0]), back(p2, d, o[0])];
     const on = (c: Flat, v: Flat, l: number): Flat => [c[0] + v[0] * l, c[1] + v[1] * l];
     const [t1, t2] = [on(x, d, t), on(x, e, t)];
@@ -172,9 +256,36 @@ export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, 
   const shift = Math.max(Math.abs((q[0] - p[0]) * -d[1] + (q[1] - p[1]) * d[0]), Math.abs((q2[0] - p2[0]) * -d[1] + (q2[1] - p2[1]) * d[0]));
   // Around the outside of a road that turns back any curve will do.
   const clean = gap > 270 || (gap < 150 ? free && (!k || closing) : ahead > 0.2 && ahead >= 3 * shift * (1 - Math.min(1, turn / 30)));
-  if (!clean) for (const i of [0, 1]) lack[i] = Math.max(lack[i], 0.25);
+  if (!clean) for (const i of [0, 1]) lack[i] = Math.max(lack[i], UNKNOWN);
   return { edge: build ? { kerb: soft(p, q), outer: soft(p2, q2) } : { kerb: [], outer: [] }, lack };
 }
+
+/** Cut a pavement off along the outer edge of its own road, seen from the mouth `a` or `b` that has it. */
+function clipPavement({ kerb, outer }: Edge, atStart: boolean, a: Mouth, b: Mouth): Edge {
+  const [m, o, sign] = atStart ? [b, -b.half - b.left, -1] : [a, a.half + a.right, 1];
+  const line = mouthPoint(m, o);
+  /** How far inside the line, 0 on it. */
+  const inside = (p: Flat): number => ((line[0] - p[0]) * -m.dz + (line[1] - p[1]) * m.dx) * sign;
+  const out: Edge = { kerb: [], outer: [] };
+  for (let i = 0; i < kerb.length; i++) {
+    const [u, v] = [inside(kerb[i]), inside(outer[i])];
+    const last = i ? inside(kerb[i - 1]) : u;
+    if (i && u > 1e-3 !== last > 1e-3) {
+      const t = (last - 1e-3) / (last - u);
+      const tip: Flat = [lerp(kerb[i - 1][0], kerb[i][0], t), lerp(kerb[i - 1][1], kerb[i][1], t)];
+      out.kerb.push(tip);
+      out.outer.push(tip);
+    }
+    const t = u <= 1e-3 ? 0 : v >= 0 ? 1 : u / (u - v);
+    out.kerb.push(kerb[i]);
+    out.outer.push([lerp(kerb[i][0], outer[i][0], t), lerp(kerb[i][1], outer[i][1], t)]);
+  }
+  return out;
+}
+
+/** All edges of a junction, from each mouth to the next one. */
+export const edgesOf = (mouths: readonly Mouth[], gaps: readonly number[], level = 1): Edge[] =>
+  mouths.map((m, i) => cornerBetween(m, mouths[(i + 1) % mouths.length], gaps[i], undefined, level, true, bayAt(mouths, i, gaps[i])?.depth).edge);
 
 /** Let a pavement end rounded off at the start or the end of an edge. */
 function endPavement(edge: Edge, atStart: boolean, width: number): Edge {
@@ -182,9 +293,9 @@ function endPavement(edge: Edge, atStart: boolean, width: number): Edge {
   const at = [0];
   for (let i = 1; i < kerb.length; i++) at.push(at[i - 1] + apart(kerb[i - 1], kerb[i]));
   const total = at[at.length - 1];
-  const long = Math.min(width * 0.5, 0.8, total * 0.6);
+  const long = Math.min(width * 1.2, 2.5, total * 0.6);
   if (!(long > 0.05)) return edge;
-  const places = [...at, ...[0.04, 0.14, 0.3, 0.5, 0.75, 1].map((v) => (atStart ? v * long : total - v * long))].sort((a, b) => a - b).filter((v, i, list) => i === 0 || v - list[i - 1] > 1e-4);
+  const places = [...at, ...[0.02, 0.08, 0.18, 0.32, 0.5, 0.74, 1].map((v) => (atStart ? v * long : total - v * long))].sort((a, b) => a - b).filter((v, i, list) => i === 0 || v - list[i - 1] > 1e-4);
   places[places.length - 1] = total;
   const out: Edge = { kerb: [], outer: [] };
   let i = 1;

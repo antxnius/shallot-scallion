@@ -16,6 +16,8 @@ const WORDS: Record<WarningCode, Key> = {
   spacing: "w_spacing",
   "sharp-corner": "w_corner",
   "road-tight": "w_road",
+  "road-turn": "w_turn",
+  "road-many": "w_many",
   expression: "w_expression",
   "density-reduced": "w_density",
   "param-adjusted": "w_param",

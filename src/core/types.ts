@@ -61,7 +61,7 @@ export type LineJoin = {
   to: number;
   /** All roads of the junction, in turn around it. Only the one road that builds the junction has them. */
   arms?: RoadArm[];
-  /** There is no clean junction here: this road gives way to another one. */
+  /** There is no clean junction here: this road gives way to another one. Without a length it only tells of a problem. */
   tight?: boolean;
 };
 
@@ -463,6 +463,8 @@ export type WarningCode =
   | "opening-overlap"
   | "opening-close"
   | "road-tight"
+  | "road-turn"
+  | "road-many"
   | "limit-instances"
   | "limit-vertices"
   | "limit-colliders"

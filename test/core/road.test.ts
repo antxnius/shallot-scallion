@@ -99,7 +99,7 @@ test("all ends, surfaces and widths are built on hills, facing up", () => {
 
 test("an end that does not fit becomes a simpler one", () => {
   const l = generate(kit, line([[0, 0, 0], [3, 0, 0]], { bends: [0, 0] }), { params: { start: "turn", end: "turn" } });
-  assert.deepEqual(codes(l), []);
+  assert.deepEqual(codes(l), ["road-turn"]);
   assert.ok(l.meshes.length >= 3);
   assert.ok(l.bounds!.max[0] < 8);
 });
@@ -143,7 +143,21 @@ test("hostile joins do not stall or break anything", () => {
     assert.ok(l.stats.vertices <= 200000);
     for (const m of l.meshes) assert.ok(m.positions.every(Number.isFinite) && m.normals.every(Number.isFinite));
   }
-  assert.ok(performance.now() - start < 60000);
+  assert.ok(performance.now() - start < 15000);
+});
+
+test("junctions with arms far away stop at once", () => {
+  for (const far of [300, 5000, 50000]) {
+    const arms = Array.from({ length: 8 }, (_, i) => {
+      const [x, z] = [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)];
+      return { at: [x * far, 0, z * far] as Vec3, dir: [x, z] as [number, number], width: 100, left: 100, right: 100 };
+    });
+    const p = createPlacement(kit, line([[0, 0, 0], [1900, 0, 0]], { joins: Array.from({ length: 64 }, (_, k) => ({ from: k * 29, to: k * 29 + 1, arms })) }));
+    assert.ok(encodePlacement(p).length < 16384);
+    const start = performance.now();
+    assert.deepEqual(codes(generate(kit, p.shape)), ["limit-steps"]);
+    assert.ok(performance.now() - start < 1500, `${far} m`);
+  }
 });
 
 test("gaps leave a way through a road", () => {

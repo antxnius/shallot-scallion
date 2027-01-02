@@ -433,6 +433,8 @@ Over a box or a rectangular area. The ridge runs along X.
 | `degenerate-shape` | Nothing to build on, e.g. two equal points. |
 | `self-crossing`, `sharp-corner`, `not-rectangular` | The shape is unsuitable; the result may look odd. |
 | `road-tight` | Two roads meet at too sharp an angle or lie too close together; this one stops in front of the other. |
+| `road-turn` | No room for the turning place, the road has a simpler end. |
+| `road-many` | Too many roads for one file, some of them were not joined. |
 | `spacing`, `density-reduced` | A value was too extreme and was changed. |
 | `expression` | An expression had no usable result; 0 was used. |
 | `param-adjusted` | A parameter was unknown, of the wrong type or out of range. |

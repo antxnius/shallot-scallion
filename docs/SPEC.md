@@ -99,7 +99,7 @@ same height a see-through one always wins.
 A road is a line with `bends` and a kit with a `road` node. Roads join each other without being told to:
 - `joinRoads()` (src/project/roads.ts) looks at all roads at once, finds crossings and open ends that touch another
   road, and gives each road the stretches that belong to junctions (`joins`), plus a little more length (`stretch`) if
-  it would end inside one. The widest road, of those the one going through, builds the junction in its own surface.
+  it would end inside one. The road that goes through builds the junction in its own surface, of several the widest.
 - After that every road is built alone again, so Collection, network and share code stay as they are. Junctions are
   derived: a project file never holds them, and joinRoads() always starts afresh. Call it again after every change,
   with the terrain of the Collection. Without one the drawn heights count and a road may pass above another.
@@ -108,10 +108,15 @@ A road is a line with `bends` and a kit with a `road` node. Roads join each othe
 - Roads side by side share the room between their carriageways: their pavements get narrower there (`room`, widths
   along the road), and so do those of junctions at flat angles. A junction makes a road at most 2.5 m longer.
 - Junctions without room for both become one. If that cannot be built, as many of them as possible are, one by one.
+  Between two side roads on the same side the edge runs in along the road they leave and out again. Of a crossing where
+  one arm lies on another road, the other three are built.
 - Where carriageways would lie on each other the weaker road is left out (`road-tight`): the narrower one, then the one
-  that could not be joined, then the later one; of one road its later part. Pieces under 10 m that hang on nothing go too.
+  that could not be joined, then the later one; of one road its later part. Pieces under 10 m that hang on nothing go too,
+  but a road never disappears as long as 3 m of it have room.
+- A turning place without room becomes a round end (`road-turn`), also where it would lie on its own road.
 - Shapes with `bends`, `joins`, `stretch` or `room` use format 2 of the share code, all others still format 1.
-- Work is counted and limited like everywhere else; what is beyond the limit stays without junctions.
+- Work is counted and limited like everywhere else. Every group of roads that touch gets its own share, small groups
+  first, so one messy part does not spoil the rest. What is beyond the limit stays without junctions (`road-many`).
 
 ## The project file
 One reader for the editor, the command line and games: src/project. Only `"format": "scallion-project"` and

@@ -42,6 +42,7 @@ Every example is one entry for `"structures"` in a `.scallion` file. Metres, Y u
   `none`; `auto` leaves it out on earth). A usual road is 8.5 m wide in all, so walls stay 4.5 m away from its middle.
 - Open ends: `start` and `end` are `straight`, `round` or `turn`, a turning place. Keep 7 m free around one.
 - `road-tight` means the angle is too sharp or two roads are too close: turn or move one of them.
+- `road-turn` means a turning place had no room: move the end away from other roads, or use `round`.
 
 ## Face: walls of houses
 

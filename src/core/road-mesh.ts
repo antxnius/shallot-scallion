@@ -11,7 +11,7 @@ import { atan2Deg, clamp, hypot2, hypot3, lerp } from "./dmath.ts";
 import { mix, random01 } from "./hash.ts";
 import { loopArea, refine, triangulate } from "./polygon.ts";
 import type { Loop } from "./polygon.ts";
-import { KERB, LANE, LINE, cornerBetween, endEdge, endLength, gapsOf, laneOffsets, mouthPoint, pavePieces } from "./road.ts";
+import { KERB, LANE, LINE, cornerBetween, edgesOf, endEdge, endLength, gapsOf, laneOffsets, mouthPoint, pavePieces } from "./road.ts";
 import type { Edge, EndStyle, Flat, Mouth, RoadLine, Section, Tight } from "./road.ts";
 import type { LineJoin, Vec3 } from "./types.ts";
 import { qalong } from "./vec.ts";
@@ -129,6 +129,8 @@ class RoadBuilder {
   private readonly stone: Sheet;
   private readonly paint: Sheet | null;
   private lastRoom = 0;
+  /** No turning place at the start or end, something else is there. */
+  private readonly noTurn: [boolean, boolean] = [false, false];
   /** Stretches of the line that are no usual road. */
   readonly busy: [number, number][] = [];
 
@@ -237,8 +239,8 @@ class RoadBuilder {
     return out;
   }
 
-  /** Everything beside the carriageway along a row of places: pavement with kerb, or the bare edge. `ends` are the directions away from it at both ends of a corner. */
-  private side(rims: readonly Rim[], side: 1 | -1, ends?: readonly [Flat, Flat]): void {
+  /** Everything beside the carriageway along a row of places: pavement with kerb, or the bare edge. `ends` are the directions away from it at both ends of a corner. With `round` it is the end of a road, a bend all the way. */
+  private side(rims: readonly Rim[], side: 1 | -1, ends?: readonly [Flat, Flat], round = false): void {
     const { fringe } = this.p.surface;
     const out = this.outward(rims, side, ends);
     const widths = rims.map((r) => hypot2(r.o[0] - r.k[0], r.o[1] - r.k[1]));
@@ -259,11 +261,11 @@ class RoadBuilder {
     const bent = rims.map((r, i) => (i ? step[i] + 100 * Math.abs(hypot2(r.k[0] - rims[i - 1].k[0], r.k[1] - rims[i - 1].k[1]) - hypot2(r.o[0] - rims[i - 1].o[0], r.o[1] - rims[i - 1].o[1])) : 0));
     const middle = bent.reduce((a, b) => a + b, 0) / 2;
     let half = 0;
-    if (ends && rims.length > 2) for (let sum = 0; sum < middle - 1e-6; ) sum += bent[++half];
+    if (ends && !round && rims.length > 2) for (let sum = 0; sum < middle - 1e-6; ) sum += bent[++half];
     const corner = half ? this.lengths(rims, half) : null;
     // A whole number of slabs, so that they also fit where the next piece begins.
     const tile = this.p.pavement.uv[1];
-    const scale = !ends && total > tile ? (Math.round(total / tile) * tile) / total : 1;
+    const scale = (!ends || round) && total > tile ? (Math.round(total / tile) * tile) / total : 1;
     let along = 0;
     let last: { stone: number[]; pave: number[] } | null = null;
     rims.forEach((r, i) => {
@@ -346,7 +348,7 @@ class RoadBuilder {
   // --- pieces ----------------------------------------------------------------------------------
 
   /** Carriageway and edges between several mouths. */
-  private patch(mouths: readonly Mouth[], edges: readonly Edge[]): void {
+  private patch(mouths: readonly Mouth[], edges: readonly Edge[], round = false): void {
     const { out, node } = this.p;
     const [x0, z0] = [mouths[0].x, mouths[0].z];
     const loop: Loop = [];
@@ -385,7 +387,7 @@ class RoadBuilder {
     for (let i = 0; i < indices.length; i += 3) this.top.face(ids[indices[i]], ids[indices[i + 1]], ids[indices[i + 2]]);
     edges.forEach((e, i) => {
       const [a, b] = [mouths[i].y, mouths[(i + 1) % mouths.length].y];
-      this.side(e.kerb.map((k, j) => ({ k, o: e.outer[j], y: lerp(a, b, j / (e.kerb.length - 1)) })), -1, [[-mouths[i].dz, mouths[i].dx], [mouths[(i + 1) % mouths.length].dz, -mouths[(i + 1) % mouths.length].dx]]);
+      this.side(e.kerb.map((k, j) => ({ k, o: e.outer[j], y: lerp(a, b, j / (e.kerb.length - 1)) })), -1, [[-mouths[i].dz, mouths[i].dx], [mouths[(i + 1) % mouths.length].dz, -mouths[(i + 1) % mouths.length].dx]], round);
     });
   }
 
@@ -439,11 +441,13 @@ class RoadBuilder {
     const fringe = this.p.surface.fringe > 0 && (left <= 0 || right <= 0);
     const fixed = [a];
     const dashes: [number, number][] = [];
-    if (this.paint && half > LINE * 2 && length >= 2 * CLEAR + DASH) {
-      const n = Math.max(1, Math.min(Math.round((length - 2 * CLEAR + DASH) / (2 * DASH)), Math.floor((length - 2 * CLEAR + 2) / (DASH + 2))));
-      const gap = n > 1 ? (length - 2 * CLEAR - n * DASH) / (n - 1) : 0;
+    if (this.paint && half > LINE * 2 && length >= DASH + 1) {
+      // On a short piece a single dash in the middle.
+      const clear = Math.min(CLEAR, (length - DASH) / 2);
+      const n = Math.max(1, Math.min(Math.round((length - 2 * clear + DASH) / (2 * DASH)), Math.floor((length - 2 * clear + 2) / (DASH + 2))));
+      const gap = n > 1 ? (length - 2 * clear - n * DASH) / (n - 1) : 0;
       for (let i = 0; i < n; i++) {
-        const s = n > 1 ? a + CLEAR + i * (DASH + gap) : a + (length - DASH) / 2;
+        const s = n > 1 ? a + clear + i * (DASH + gap) : a + (length - DASH) / 2;
         dashes.push([s, s + DASH]);
         fixed.push(s, s + DASH);
       }
@@ -510,6 +514,9 @@ class RoadBuilder {
     const { half, left, right } = this.p;
     let [a, b] = [start, end];
     const wide = Math.max(left, right);
+    const turns = (a === "turn" ? 1 : 0) + (b === "turn" ? 1 : 0);
+    if (a === "turn" && this.noTurn[0]) a = "round";
+    if (b === "turn" && this.noTurn[1]) b = "round";
     const size = (s: EndStyle | null): number => (s ? endLength(s, half, wide) : 0);
     const room = to - from - 0.3;
     // Too short for a turning place: a round end, and then a straight one.
@@ -527,9 +534,10 @@ class RoadBuilder {
       if (!style) continue;
       const m = this.mouthAt(s, way);
       if (style === "straight") this.close(m);
-      else this.patch([m], [endEdge(m, style)]);
+      else this.patch([m], [endEdge(m, style)], true);
       if (style !== "straight") this.busy.push(way > 0 ? [from, u] : [v, to]);
     }
+    if (turns > (a === "turn" ? 1 : 0) + (b === "turn" ? 1 : 0)) this.p.out.warn("road-turn", this.p.node, () => "there is no room for the turning place");
     // Tight corners that lie in between.
     let at = u;
     for (const c of this.corners(u, v)) {
@@ -551,6 +559,13 @@ class RoadBuilder {
     const { total, closed } = line;
     let cuts: Cut[] = free.filter(([a, b]) => b > a).map(([a, b]) => ({ a, b, openA: true, openB: true }));
     for (const j of joins) {
+      if (j.tight && !(Math.abs(j.to - j.from) > 1e-3)) {
+        // Nothing is left out, this only carries a message.
+        if (!closed && j.from >= total - 1e-3) this.noTurn[1] = true;
+        else if (!closed && j.from > 0) this.noTurn[0] = true;
+        else out.warn("road-many", node, () => "too many roads meet around here, not all of them could be joined");
+        continue;
+      }
       const a = closed ? line.wrap(j.from) : clamp(j.from, 0, total);
       let b = closed ? line.wrap(j.to) : clamp(j.to, 0, total);
       if (closed && b < a) b += total;
@@ -561,8 +576,10 @@ class RoadBuilder {
         const l = hypot2(m.dir[0], m.dir[1]);
         return { x: m.at[0], y: m.at[1], z: m.at[2], dx: m.dir[0] / l, dz: m.dir[1] / l, half: m.width / 2, left: m.left, right: m.right };
       });
+      // Corners are made of steps of a fixed length, so work grows with the distance.
+      if (!out.charge(node, mouths.reduce((sum, m) => sum + hypot2(m.x - mouths[0].x, m.z - mouths[0].z), 0) * 40)) return;
       const gaps = gapsOf(mouths, angleOf);
-      this.patch(mouths, mouths.map((m, i) => cornerBetween(m, mouths[(i + 1) % mouths.length], gaps[i]).edge));
+      this.patch(mouths, edgesOf(mouths, gaps));
     }
     cuts.sort((p, q) => p.a - q.a || p.b - q.b);
     cuts = cuts.reduce<Cut[]>((list, c) => {
