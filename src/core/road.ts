@@ -50,6 +50,8 @@ export interface Edge {
 
 /** Width of the kerb stones, part of the pavement. */
 export const KERB = 0.2;
+/** Metres behind the pavement in which grass may grow. */
+export const VERGE = 0.6;
 /** Half the width of the line in the middle. */
 export const LINE = 0.06;
 /** Longest edge across a road or along a corner. */
@@ -65,6 +67,8 @@ const WIDE = 24;
 /** Up to this many degrees a road just goes on as another one, and over this many metres its width may change in a corner. */
 const ONWARD = 30;
 const TAPER = 1.5;
+/** Above this angle a pavement that the other road does not have is brought to an end before the corner is over. */
+const LATE = 110;
 /** Pieces of each corner of a bay. */
 const BAY = 9;
 
@@ -188,12 +192,16 @@ function bay(from: Flat, d: Flat, to: Flat, e: Flat, depth: number, straight: nu
 export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, level = 1, build = true, depth = 0, tip = tipOf(a, b)): Corner {
   if (a.right < 0.05 !== b.left < 0.05 && radius === undefined && !depth) {
     // Only one road has a pavement: it stays in line with its road and ends where the corner gets there.
-    // Where the edge hardly turns that would be a long thin tip, so it ends rounded off.
+    // Where the edge hardly turns it would not get there, so the pavement gets narrower to a tip on both sides.
     const w = Math.max(a.right, b.left);
     const [c, d] = [{ ...a, right: w }, { ...b, left: w }];
     if (build) {
       const both = cornerBetween(c, d, gap, radius, 0);
-      if (both.lack[0] + both.lack[1] === 0) return { edge: gap < 125 ? clipPavement(both.edge, a.right < 0.05, a.right < 0.05 ? c : a, a.right < 0.05 ? b : d) : endPavement(both.edge, a.right < 0.05, w), lack: cornerBetween({ ...a, right: 0 }, { ...b, left: 0 }, gap, radius, level, false).lack };
+      if (both.lack[0] + both.lack[1] === 0) {
+        const atStart = a.right < 0.05;
+        const ended = gap > LATE ? endPavement(both.edge, atStart, w) : both.edge;
+        return { edge: gap < 180 ? clipPavement(ended, atStart, atStart ? c : a, atStart ? b : d) : ended, lack: cornerBetween({ ...a, right: 0 }, { ...b, left: 0 }, gap, radius, level, false).lack };
+      }
     } else if (level > 0.1 && w < 10) {
       // There has to be room for that, unless it gets too tight anyway.
       const [one, two] = [cornerBetween(c, d, gap, radius, level, false).lack, cornerBetween({ ...a, right: 0 }, { ...b, left: 0 }, gap, radius, level, false).lack];
@@ -417,15 +425,15 @@ export function cornerAt(mouths: readonly Mouth[], i: number, gaps: readonly num
 /** All edges of a junction, from each mouth to the next one. */
 export const edgesOf = (mouths: readonly Mouth[], gaps: readonly number[], level = 1): Edge[] => mouths.map((_, i) => cornerAt(mouths, i, gaps, level).edge);
 
-/** Let a pavement end rounded off at the start or the end of an edge. */
+/** Let a pavement get narrower to a tip at the start or the end of an edge. */
 function endPavement(edge: Edge, atStart: boolean, width: number): Edge {
   const { kerb, outer } = edge;
   const at = [0];
   for (let i = 1; i < kerb.length; i++) at.push(at[i - 1] + apart(kerb[i - 1], kerb[i]));
   const total = at[at.length - 1];
-  const long = Math.min(width * 1.2, 2.5, total * 0.6);
+  const long = Math.min(width * 2.5, 6, total * 0.7);
   if (!(long > 0.05)) return edge;
-  const places = [...at, ...[0.02, 0.08, 0.18, 0.32, 0.5, 0.74, 1].map((v) => (atStart ? v * long : total - v * long))].sort((a, b) => a - b).filter((v, i, list) => i === 0 || v - list[i - 1] > 1e-4);
+  const places = [...at, ...[0.12, 0.25, 0.4, 0.55, 0.7, 0.85, 1].map((v) => (atStart ? v * long : total - v * long))].sort((a, b) => a - b).filter((v, i, list) => i === 0 || v - list[i - 1] > 1e-4);
   places[places.length - 1] = total;
   const out: Edge = { kerb: [], outer: [] };
   let i = 1;
@@ -435,7 +443,7 @@ function endPavement(edge: Edge, atStart: boolean, width: number): Edge {
     const on = (list: readonly Flat[]): Flat => [lerp(list[i - 1][0], list[i][0], u), lerp(list[i - 1][1], list[i][1], u)];
     const [k, o] = [on(kerb), on(outer)];
     const left = clamp((atStart ? s : total - s) / long, 0, 1);
-    const part = Math.sqrt(1 - (1 - left) * (1 - left));
+    const part = 1 - (1 - left) * (1 - left);
     out.kerb.push(k);
     out.outer.push([lerp(k[0], o[0], part), lerp(k[1], o[1], part)]);
   }

@@ -106,7 +106,8 @@ A road is a line with `bends` and a kit with a `road` node. Roads join each othe
 - The core builds from these numbers only (road.ts: shapes seen from above, used by both sides; road-mesh.ts: surfaces).
   Roads and junctions share the points where they meet, so there are no gaps on hills.
 - Roads side by side share the room between their carriageways: their pavements get narrower there (`room`, widths
-  along the road), and so do those of junctions at flat angles. A junction makes a road at most 2.5 m longer.
+  along the road), and so do those of junctions at flat angles. Up to 0.6 m more than the pavement in `room` tell that
+  grass has a place behind it. A junction makes a road at most 2.5 m longer.
 - Every corner of a junction begins where it needs to. Up to there the kerb follows the drawn road (`inLeft`, `inRight` of
   an arm, `bay` along a third road between two side roads), so roundabouts stay round and winding roads keep their shape.
 - Corners without any room between them, as from many quick clicks, become one soft line (`winding()` in road-mesh.ts).
@@ -115,7 +116,7 @@ A road is a line with `bends` and a kit with a `road` node. Roads join each othe
   one arm lies on another road, the other three are built.
 - Where carriageways would lie on each other the weaker road is left out (`road-tight`): the narrower one, then the one
   that could not be joined, then the later one; of one road its later part. Pieces under 10 m that hang on nothing go too,
-  but a road never disappears as long as 3 m of it have room.
+  but a road never disappears as long as 3 m of it have room. A closed one may become an open one that way.
 - A turning place without room becomes a round end (`road-turn`), also where it would lie on its own road.
 - Shapes with `bends`, `joins`, `stretch` or `room` use format 2 of the share code, all others still format 1.
 - Work is counted and limited like everywhere else. Every group of roads that touch gets its own share, small groups

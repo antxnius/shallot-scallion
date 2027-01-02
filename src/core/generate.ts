@@ -18,6 +18,7 @@ import { cleanLoop, cutInterval, distanceToLoops, insideLoops, intersectInterval
 import type { Loop, PolyPoint, Triangulation } from "./polygon.ts";
 import { endStyle, roadCurve, roadLine, roadSize, roadValue } from "./road-kit.ts";
 import { buildRoad } from "./road-mesh.ts";
+import type { BuiltRoad } from "./road-mesh.ts";
 import { validateShape } from "./shape.ts";
 import type {
   AlongNode,
@@ -113,6 +114,9 @@ interface Opening {
   outside?: boolean;
   /** A junction or a built end of a road. Nothing is said about it. */
   quiet?: boolean;
+  /** Only on this side of a road, and only further away from its middle than `free`. */
+  side?: 1 | -1;
+  free?: number;
 }
 
 /** A line to follow, in the coordinates of a frame. */
@@ -562,7 +566,8 @@ class Generator implements Scope {
     const from = this.curve;
     this.out.charge(c.node, from.points.length * (c.shift[2] === 0 ? 1 : 30) + this.lineOpenings.length * 20);
     const curve = offsetCurve(from, c.shift[2]);
-    const openings = this.lineOpenings.map((o) => ({ ...o, a: mapDistance(from, curve, o.a), b: mapDistance(from, curve, o.b) }));
+    const beside = c.shift[2];
+    const openings = this.lineOpenings.filter((o) => !o.side || (o.side * beside > 0 && Math.abs(beside) + 0.25 > (o.free ?? 0))).map((o) => ({ ...o, a: mapDistance(from, curve, o.a), b: mapDistance(from, curve, o.b) }));
     return { ...world, curve, openings };
   }
 
@@ -685,6 +690,7 @@ class Generator implements Scope {
         : node.post;
       if (!child) return;
       const at = this.pointAt(line, s, node.ground, arch);
+      if (this.astray(c, at[0], at[2])) return;
       const dir = sampleCurve(curve, s);
       const k = this.box(c, line, at, qyaw(dir.dx, dir.dz), key, {
         index: i,
@@ -731,7 +737,7 @@ class Generator implements Scope {
       }
       const slanted = tilt ? hypot3(flat, drop, 0) : flat;
       const length = slanted - (o ? 0 : 2 * inset);
-      if (length < JOIN) return;
+      if (length < JOIN || this.astray(c, (a[0] + b[0]) / 2, (a[2] + b[2]) / 2)) return;
       const mid: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
       const q = qalong(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
       const half = (to < from ? from + to + curve.total : from + to) / 2;
@@ -1287,6 +1293,7 @@ class Generator implements Scope {
           const p = sampleCurve(line.curve, u);
           const x = p.x - p.dz * v;
           const z = p.z + p.dx * v;
+          if (this.astray(c, x, z)) continue;
           const y = this.terrain && node.ground !== "shape" ? this.groundAt(x, z) : p.y;
           b = this.box(c, line, [x, y + line.lift, z], qmul(qyaw(p.dx, p.dz), yaw), key, more);
         } else if (c.space === "area") {
@@ -1559,13 +1566,13 @@ class Generator implements Scope {
     const shape = this.road;
     const size = shape && roadSize(this.kit, this.params);
     const line = size && roadLine(shape, size);
-    if (!line) return;
+    if (!line || !size) return;
     const params = (v: Num): Value => roadValue(this.kit, this.params, v);
     const on = (when: Num | undefined): boolean => when === undefined || (params(when) !== 0 && params(when) !== "");
     const surface = node.surfaces.find((s) => on(s.when)) ?? node.surfaces[node.surfaces.length - 1];
     const look = (s: SurfaceLook): SurfaceLook & { color: Vec3; uv: [number, number] } => ({ ...s, ...this.look(s, c) });
     if (!this.out.charge(c.node, line.curve.points.length * 20)) return;
-    buildRoad({
+    const built = buildRoad({
       out: this.out,
       node: c.node,
       key: c.key,
@@ -1581,16 +1588,26 @@ class Generator implements Scope {
       room: shape.room ?? [],
       gaps: this.roadGaps,
       ground: this.terrain ? (x, z) => this.groundAt(x, z) : null,
-    }).forEach(([a, b]) => this.leaveOut(a, b));
+    });
+    for (const [a, b, side, free] of built.busy) this.leaveOut(a, b, side === undefined ? {} : { side, free });
+    this.built = { ...built, left: size.half + size.left, right: size.half + size.right };
+  }
+
+  private built: (BuiltRoad & { left: number; right: number }) | null = null;
+
+  /** Something that belongs beside the road would stand on it, as in a sharp bend, where the road comes back. */
+  private astray(c: Context, x: number, z: number): boolean {
+    const o = c.shift[2];
+    return this.built !== null && (o > this.built.right || -o > this.built.left) && this.built.covers(x, z);
   }
 
   /** Openings of a road: it stops and goes on behind them. */
   readonly roadGaps: [number, number][] = [];
 
   /** Keep other nodes of the kit out of a stretch of the road. */
-  private leaveOut(a: number, b: number): void {
+  private leaveOut(a: number, b: number, only: Pick<Opening, "side" | "free">): void {
     const total = this.curve!.total;
-    const part = (from: number, to: number): void => void (to > from && this.lineOpenings.push({ a: from, b: to, y0: 0, y1: Infinity, kind: "gap", id: -1, quiet: true }));
+    const part = (from: number, to: number): void => void (to > from && this.lineOpenings.push({ a: from, b: to, y0: 0, y1: Infinity, kind: "gap", id: -1, quiet: true, ...only }));
     part(Math.max(0, a), Math.min(total, b));
     if (b > total) part(0, Math.min(a, b - total));
   }

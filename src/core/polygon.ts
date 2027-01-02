@@ -171,9 +171,14 @@ function onSegment(p: PolyPoint, a: PolyPoint, b: PolyPoint): boolean {
   return t > 0 && t < l;
 }
 
+/** Counts work, one unit is roughly 10 ns. False when there is none left. */
+export type Spend = (units: number) => boolean;
+const NOTHING = { points: [], indices: [], truncated: true };
+
 /** Slow but unbreakable: cut into horizontal bands between all vertices and crossings. */
-function bands(loops: Loop[], maxTriangles: number): Pick<Triangulation, "points" | "indices" | "truncated"> {
+function bands(loops: Loop[], maxTriangles: number, spend?: Spend): Pick<Triangulation, "points" | "indices" | "truncated"> {
   const edges = edgesOf(loops);
+  if (spend && !spend(edges.length * edges.length)) return NOTHING;
   const levels: number[] = [];
   for (const loop of loops) for (const p of loop) levels.push(p[1]);
   for (let i = 0; i < edges.length; i++) {
@@ -186,6 +191,8 @@ function bands(loops: Loop[], maxTriangles: number): Pick<Triangulation, "points
       }
     }
   }
+  // Crossings can be as many as pairs of edges, and all edges are looked at in every band.
+  if (spend && !spend(levels.length * (20 + edges.length))) return NOTHING;
   levels.sort((p, q) => p - q);
   const points: PolyPoint[] = [];
   const indices: number[] = [];
@@ -243,7 +250,7 @@ function joinHoles(pts: PolyPoint[], rings: number[][]): number[] | null {
   return ring;
 }
 
-function clipEars(pts: PolyPoint[], input: number[]): number[] | null {
+function clipEars(pts: PolyPoint[], input: number[], spend?: Spend): number[] | null {
   const ring = input.slice();
   const out: number[] = [];
   let i = 0;
@@ -259,6 +266,7 @@ function clipEars(pts: PolyPoint[], input: number[]): number[] | null {
     const c = pts[ic];
     const area = cross(a, b, c);
     let ear = area > 0;
+    if (ear && spend && !spend(n)) return null;
     if (area === 0) {
       ring.splice(i, 1);
       misses = 0;
@@ -284,9 +292,10 @@ function clipEars(pts: PolyPoint[], input: number[]): number[] | null {
 }
 
 /** Triangulate an outline (loops[0]) with holes. Works for any input, even self-crossing ones. */
-export function triangulate(loops: Loop[], maxTriangles = 20000): Triangulation {
+export function triangulate(loops: Loop[], maxTriangles = 20000, spend?: Spend): Triangulation {
   const edges = edgesOf(loops);
   let crossing = false;
+  if (spend && !spend(edges.length * edges.length)) return { ...NOTHING, crossing };
   for (let i = 0; i < edges.length && !crossing; i++) {
     for (let j = i + 1; j < edges.length; j++) {
       if (properCross(edges[i].a, edges[i].b, edges[j].a, edges[j].b)) {
@@ -308,14 +317,14 @@ export function triangulate(loops: Loop[], maxTriangles = 20000): Triangulation 
       return area > 0 === (l === 0) ? ids : ids.reverse();
     });
     const ring = joinHoles(points, rings);
-    const indices = ring && clipEars(points, ring);
+    const indices = ring && clipEars(points, ring, spend);
     if (indices && indices.length / 3 <= maxTriangles) {
       let got = 0;
       for (let i = 0; i < indices.length; i += 3) got += cross(points[indices[i]], points[indices[i + 1]], points[indices[i + 2]]) / 2;
       if (Math.abs(got - expected) <= 1e-6 * Math.max(1, expected)) return { points, indices, crossing, truncated: false };
     }
   }
-  return { ...bands(loops, maxTriangles), crossing };
+  return { ...bands(loops, maxTriangles, spend), crossing };
 }
 
 /** Halve long edges until none is longer than `size`. Returns null if that needs too many points. */
