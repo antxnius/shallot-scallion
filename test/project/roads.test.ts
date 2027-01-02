@@ -385,3 +385,84 @@ test("a road that lies on another one for a part keeps its free part", () => {
     assert.ok(layers(build(list)).twice < 0.5);
   }
 });
+
+/** Nothing missing, nothing twice, nothing to complain about. */
+function clean(list: readonly Placement[], what: string): number {
+  assert.equal(tight(list), 0, what);
+  const layouts = build(list);
+  for (const l of layouts) assert.deepEqual(l.warnings, [], what);
+  const { covered, twice } = layers(layouts);
+  assert.ok(twice <= 2, `${what}: ${twice} places covered twice`);
+  return covered;
+}
+
+test("a side road joins a winding road, also beside another crossing", () => {
+  const main = road([[-14.5, 1], [-3, -4], [2, 6], [15.52, 2.38]], {}, [12, 12, 12, 12]);
+  clean(join(main, road([[-11, 11.5], [-0.45, 1.08]])), "on a bend");
+  // A third road that comes too close gives way itself, the first two stay as they are.
+  const list = join(main, road([[-7, 13], [-0.3, 1.34]]), road([[-7, -10.5], [-5.64, 10.64]]));
+  assert.ok(lost(list[0]) === 0 && lost(list[1]) === 0 && layers(build(list)).twice <= 2);
+  for (const x of [-7, -5.5, -4]) {
+    const all = join(road([[-16, 0], [16, 0]]), road([[0, -14], [6.42, 0]]), road([[x, -12], [x, 12]]));
+    assert.ok(lost(all[0]) === 0 && lost(all[1]) + lost(all[2]) < 9, `crossing at ${x}`);
+    assert.ok(layers(build(all)).twice <= 2, `crossing at ${x}`);
+  }
+});
+
+test("pavements on one side only, at every angle", () => {
+  const sides = ["both", "left", "right", "none"];
+  for (let a = 25; a <= 155; a += 13) {
+    const [x, z] = at(a);
+    for (const one of sides) for (const two of sides) {
+      clean(join(road([[-40, 0], [40, 0]], { pavement: one }), road([[0, 0], [x, z]], { pavement: two })), `side road ${a} ${one} ${two}`);
+      clean(join(road([[-40, 0], [40, 0]], { pavement: one }), road([[-x, -z], [x, z]], { pavement: two, width: 4 })), `crossing ${a} ${one} ${two}`);
+    }
+  }
+});
+
+test("a small roundabout stays round when roads join it", () => {
+  for (const [r, width] of [[13, 7], [11, 5.5], [9, 5.5]]) {
+    const ring = road([[-r, -r], [r, -r], [r, r], [-r, r]], { width, pavement: "both" }, [r, r, r, r], { closed: true });
+    const list = join(ring, ...[0, 90, 180].map((a) => road([at(a, r), at(a, r + 25)])));
+    clean(list, `radius ${r}`);
+    // The kerb of the island: every paving point inside the ring has the same distance from its middle.
+    const island = r - width / 2;
+    const inner = build(list).flatMap((l) => l.meshes.filter((m) => m.material === "paving").flatMap((m) => Array.from({ length: m.positions.length / 3 }, (_, i) => Math.hypot(m.positions[i * 3], m.positions[i * 3 + 2])))).filter((d) => d < r - 0.5);
+    assert.ok(inner.length > 50);
+    assert.ok(Math.max(...inner) < island + 0.1 && Math.min(...inner) > island - 1.8, `radius ${r}: island from ${Math.min(...inner)} to ${Math.max(...inner)}`);
+  }
+});
+
+test("a closed road is the same whichever point comes first", () => {
+  const turned = <T>(list: readonly T[], n: number): T[] => [...list.slice(n), ...list.slice(0, n)];
+  const street = road([[-60, 0], [60, 0]], { width: 7 });
+  for (const gap of [0, 1.5, 4, 8]) {
+    for (const bend of [0, 4, 12]) {
+      const points: [number, number][] = [[-20, gap], [20, gap], [20, gap + 40], [-20, gap + 40]];
+      const sizes = [0, 1, 2, 3].map((n) => {
+        const { covered, twice } = layers(build(join(street, road(turned(points, n), {}, points.map(() => bend), { closed: true }))));
+        assert.ok(twice <= 20, `${gap} m, bend ${bend}, from point ${n}: ${twice} places covered twice`);
+        return covered;
+      });
+      assert.ok(Math.max(...sizes) - Math.min(...sizes) < Math.max(...sizes) * 0.02, `${gap} m, bend ${bend}: ${sizes}`);
+    }
+  }
+  const sharp: [number, number][][] = [[[0, 0], [60, 0], [90, 30], [30, 30]], [[0, 0], [56.38, 20.52], [56.38, -20.52]]];
+  for (const points of sharp) {
+    const sizes = points.map((_, n) => clean(join(road(turned(points, n), {}, undefined, { closed: true })), `sharp, from point ${n}`));
+    assert.ok(Math.max(...sizes) - Math.min(...sizes) < 20, `${sizes}`);
+  }
+});
+
+test("many quick clicks still give a soft road", () => {
+  const points: [number, number][] = [[-14, 0], [-11, 2], [-8, -1], [-5, 2], [-2, 0], [1, 3], [5, 1], [9, 5], [14, 0]];
+  for (const [bend, width] of [[12, 3], [12, 5.5], [0, 5.5]]) clean(join(road(points, { width, pavement: "both" }, points.map(() => bend))), `bend ${bend}, width ${width}`);
+});
+
+test("a road that turns back does not run over its own junction", () => {
+  const list = join(road([[44.36, 59.25], [67.92, -18.05]], { width: 9, pavement: "none" }), road([[58.02, 14.42], [20.47, 50.52], [55.62, 23.7], [91.49, 37.38], [101.14, 27.25]], { width: 6.4 }, [18.9, 17.9, 5.7, 1.6, 0]));
+  assert.ok(layers(build(list)).twice <= 2);
+  // No room for the turning place behind the last corner: the road still ends where it was drawn.
+  const [end] = build(join(road([[0, 0], [0, 30], [6, 34]], { end: "turn", width: 7 })));
+  assert.deepEqual(end.warnings.map((w) => w.code), ["road-turn"]);
+});

@@ -7,7 +7,7 @@
 
 import { MeshData } from "./builder.ts";
 import type { Builder } from "./builder.ts";
-import { atan2Deg, clamp, hypot2, hypot3, lerp } from "./dmath.ts";
+import { atan2Deg, clamp, cosDeg, hypot2, hypot3, lerp, sinDeg, tanDeg } from "./dmath.ts";
 import { mix, random01 } from "./hash.ts";
 import { loopArea, refine, triangulate } from "./polygon.ts";
 import type { Loop } from "./polygon.ts";
@@ -131,6 +131,8 @@ class RoadBuilder {
   private lastRoom = 0;
   /** No turning place at the start or end, something else is there. */
   private readonly noTurn: [boolean, boolean] = [false, false];
+  /** Crowded corners that became one soft line, by where they begin. */
+  private readonly smoothed = new Set<number>();
   /** Stretches of the line that are no usual road. */
   readonly busy: [number, number][] = [];
 
@@ -216,31 +218,8 @@ class RoadBuilder {
     });
   }
 
-  /**
-   * Distances along both rows for the picture of the slabs. At the ends they fit the road; from there
-   * they run to the middle, where the two halves meet like slabs cut to fit.
-   */
-  private lengths(rims: readonly Rim[], half: number): { kerb: number[]; outer: number[] } {
-    const out = { kerb: [0], outer: [0] };
-    for (let i = 1; i < rims.length; i++) {
-      const [a, b] = [rims[i - 1], rims[i]];
-      const [kx, kz, ox, oz] = [b.k[0] - a.k[0], b.k[1] - a.k[1], b.o[0] - a.o[0], b.o[1] - a.o[1]];
-      let [k, o] = [hypot2(kx, kz), hypot2(ox, oz)];
-      // In a bend the joints point to its middle, on straight pieces every slab keeps its size.
-      if (kx * ox + kz * oz < 0.9999 * k * o) k = o = (k + o) / 2;
-      out.kerb.push(out.kerb[i - 1] + k);
-      out.outer.push(out.outer[i - 1] + o);
-    }
-    for (const row of [out.kerb, out.outer]) {
-      const [total, middle] = [row[row.length - 1], row[half]];
-      for (let i = half; i < row.length; i++) row[i] = total - row[i];
-      row.push(middle);
-    }
-    return out;
-  }
-
-  /** Everything beside the carriageway along a row of places: pavement with kerb, or the bare edge. `ends` are the directions away from it at both ends of a corner. With `round` it is the end of a road, a bend all the way. */
-  private side(rims: readonly Rim[], side: 1 | -1, ends?: readonly [Flat, Flat], round = false): void {
+  /** Everything beside the carriageway along a row of places: pavement with kerb, or the bare edge. `ends` are the directions away from it at both ends of a corner. */
+  private side(rims: readonly Rim[], side: 1 | -1, ends?: readonly [Flat, Flat]): void {
     const { fringe } = this.p.surface;
     const out = this.outward(rims, side, ends);
     const widths = rims.map((r) => hypot2(r.o[0] - r.k[0], r.o[1] - r.k[1]));
@@ -257,15 +236,9 @@ class RoadBuilder {
     const pieces = pavePieces(most);
     const step = rims.map((r, i) => (i ? (hypot2(r.k[0] - rims[i - 1].k[0], r.k[1] - rims[i - 1].k[1]) + hypot2(r.o[0] - rims[i - 1].o[0], r.o[1] - rims[i - 1].o[1])) / 2 : 0));
     const total = step.reduce((a, b) => a + b, 0);
-    // The seam lies in the middle of the bend itself, not of the straight pieces beside it.
-    const bent = rims.map((r, i) => (i ? step[i] + 100 * Math.abs(hypot2(r.k[0] - rims[i - 1].k[0], r.k[1] - rims[i - 1].k[1]) - hypot2(r.o[0] - rims[i - 1].o[0], r.o[1] - rims[i - 1].o[1])) : 0));
-    const middle = bent.reduce((a, b) => a + b, 0) / 2;
-    let half = 0;
-    if (ends && !round && rims.length > 2) for (let sum = 0; sum < middle - 1e-6; ) sum += bent[++half];
-    const corner = half ? this.lengths(rims, half) : null;
-    // A whole number of slabs, so that they also fit where the next piece begins.
+    // A whole number of slabs, so that they also fit where the next piece begins. In a bend the joints point to its middle.
     const tile = this.p.pavement.uv[1];
-    const scale = (!ends || round) && total > tile ? (Math.round(total / tile) * tile) / total : 1;
+    const scale = total > tile ? (Math.round(total / tile) * tile) / total : 1;
     let along = 0;
     let last: { stone: number[]; pave: number[] } | null = null;
     rims.forEach((r, i) => {
@@ -277,17 +250,16 @@ class RoadBuilder {
       const kerb = Math.min(KERB, w);
       // The first and last row have to fit the road they meet.
       const n = (i === 0 || i === rims.length - 1) && w > 0.05 ? pavePieces(w) : pieces;
-      const row = (from: number, to: number): { stone: number[]; pave: number[] } => {
-        const put = (sheet: Sheet, d: number): number => this.flat(sheet, at(d), r.y, tops[i], 1, w > 0 ? (d / w) * wide : 0, w > 0 ? lerp(from, to, d / w) : from);
+      const row = (): { stone: number[]; pave: number[] } => {
+        const put = (sheet: Sheet, d: number): number => this.flat(sheet, at(d), r.y, tops[i], 1, w > 0 ? (d / w) * wide : 0, along);
         return { stone: [0, kerb].map((d) => put(this.stone, d)), pave: Array.from({ length: n + 1 }, (_, k) => put(this.pave, lerp(kerb, w, k / n))) };
       };
-      const m = rims.length;
-      const now = corner ? row(corner.kerb[i === half ? m : i], corner.outer[i === half ? m : i]) : row(along, along);
+      const now = row();
       if (last) {
         this.stone.stitch(last.stone, now.stone);
         this.pave.stitch(last.pave, now.pave);
       }
-      last = corner && i === half ? row(corner.kerb[i], corner.outer[i]) : now;
+      last = now;
     });
     this.solid(rims, widths);
   }
@@ -348,7 +320,7 @@ class RoadBuilder {
   // --- pieces ----------------------------------------------------------------------------------
 
   /** Carriageway and edges between several mouths. */
-  private patch(mouths: readonly Mouth[], edges: readonly Edge[], round = false): void {
+  private patch(mouths: readonly Mouth[], edges: readonly Edge[]): void {
     const { out, node } = this.p;
     const [x0, z0] = [mouths[0].x, mouths[0].z];
     const loop: Loop = [];
@@ -387,7 +359,7 @@ class RoadBuilder {
     for (let i = 0; i < indices.length; i += 3) this.top.face(ids[indices[i]], ids[indices[i + 1]], ids[indices[i + 2]]);
     edges.forEach((e, i) => {
       const [a, b] = [mouths[i].y, mouths[(i + 1) % mouths.length].y];
-      this.side(e.kerb.map((k, j) => ({ k, o: e.outer[j], y: lerp(a, b, j / (e.kerb.length - 1)) })), -1, [[-mouths[i].dz, mouths[i].dx], [mouths[(i + 1) % mouths.length].dz, -mouths[(i + 1) % mouths.length].dx]], round);
+      this.side(e.kerb.map((k, j) => ({ k, o: e.outer[j], y: lerp(a, b, j / (e.kerb.length - 1)) })), -1, [[-mouths[i].dz, mouths[i].dx], [mouths[(i + 1) % mouths.length].dz, -mouths[(i + 1) % mouths.length].dx]]);
     });
   }
 
@@ -432,6 +404,97 @@ class RoadBuilder {
     const gaps = gapsOf([a, b], angleOf);
     const radius = (gap: number): number => (gap < 180 ? Math.max(0, c.radius - half) : c.radius > 0 ? c.radius + half : 0);
     this.patch([a, b], [cornerBetween(a, b, gaps[0], radius(gaps[0])).edge, cornerBetween(b, a, gaps[1], radius(gaps[1])).edge]);
+  }
+
+  /**
+   * Several soft corners without room between them, as from many quick clicks. Each one for itself would
+   * leave points in the kerb, so both edges go through in one soft line. False if that is not possible.
+   */
+  private winding(list: readonly Tight[]): boolean {
+    if (list.length < 2 || list.some((c) => Math.abs(c.turn) > 120)) return false;
+    const { line, half, out, node } = this.p;
+    // Sharp corners stay sharp as long as there is room between them.
+    if (list.every((c) => c.radius <= 0) && list.slice(1).every((c, i) => c.first - list[i].last > 1.3 * (half + Math.max(this.p.left, this.p.right)) * tanDeg(Math.max(Math.abs(c.turn), Math.abs(list[i].turn)) / 2))) return false;
+    const [from, to] = [list[0].from, list[list.length - 1].to];
+    const n = Math.ceil((to - from) / 0.25);
+    if (n < 4 || n > 2000 || !out.charge(node, n * n * 2)) return false;
+    const middle: Section[] = [];
+    let turn = 0;
+    for (let i = 0; i <= n; i++) {
+      const s = from + ((to - from) * i) / n;
+      // Where the line turns at once, all directions in between.
+      for (; turn < list.length && list[turn].first < s; turn++) {
+        const c = list[turn];
+        if (c.radius > 0) continue;
+        const [p, d] = [line.section(c.first), line.section(c.first - 0.01)];
+        for (let k = 0, m = Math.ceil(Math.abs(c.turn) / 10); k <= m; k++) {
+          const [co, si] = [cosDeg((c.turn * k) / m), sinDeg((c.turn * k) / m)];
+          middle.push({ ...p, dx: d.dx * co - d.dz * si, dz: d.dx * si + d.dz * co });
+        }
+      }
+      middle.push(line.section(s));
+    }
+    const end = middle.length - 1;
+    const [a, b] = [this.mouthAt(from, -1), this.mouthAt(to, 1)];
+    const edge = (side: 1 | -1): Edge | null => {
+      // The line beside the road, without what would lie on the carriageway again.
+      const raw: Flat[] = [];
+      for (const p of middle) {
+        const q: Flat = [p.x - p.dz * half * side, p.z + p.dx * half * side];
+        if (middle.every((m) => hypot2(m.x - q[0], m.z - q[1]) > half - 0.03)) raw.push(q);
+      }
+      const ends = [middle[0], middle[end]].map((p): Flat => [p.x - p.dz * half * side, p.z + p.dx * half * side]);
+      const row = [ends[0], ...raw, ends[1]].filter((p, i, all) => i === 0 || i === all.length - 1 || (hypot2(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) > 1e-3 && hypot2(p[0] - ends[1][0], p[1] - ends[1][1]) > 1e-3));
+      const at = [0];
+      for (let i = 1; i < row.length; i++) {
+        const l = hypot2(row[i][0] - row[i - 1][0], row[i][1] - row[i - 1][1]);
+        if (l > 1.5) return null;
+        at.push(at[i - 1] + l);
+      }
+      const total = at[at.length - 1];
+      const m = Math.max(4, Math.ceil(total / 0.5));
+      let i = 1;
+      let kerb = Array.from({ length: m + 1 }, (_, k): Flat => {
+        const s = (total * k) / m;
+        while (i < row.length - 1 && at[i] < s) i++;
+        const u = clamp((s - at[i - 1]) / (at[i] - at[i - 1]), 0, 1);
+        return [lerp(row[i - 1][0], row[i][0], u), lerp(row[i - 1][1], row[i][1], u)];
+      });
+      // Both ends stay where the road goes on.
+      const soften = (list: Flat[], times: number): Flat[] => {
+        for (let t = 0; t < times; t++) list = list.map((p, k): Flat => (k === 0 || k === m ? p : [(p[0] * 2 + list[k - 1][0] + list[k + 1][0]) / 4, (p[1] * 2 + list[k - 1][1] + list[k + 1][1]) / 4]));
+        return list;
+      };
+      kerb = soften(kerb, 24);
+      const away = this.across(kerb, side, [[-middle[0].dz * side, middle[0].dx * side], [-middle[end].dz * side, middle[end].dx * side]]);
+      const [w0, w1] = [this.widths(from), this.widths(to)].map((w) => w[side > 0 ? 1 : 0]);
+      const wide = (j: number): number => lerp(w0, w1, j / m);
+      const outer = kerb.map((k, j): Flat => [k[0] + away[j][0] * wide(j), k[1] + away[j][1] * wide(j)]);
+      // What comes too close to another part of the kerb lies between its neighbours instead.
+      const ahead = (o: Flat, e: Flat, d: Section, way: number): boolean => hypot2(o[0] - e[0], o[1] - e[1]) > 4 || ((o[0] - e[0]) * d.dx + (o[1] - e[1]) * d.dz) * way > 0.05;
+      const good = outer.map((o, j) => j === 0 || j === m || (ahead(o, outer[0], middle[0], 1) && ahead(o, outer[m], middle[end], -1) && kerb.every((k) => hypot2(k[0] - o[0], k[1] - o[1]) > wide(j) - 0.04)));
+      for (let j = 1; j < m; j++) {
+        if (good[j]) continue;
+        let k = j;
+        while (!good[k]) k++;
+        const [u, v] = [outer[j - 1], outer[k]];
+        for (let t = j; t < k; t++) outer[t] = [lerp(u[0], v[0], (t - j + 1) / (k - j + 1)), lerp(u[1], v[1], (t - j + 1) / (k - j + 1))];
+        j = k;
+      }
+      return { kerb, outer: soften(outer, 8) };
+    };
+    const [right, left] = [edge(1), edge(-1)];
+    if (!right || !left) return false;
+    // Seen from above the edges go round: along the left side to the end, back along the right side.
+    const edges = [{ kerb: left.kerb, outer: left.outer }, { kerb: right.kerb.reverse(), outer: right.outer.reverse() }];
+    const sound = (["kerb", "outer"] as const).every((k) => {
+      const loop = edges.flatMap((e) => e[k]).map((p): [number, number, number] => [p[0] - a.x, p[1] - a.z, 0]);
+      return fillLoop(loop).sound;
+    });
+    if (!sound) return false;
+    this.patch([a, b], edges);
+    for (const c of list) this.smoothed.add(c.first);
+    return true;
   }
 
   /** Cross-sections from a to b. */
@@ -519,14 +582,24 @@ class RoadBuilder {
     if (b === "turn" && this.noTurn[1]) b = "round";
     const size = (s: EndStyle | null): number => (s ? endLength(s, half, wide) : 0);
     const room = to - from - 0.3;
+    const inside = this.corners(from, to);
+    const clear = (s: number, way: 1 | -1): number => (way > 0 ? inside : [...inside].reverse()).reduce((v, c) => (v > c.from - 0.02 && v < c.to + 0.02 ? (way > 0 ? c.to + 0.02 : c.from - 0.02) : v), s);
+    // How far it would lie from the end of the road, because there is a corner in its place.
+    const off = (s: EndStyle | null, way: 1 | -1): number => {
+      const at = way > 0 ? from + size(s) : to - size(s);
+      const first = way > 0 ? inside[0] : inside[inside.length - 1];
+      if (!first || size(s) === 0) return 0;
+      return Math.max(Math.abs(clear(at, way) - at), way > 0 ? at - first.from : first.to - at);
+    };
     // Too short for a turning place: a round end, and then a straight one.
     for (const less of ["round", "straight"] as const) {
-      if (size(a) + size(b) <= room) break;
+      const far = less === "round" ? 0.5 : half;
+      if (a && size(a) > size(less) && off(a, 1) > far) a = less;
+      if (b && size(b) > size(less) && off(b, -1) > far) b = less;
+      if (size(a) + size(b) <= room) continue;
       if (a && size(a) > size(less)) a = less;
       if (size(a) + size(b) > room && b && size(b) > size(less)) b = less;
     }
-    const inside = this.corners(from, to);
-    const clear = (s: number, way: 1 | -1): number => (way > 0 ? inside : [...inside].reverse()).reduce((v, c) => (v > c.from - 0.02 && v < c.to + 0.02 ? (way > 0 ? c.to + 0.02 : c.from - 0.02) : v), s);
     // Only a round end moves on behind a corner. Without one the corner at the very edge belongs to the road.
     const [s0, s1] = [size(a) > 0 ? clear(from + size(a), 1) : from, size(b) > 0 ? clear(to - size(b), -1) : to];
     const [u, v] = s1 > s0 + 0.05 ? [s0, s1] : [from, to];
@@ -535,16 +608,19 @@ class RoadBuilder {
       if (!style) continue;
       const m = this.mouthAt(s, way);
       if (style === "straight") this.close(m);
-      else this.patch([m], [endEdge(m, style)], true);
+      else this.patch([m], [endEdge(m, style)]);
       if (style !== "straight") this.busy.push(way > 0 ? [from, u] : [v, to]);
     }
     if (turns > (a === "turn" ? 1 : 0) + (b === "turn" ? 1 : 0)) this.p.out.warn("road-turn", this.p.node, () => "there is no room for the turning place");
     // Tight corners that lie in between.
     let at = u;
-    for (const c of this.corners(u, v)) {
-      if (c.from > at + 1e-6) this.stretch(at, c.from);
-      this.corner(c);
-      at = c.to;
+    const between = this.corners(u, v);
+    for (let i = 0, next = 0; i < between.length; i = next) {
+      for (next = i + 1; next < between.length && between[next].from - between[next - 1].to < 0.05; ) next++;
+      const list = between.slice(i, next);
+      if (list[0].from > at + 1e-6) this.stretch(at, list[0].from);
+      if (!this.winding(list)) for (const c of list) this.corner(c);
+      at = list[list.length - 1].to;
     }
     if (v > at + 1e-6) this.stretch(at, v);
   }
@@ -552,7 +628,7 @@ class RoadBuilder {
   /** Tight corners completely inside a..b. On a closed line b may lie behind its end. */
   private corners(a: number, b: number): Tight[] {
     const { line } = this.p;
-    return (line.closed ? [0, line.total] : [0]).flatMap((k) => line.corners.map((c) => ({ ...c, from: c.from + k, to: c.to + k }))).filter((c) => c.from >= a - 1e-6 && c.to <= b + 1e-6);
+    return (line.closed ? [0, line.total] : [0]).flatMap((k) => line.corners.map((c) => ({ ...c, from: c.from + k, to: c.to + k, first: c.first + k }))).filter((c) => c.from >= a - 1e-6 && c.to <= b + 1e-6);
   }
 
   build(): void {
@@ -605,7 +681,6 @@ class RoadBuilder {
       if (Math.min(r[1], next[1]) < left - 0.005 || Math.min(r[2], next[2]) < right - 0.005) this.busy.push([i ? r[0] : 0, i < room.length - 1 ? next[0] : total]);
     });
     const covered = (c: Tight): boolean => cuts.some((j) => [0, total, -total].some((k) => c.first + k >= j.a - 0.05 && c.last + k <= j.b + 0.05));
-    if (line.corners.some((c) => c.crowded && !covered(c))) out.warn("sharp-corner", node, () => "there is not enough room for a corner, the road folds there");
     if (!cuts.length) {
       if (!closed) this.run(0, total, this.p.start, this.p.end);
       else {
@@ -621,6 +696,7 @@ class RoadBuilder {
       });
       if (!closed && cuts[0].a > 0.02) this.run(0, cuts[0].a, this.p.start, cuts[0].openA ? "straight" : null);
     }
+    if (line.corners.some((c) => c.crowded && !covered(c) && ![0, total].some((k) => this.smoothed.has(c.first + k)))) out.warn("sharp-corner", node, () => "there is not enough room for a corner, the road folds there");
     for (const s of [this.top, this.paint, this.fringe, this.edge, this.pave, this.stone]) if (s) out.mesh(s.mesh, s.look.material, node, [], s.normals);
   }
 }

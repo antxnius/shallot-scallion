@@ -343,11 +343,19 @@ function freePlace(project: Project, kit: string, params: Params, shape: LineSha
 
 type Entry = { id: string; kit: Kit; params: Params; shape: Shape };
 
+/** Metres of a road that are left out because it gives way to another one. */
+const missing = (s: LineShape | undefined): number => (s?.joins ?? []).reduce((sum, j) => sum + (j.tight ? j.to - j.from : 0), 0);
+
+/** Roads whose boxes are this close to each other may change each other. */
+const NEAR = 30;
+
 /** Shapes of all visible roads with their junctions, as placeProject() makes them. Kept until a road changes. */
 export class RoadNet {
   private known: Entry[] = [];
   private terrain: Terrain | null = null;
   private shapes = new Map<string, LineShape>();
+  /** What harms() found last, and for which state. */
+  private harm: { id: string; shapes: ReadonlyMap<string, LineShape>; found: boolean } | null = null;
 
   private entries(project: Project): Entry[] {
     return project.items.flatMap((item) => {
@@ -382,10 +390,31 @@ export class RoadNet {
   }
 
   /** With one more road that is being drawn. */
-  with(project: Project, draft: Entry, terrain: Terrain): { draft: LineShape; changed: Map<string, LineShape> } {
+  with(project: Project, draft: Entry, terrain: Terrain): { draft: LineShape; changed: Map<string, LineShape>; harms: boolean } {
     const now = this.update(project, terrain);
     const all = this.join([...this.known, draft], terrain);
     const changed = new Map([...all].filter(([id, s]) => id !== draft.id && JSON.stringify(s) !== JSON.stringify(now.get(id))));
-    return { draft: all.get(draft.id)!, changed };
+    return { draft: all.get(draft.id)!, changed, harms: [...changed].some(([id, s]) => missing(s) > missing(now.get(id)) + 0.5) };
+  }
+
+  /** Whether another road loses a piece only because of this one. */
+  harms(id: string): boolean {
+    if (this.harm?.id === id && this.harm.shapes === this.shapes) return this.harm.found;
+    const box = (s: LineShape): number[] => [0, 2].flatMap((k) => [Math.min(...s.points.map((p) => p[k])), Math.max(...s.points.map((p) => p[k]))]);
+    const own = this.shapes.get(id);
+    const mine = own && box(own);
+    // Mostly nothing is missing anywhere near, and there is nothing to find out.
+    const hurt = [...this.shapes].filter(([other, s]) => {
+      if (!mine || other === id || missing(s) <= 0.5) return false;
+      const b = box(s);
+      return b[0] < mine[1] + NEAR && b[1] > mine[0] - NEAR && b[2] < mine[3] + NEAR && b[3] > mine[2] - NEAR;
+    });
+    let found = false;
+    if (hurt.length && this.terrain) {
+      const without = this.join(this.known.filter((e) => e.id !== id), this.terrain);
+      found = hurt.some(([other, s]) => missing(s) > missing(without.get(other)) + 0.5);
+    }
+    this.harm = { id, shapes: this.shapes, found };
+    return found;
   }
 }

@@ -5,7 +5,7 @@
 // the shapes (`joins`, `stretch`), so that every road can still be built alone. Only the safe maths of
 // the core is used, as all players of a game have to get the same roads.
 
-import { atan2Deg, cosDeg, hypot2, lerp, sinDeg } from "../core/dmath.ts";
+import { atan2Deg, cosDeg, hypot2, lerp, sinDeg, tanDeg } from "../core/dmath.ts";
 import { resolveParams } from "../core/params.ts";
 import { fillLoop } from "../core/road-mesh.ts";
 import { endStyle, roadLine, roadSize } from "../core/road-kit.ts";
@@ -167,6 +167,10 @@ interface Piece {
   b: Flat;
   ya: number;
   yb: number;
+  /** At a sharp corner its outer edge goes on beyond both ends, and which pavement lies there. */
+  before: number;
+  after: number;
+  corners: [number, number];
 }
 
 class Solver {
@@ -196,10 +200,17 @@ class Solver {
     this.widest = { side: Math.max(0, ...roads.map((r) => r.size.side)), pavement: Math.max(0, ...roads.map((r) => Math.max(r.size.left, r.size.right))) };
     for (const road of roads) {
       const c = road.line.curve;
+      const sharp = new Map(road.line.corners.filter((t) => t.radius === 0 && Math.abs(t.turn) <= 150).map((t) => [t.first, t]));
       for (let i = 0; i < c.dirs.length; i++) {
         const [p, q] = [c.points[i], c.points[i + 1]];
-        const piece: Piece = { road, at: c.at[i], length: c.at[i + 1] - c.at[i], a: [p[0], p[2]], b: [q[0], q[2]], ya: p[1], yb: q[1] };
+        const piece: Piece = { road, at: c.at[i], length: c.at[i + 1] - c.at[i], a: [p[0], p[2]], b: [q[0], q[2]], ya: p[1], yb: q[1], before: 0, after: 0, corners: [0, 0] };
         if (piece.length <= 0) continue;
+        const tip = (s: number): [number, number] => {
+          const t = sharp.get(c.closed && s >= c.total ? 0 : s);
+          return t ? [road.size.half * tanDeg(Math.abs(t.turn) / 2), t.turn > 0 ? road.size.left : road.size.right] : [0, 0];
+        };
+        [piece.before, piece.corners[0]] = tip(c.at[i]);
+        [piece.after, piece.corners[1]] = tip(c.at[i + 1]);
         this.pieces.push(piece);
         for (const key of this.along(piece.a, piece.b)) {
           const list = this.cells.get(key);
@@ -421,7 +432,7 @@ class Solver {
         t0 = Math.max(t0, Math.min(a, b));
         t1 = Math.min(t1, Math.max(a, b));
       };
-      within(l, dL, -0.02, q.length + 0.02);
+      within(l, dL, -0.02 - q.before, q.length + 0.02 + q.after);
       const along = t0;
       within(o, dO, -q.road.size.half, q.road.size.half);
       if (t1 < t0) continue;
@@ -429,8 +440,8 @@ class Solver {
       if (q.road === road && (this.close(road, s, at) || this.corner(road, s, at, 1.5))) continue;
       if (Math.abs(q.ya + ((q.yb - q.ya) * (at - q.at)) / q.length - m.y) > APART || leave?.(q, at)) continue;
       // Into the end of a road there is no pavement in between.
-      const other = t0 > 0 && t0 === along ? 0 : dO < 0 ? q.road.size.right : q.road.size.left;
-      const cos = Math.abs(dO);
+      const other = t0 > 0 && t0 === along ? q.corners[dL > 0 ? 0 : 1] : dO < 0 ? q.road.size.right : q.road.size.left;
+      const cos = t0 > 0 && t0 === along ? Math.abs(dL) : Math.abs(dO);
       const own = other > 0 ? (t0 * cos * full) / (full * cos + other) : t0;
       if (own < full) best = Math.min(best, own - 0.03);
     }
@@ -1273,10 +1284,21 @@ class Solver {
     const own = road.size.side + more;
     for (let i = Math.floor((x - own) / CELL); i <= Math.floor((x + own) / CELL); i++) {
       for (let k = Math.floor((z - own) / CELL); k <= Math.floor((z + own) / CELL); k++) {
-        for (const a of this.areas.get(`${i},${k}`) ?? []) if (inBox(a.box, x, z, own) && !a.j.passes.some((p) => p.road === road)) areas.add(a);
+        for (const a of this.areas.get(`${i},${k}`) ?? []) if (inBox(a.box, x, z, own)) areas.add(a);
       }
     }
     return { pieces, areas: [...areas] };
+  }
+
+  /** The place belongs to this junction or lies right behind it, and does not come back to it from elsewhere. */
+  private joined(road: Road, { j }: Area, s: number): boolean {
+    return j.passes.some((p) => {
+      if (p.road !== road) return false;
+      const cut = (way: 1 | -1): number => j.cuts.at[j.arms.findIndex((a) => a.pass === p && a.way === way)] ?? 0;
+      const [lo, hi] = [p.lo - cut(-1), p.hi + cut(1)];
+      const { closed, total } = road.line;
+      return (closed ? [0, total, -total] : [0]).some((k) => s + k > lo - 3 && s + k < hi + 3);
+    });
   }
 
   /** Calls `look` for places every half metre along a road, but leaves out those with nothing near. */
@@ -1293,7 +1315,7 @@ class Solver {
       for (let k = i; k < Math.min(n + 1, i + SKIP); k++) {
         if (this.taken(road, at(k))) continue;
         if (!this.charge(4)) return false;
-        look(k, at(k), line.section(at(k)), near);
+        look(k, at(k), line.section(at(k)), { pieces: near.pieces, areas: near.areas.filter((a) => !this.joined(road, a, at(k))) });
       }
     }
     return true;
@@ -1381,7 +1403,13 @@ class Solver {
       if (this.scrap(road, 0, one[0])) one[0] = -Infinity;
       if (this.scrap(road, end[1], total)) end[1] = Infinity;
       // Rather a short piece than no road at all.
-      const free = [0, ...gaps.map((g) => g[1])].map((from, i) => [from, gaps[i]?.[0] ?? total]).sort((p, q) => q[1] - q[0] - (p[1] - p[0]))[0];
+      const apart = gaps.reduce<[number, number][]>((list, g) => {
+        const before = list[list.length - 1];
+        if (before && g[0] <= before[1]) before[1] = Math.max(before[1], g[1]);
+        else list.push([...g]);
+        return list;
+      }, []);
+      const free = [0, ...apart.map((g) => g[1])].map((from, i) => [from, apart[i]?.[0] ?? total]).sort((p, q) => q[1] - q[0] - (p[1] - p[0]))[0];
       if (merged.length === 1 && one[0] === -Infinity && one[1] === Infinity && !road.cuts.length && free[1] - free[0] >= REST) {
         merged = [...(free[0] > 0 ? [[-Infinity, free[0]] as [number, number]] : []), ...(free[1] < total ? [[free[1], Infinity] as [number, number]] : [])];
       }
@@ -1649,14 +1677,14 @@ function along(q: Piece, x: number, z: number): number {
 }
 
 function distance(x: number, z: number, q: Piece): number {
-  const t = along(q, x, z) / q.length;
+  const t = Math.min(1 + q.after / q.length, Math.max(-q.before / q.length, ((x - q.a[0]) * (q.b[0] - q.a[0]) + (z - q.a[1]) * (q.b[1] - q.a[1])) / (q.length * q.length)));
   return hypot2(x - q.a[0] - (q.b[0] - q.a[0]) * t, z - q.a[1] - (q.b[1] - q.a[1]) * t);
 }
 
 /** The carriageway of a piece lies over this place, or with `wide` also its pavements. */
 function covers(q: Piece, x: number, z: number, y: number, wide = true): boolean {
   const t = ((x - q.a[0]) * (q.b[0] - q.a[0]) + (z - q.a[1]) * (q.b[1] - q.a[1])) / (q.length * q.length);
-  if (t < -0.02 || t > 1.02 || Math.abs(q.ya + (q.yb - q.ya) * t - y) > APART) return false;
+  if (t < -0.02 - q.before / q.length || t > 1.02 + q.after / q.length || Math.abs(q.ya + (q.yb - q.ya) * t - y) > APART) return false;
   const o = ((q.b[0] - q.a[0]) * (z - q.a[1]) - (q.b[1] - q.a[1]) * (x - q.a[0])) / q.length;
   return o > -q.road.size.half - (wide ? q.road.size.left : 0) && o < q.road.size.half + (wide ? q.road.size.right : 0);
 }
