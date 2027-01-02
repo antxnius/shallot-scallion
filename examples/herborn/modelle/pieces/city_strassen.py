@@ -87,6 +87,12 @@ def crown(m, rng, mid, rx, rz, count, size, pictures, low=-.80, lumps=.14, shape
                 s *= .7
                 grow = unit(out + UP * rng.uniform(.0, .5) + scatter_dir(rng) * .35)
                 face = unit(rise * .8 + scatter_dir(rng) * .7 + out * .25)
+            # At the underside no twig lies flat: everybody on the ground would see it edge-on, as a black stroke. They are shorter and lean.
+            under = max(0, min(1, (-h - .30) / .25))
+            if under:
+                s *= 1 - .28 * under
+                grow = unit(grow * (1 - under) + (out * .5 + flat * math.sin(turn) + UP * .7) * under)
+                face = unit(V((face.x, face.y, face.z * (1 - .7 * under))) + scatter_dir(rng) * .5 * under)
             roll, pic = rng.random(), pictures[-1][1]
             for q, one in pictures:
                 roll -= q
@@ -96,7 +102,7 @@ def crown(m, rng, mid, rx, rz, count, size, pictures, low=-.80, lumps=.14, shape
             sun = .5 + .5 * h
             light = (dark + (1 - dark) * sun ** .8) * (1.0 if deep > .9 else .80 if deep > .8 else .64) * rng.uniform(.90, 1.08)
             hue = (1.10, 1.0, .74) if rng.random() < .22 else (.90, 1.0, .96) if rng.random() < .3 else (1, 1, .92)
-            n_ = unit(V((out.x, out.y, out.z * .9 + .35)))
+            n_ = unit(V((out.x, out.y, max(.12, out.z * .9 + .35))))
             first = len(m.faces)
             leafy(m, p - grow * s * .5, grow, face, s, pic, tuple(min(1, light * x * y) for x, y in zip(hue, tint)), lambda q, n_=n_: n_, flip=i % 2 == 0, width=1.0 if pic in (LIME, HAZEL) else 1.35)
             for f in m.faces[first:] if lit else ():
@@ -137,7 +143,7 @@ def town_tree(m, v, fine=False):
         tube(m, [(r * 1.55, 0, 0, 0), (r * 1.08, .32, 0, 0), (r * .8, clear, .04, .02), (r * .25, clear + rz * 1.1, 0, 0)], 6, "bark", lambda i, j: (.74, .76, .68) if i else (.50, .55, .45), 60)
     limbs(m, rng, clear * .86, mid, rx, rz, (3, 3, 2, 0, 3, 3)[v] + (fine and v != 3), r * .42)
     tint = ((.96, 1, .90), (.98, 1, .86), (1, 1, .86), (.84, .92, .84), (1.0, 1, .82), (.80, .92, .76))[v]
-    heart(m, mid + V((0, 0, rz * .08)), rx * (.28 if v == 3 else .36), rz * (.38 if v == 3 else .42), tuple(a * b for a, b in zip((.15, .22, .07), tint)), 6)
+    heart(m, mid + V((0, 0, rz * .08)), rx * (.28 if v == 3 else .46 if v == 5 else .36), rz * (.38 if v == 3 else .56 if v == 5 else .42), tuple(a * b for a, b in zip((.15, .22, .07), tint)), 6)
     shape = (lambda h: 1.0 - .18 * max(0, h), lambda h: 1.0 - .10 * max(0, h), lambda h: 1.0 - .25 * max(0, h), lambda h: 1.0 - .32 * max(0, h) + .0 * h, lambda h: 1.0, lambda h: 1.0 - .08 * max(0, h))[v]
     pics = (((.75, LIME), (.25, OVAL)), ((.6, HAZEL), (.4, LIME)), ((.3, OVAL), (.7, LIME)), ((.6, LIME), (.4, BIRCH)), ((.5, OVAL), (.5, HAZEL)), ((.7, HAZEL), (.3, LIME)))[v]
     many, size = (98, 98, 70, 96, 92, 100)[v], (1.95, 2.15, 1.16, 1.75, 1.72, 2.8)[v]
@@ -196,7 +202,7 @@ def street_fir(m, v):
 FOREST = [[9.0, 13.5, 9.0], [7.6, 16.0, 7.6], [8.4, 10.0, 8.4], [5.6, 7.0, 5.6]]
 
 
-@model("stWaldbaum", "Waldbaum, sehr leicht", "Forest tree, very light", "plant", FOREST, axis="y", variants=4, collider="none", material="sheet-cut", tris=(70, 230))
+@model("stWaldbaum", "Waldbaum, sehr leicht", "Forest tree, very light", "plant", FOREST, axis="y", variants=4, collider="none", material="sheet-cut", tris=(70, 360))
 def forest_tree(m, v):
     """For woods with thousands of trees: a trunk and a full crown of large sprays. 0 broad, 1 tall, 2 low crown that closes the view, 3 undergrowth."""
     rng = random.Random(700 + v)
@@ -209,15 +215,20 @@ def forest_tree(m, v):
     with m.part("trunk"):
         tube(m, [(r * 1.4, 0, 0, 0), (r * .85, clear * .5 + .3, .05, 0), (r * .5, clear + rz * .8, 0, 0)], 5, "bark", (.66, .66, .58), 60)
     tint = ((.94, 1, .80), (.86, .97, .80), (1, 1, .82), (.92, 1, .76))[v]
-    heart(m, mid + V((0, 0, rz * .06)), rx * .36, rz * .42, tuple(a * b for a, b in zip((.25, .36, .115), tint)), 5, -.95)
     pics = (((.6, LIME), (.4, HAZEL)), ((.5, OVAL), (.5, LIME)), ((.6, HAZEL), (.4, OVAL)), ((.6, HAZEL), (.4, BIRCH)))[v]
     crown(m, rng, mid, rx, rz, (78, 76, 72, 40)[v], (2.8, 2.7, 2.6, 2.2)[v], pics, shape=lambda h: 1.0 - .14 * max(0, h), tint=tint, lumps=.16, low=-.86, dark=.56, loose=0, lit=True)
+    if v == 3:          # one stands right beside it: leaves inside, no smooth body
+        crown(m, rng, mid, rx * .5, rz * .55, 16, 1.9, pics, tint=tuple(.7 * c for c in tint), lumps=.1, low=-.9, dark=.42, loose=0, lit=True)
+    else:               # the tall crown has to be filled up to its top, or it looks hollow against the sky
+        heart(m, mid + V((0, 0, rz * .06)), rx * (.50 if v == 1 else .38), rz * (.66 if v == 1 else .46), tuple(a * b for a, b in zip((.25, .36, .115), tint)), 5, -.95)
     into(m, FOREST[v])
 
 
-@model("stWipfel", "Baumkronen, fern", "Tree crowns, far away", "plant", [[21.0, 12.0, 21.0]] * 2, axis="y", variants=2, collider="none", material="sheet-cut", tris=(70, 160))
+@model("stWipfel", "Baumkronen, fern", "Tree crowns, far away", "plant", [[21.0, 12.0, 21.0]] * 4, axis="y", variants=4, collider="none", material="sheet-cut", tris=(70, 190))
 def far_crowns(m, v):
-    """Four crowns grown together, for the far part of a wood: turned at will they make a closed roof without rows. 1 with a fir."""
+    """Four crowns grown together, for the far part of a wood: turned at will they make a closed roof without rows. 1 with a fir. 2 and 3 are the same
+    with smaller leaves, for where real trees stand in front of them."""
+    fine, v = v > 1, v % 2
     rng = random.Random(930 + v)
     m.ground, m.reach, m.shade = False, .9, 0
     for i, (x, y) in enumerate(((-5.2, -4.6), (5.4, -5.0), (-4.6, 5.4), (5.0, 4.8))):
@@ -246,7 +257,7 @@ def far_crowns(m, v):
                 one, two = belt[q], belt[(q + 1) % 3]
                 for tri in ((one, two, mid + V((0, 0, rz * .55))), (two, one, mid - V((0, 0, rz * .6)))):
                     m.face(list(tri), [w.uv(0, 0), w.uv(.5, 0), w.uv(.25, .25)], (.19, .28, .09), 0, [unit((p - mid) + V((0, 0, rz * .2))) for p in tri])
-        crown(m, rng, mid, rx, rz, 11, 4.9, ((.6, LIME), (.4, HAZEL)), shape=lambda h: 1.0 - .12 * max(0, h), tint=tint, lumps=.10, low=-.25, dark=.50, loose=0, lit=True)
+        crown(m, rng, mid, rx, rz, 18 if fine else 11, 3.6 if fine else 4.9, ((.6, LIME), (.4, HAZEL)), shape=lambda h: 1.0 - .12 * max(0, h), tint=tint, lumps=.10, low=-.25, dark=.50, loose=0, lit=True)
     low = m.bounds()[0][2]
     for f in m.faces:
         f.points = [p - V((0, 0, low)) for p in f.points]
@@ -627,7 +638,7 @@ def piece_of_wood(m, v):
 
 @model("stHecke", "Hecke, geschnitten", "Cut hedge", "plant", [[2.0, 1.2, .8]] * 2, axis="x", variants=2, collider="none", material="sheet-cut", tris=(40, 200))
 def cut_hedge(m, v):
-    """Two metres of a cut hedge: a green body with rounded edges, leaves on all sides and on both ends."""
+    """Two metres of a cut hedge: a green body with rounded edges, leaves on all sides. The ends are open: the next piece or a bush closes them."""
     rng = random.Random(160 + v)
     m.reach, m.shade = .4, .2
     w = m.window("lichen", 50, .3)
@@ -637,9 +648,6 @@ def cut_hedge(m, v):
             n = unit(V((0, -(z2 - z), b - a)) * 1.0)
             g = lambda h: tuple((.42 + .58 * h / 1.1) * c for c in (.27, .37, .12))
             m.face([V((.97, a, z)), V((-.97, a, z)), V((-.97, b, z2)), V((.97, b, z2))], [w.uv(0, 0), w.uv(1, 0), w.uv(1, .3), w.uv(0, .3)], [g(z), g(z), g(z2), g(z2)], 0, [n] * 4)
-        for s in (-1, 1):
-            ring = [V((s * .97, y, z)) for y, z in sect]
-            m.face(ring if s > 0 else ring[::-1], [w.uv(.5 + p.y, p.z * .25) for p in (ring if s > 0 else ring[::-1])], [tuple((.42 + .58 * p.z / 1.1) * c for c in (.25, .34, .11)) for p in (ring if s > 0 else ring[::-1])], 0, [V((s, 0, .2))] * 8)
     with m.part("leaves"):
         def leaf(p, out, s, k):
             a = rng.uniform(-1.3, 1.3)
@@ -647,7 +655,7 @@ def cut_hedge(m, v):
             rise = V((0, 1, 0)) if abs(out.z) > .9 else UP
             grow = unit(rise * math.cos(a) + flat * math.sin(a) + out * rng.uniform(.05, .28))
             hue = (1.06, 1, .74) if rng.random() < .25 else (.92, 1, .88)
-            n_ = unit(out + UP * .45)
+            n_ = unit(out * .6 + UP)          # a leaf that stands out over the top is seen from behind: it takes its light from above
             leafy(m, p - grow * s * .5, grow, unit(out + scatter_dir(rng) * .22), s, HAZEL if rng.random() < .6 else LIME, tuple(k * rng.uniform(.9, 1.05) * q for q in hue), lambda q: n_, flip=rng.random() < .5)
         for side in (-1, 1):
             for i in range(9):
@@ -655,8 +663,8 @@ def cut_hedge(m, v):
                 leaf(V(((i * .7549 + .1) % 1 * 1.6 - .8, side * .375, z)), V((0, side, 0)), .74, .58 + .34 * z)
             for z, y in ((.30, -.14), (.52, .16), (.82, -.06)):
                 leaf(V((side * .965, y, z)), V((side, 0, 0)), .62, .58 + .34 * z)
-        for i in range(6):
-            leaf(V(((i * .7549 + .3) % 1 * 1.5 - .75, ((i * .5698) % 1 - .5) * .5, 1.12)), UP, .70, .95)
+        for i in range(15):
+            leaf(V(((i * .7549 + .3) % 1 * 1.8 - .9, ((i * .5698) % 1 - .5) * .60, 1.10)), UP, .58, .95)
     into(m, (2.0, 1.2, .8))
 
 
