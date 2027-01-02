@@ -128,6 +128,8 @@ export const hall = {
       { type: "repeat", id: "ivy", when: "ivy > 0 && s == 0", vars: { ni: "floor(length / 1.25)" }, count: "ni", step: ["length / ni", 0, 0], node: { type: "group", vars: { mine: "rand(1)", hi: "1 + floor(rand(2) * 1.9)" }, when: "mine < ivy && abs((index - (ni - 1) / 2) * length / ni - (gateAt - 0.5) * length) > 1.9", children: [{ type: "repeat", count: "hi", center: false, step: [0, 1.5, 0], node: part("ivy0", { offset: [0, -0.2, 0.10], rotate: [0, 0, "index * 7"], jitter: { shade: 0.2 } }) }, part("ivy1", { offset: [0, "hi * 1.5 - 0.2", 0.09], jitter: { shade: 0.2 } })] } },
       part("pipe", { when: "s == 0 && pipe", tile: true, height: "ev - 0.2", offset: ["length / 2 - 0.10", 0, "jt + 0.19"], tint: [0.8, 0.8, 0.8] }),
     ] } },
+    // a plinth under plaster that has no gate or arcade
+    band("rubbleSide", [0.9, 0.9, 0.9], [2.5, 2.5], [[0, 0.55], [0.05, 0.52], [0.05, 0]], { when: "lower == 'plaster' && groundFront == 'plain' && groundLeft == 'plain'" }),
     cornice("lowHeight", 0, "jt", "moulding"), cornice("y2", "jt", "jt", "moulding && upFloors > 1"), friezeBand,
     { type: "group", when: "roof == 'tent'", vars: { mid: "min(length, width) / 2 - 0.02" }, children: [band("slateSide", ROOF, [3.2, 3.2], [["-mid", AT("mid")], [0.44, AT(-0.44)], [0.44, `${RE} + 0.02`]]), ...eaves("outline")] },
     { type: "group", when: "roof == 'gable'", children: [gableRoof(0.14), ...["front", "back"].flatMap((on) => eaves(on)),
