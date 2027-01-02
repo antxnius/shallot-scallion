@@ -48,7 +48,12 @@ const writeFlag = (key: string): void => {
 };
 
 /** The address of the models, if this copy was built with them. */
-const [MODELS] = Object.values(import.meta.glob<string>("../../models/models.glb", { eager: true, query: "?url", import: "default" }));
+const [PACK] = Object.values(import.meta.glob<string>("../../models/models.glb", { eager: true, query: "?url", import: "default" }));
+/** Models of the Herborn work in models/local, which git leaves out. They take the place of the pack. */
+const [LOCAL] = Object.values(import.meta.glob<string>("../../models/local/models.glb", { eager: true, query: "?url", import: "default" }));
+const MODELS = LOCAL ?? PACK;
+/** Pictures of surfaces by the name of the material, "grass" for grass.jpg. */
+const SURFACES = Object.fromEntries(Object.entries(import.meta.glob<string>("../../models/local/surfaces/*.jpg", { eager: true, query: "?url", import: "default" })).map(([path, from]) => [path.replace(/^.*\/|\.jpg$/g, ""), from]));
 
 type Tab = "adjust" | "layers" | "material";
 
@@ -459,7 +464,7 @@ class Editor {
 
   /** Fetch the models while the page can already be used. */
   private async fetchModels(): Promise<void> {
-    if (await loadModels(MODELS)) this.restyle();
+    if (await loadModels(MODELS, SURFACES)) this.restyle();
     store.notify();
   }
 
@@ -602,6 +607,23 @@ class Editor {
   private report(loaded: Loaded): void {
     if (loaded.skipped) this.toast(t("skipped", { n: loaded.skipped }));
     if (loaded.changedKits.length) this.toast(t("kitsChanged", { names: loaded.changedKits.map((id) => kitName(findKit(loaded.project, id), id)).join(", ") }));
+  }
+
+  /** Only for checking the work while developing. */
+  async openFrom(address: string, ask: URLSearchParams): Promise<void> {
+    const loaded = fromFile(await (await fetch(address)).json());
+    console.info("LOADED", loaded.project.items.length, "structures,", loaded.skipped, "left out", loaded.changedKits.join());
+    this.replace(loaded.project, "");
+    const list = (name: string): number[] => (ask.get(name) ?? "").split(",").map(Number);
+    if (ask.has("eye")) {
+      this.view.free = [list("eye"), list("to")];
+    }
+    if (ask.has("pose")) {
+      const [x, z, yaw, pitch, range] = list("pose");
+      this.view.target.set(x, 0, z);
+      Object.assign(this.view, { yaw, pitch, range });
+    }
+    this.view.placeCamera();
   }
 
   demo(): void {
@@ -857,7 +879,14 @@ class Editor {
 
 try {
   const editor = new Editor();
-  void editor.start();
+  void editor.start().then(async () => {
+    if (!import.meta.env.DEV) return;
+    // Pictures for checking the work: ?file=/hb/town.scallion&eye=x,y,z&to=x,y,z&bare
+    const ask = new URLSearchParams(location.search);
+    const file = ask.get("file");
+    if (ask.has("bare")) document.body.classList.add("bare");
+    if (file) await editor.openFrom(file, ask);
+  });
   // For trying things out in the console while developing.
   if (import.meta.env.DEV) Object.assign(window, { scallion: editor });
 } catch (e) {

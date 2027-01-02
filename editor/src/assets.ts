@@ -78,12 +78,15 @@ export function forgetMeshes(): () => void {
   geometries = new WeakMap();
   for (const [key, m] of cache) {
     // Made before the picture was there.
-    if (!isSheet(m.name) || m.map) continue;
+    if ((!isSheet(m.name) && !style.surfaces.has(m.name)) || (m.map && isSheet(m.name))) continue;
     m.dispose();
     cache.delete(key);
   }
   return () => old.forEach((g) => g.dispose());
 }
+
+/** Pictures at least this wide are photographs or finely painted, and have no pixels to show. */
+const FINE = 2048;
 
 let sheet: THREE.Texture | null = null;
 
@@ -94,16 +97,52 @@ function sheetTexture(): THREE.Texture | null {
   sheet.flipY = false;
   sheet.colorSpace = THREE.SRGBColorSpace;
   sheet.wrapS = THREE.RepeatWrapping;
-  sheet.magFilter = THREE.NearestFilter;
-  sheet.minFilter = THREE.NearestMipmapLinearFilter;
+  const fine = style.picture.width >= FINE;
+  sheet.magFilter = fine ? THREE.LinearFilter : THREE.NearestFilter;
+  sheet.minFilter = fine ? THREE.LinearMipmapLinearFilter : THREE.NearestMipmapLinearFilter;
+  sheet.anisotropy = fine ? 8 : 1;
   sheet.needsUpdate = true;
   return sheet;
 }
 
 const textures = new Map<string, THREE.DataTexture>();
+/** Pictures of surfaces that belong to the pack. */
+const pictures = new Map<string, THREE.Texture>();
+
+/** The same picture turned by a quarter: it lies on the graphics card only once. */
+function quarterTurn(p: THREE.Texture): THREE.Texture {
+  const t = p.clone();
+  t.matrixAutoUpdate = false;
+  t.matrix.set(0, -1, 1, 1, 0, 0, 0, 0, 1);
+  return t;
+}
+
+/** The name of the picture that this one is a turned copy of. */
+function upright(name: string): string | null {
+  const base = name.replace(/Side(_[nr])?$/, "$1");
+  return base !== name && style.surfaces.get(base) === style.surfaces.get(name) ? base : null;
+}
 
 function texture(name: string): THREE.Texture | null {
   if (isSheet(name)) return sheetTexture();
+  const own = style.surfaces.get(name);
+  if (own) {
+    let p = pictures.get(name);
+    const base = upright(name);
+    if (!p && base) {
+      p = quarterTurn(texture(base)!);
+      pictures.set(name, p);
+    }
+    if (!p) {
+      p = new THREE.Texture(own);
+      p.colorSpace = THREE.SRGBColorSpace;
+      p.wrapS = p.wrapT = THREE.RepeatWrapping;
+      p.anisotropy = 16;
+      p.needsUpdate = true;
+      pictures.set(name, p);
+    }
+    return p;
+  }
   if (!isMaterial(name)) return null;
   let t = textures.get(name);
   if (!t) {
@@ -121,11 +160,76 @@ function texture(name: string): THREE.Texture | null {
   return t;
 }
 
+/** Relief and roughness of a material: pictures with numbers in them instead of colours. */
+function data(name: string): THREE.Texture | null {
+  const own = style.surfaces.get(name.replace("sheet-cut", "sheet"));
+  if (!own) return null;
+  let p = pictures.get(name);
+  const base = upright(name);
+  if (!p && base) {
+    p = quarterTurn(data(base)!);
+    pictures.set(name, p);
+  }
+  if (!p) {
+    p = new THREE.Texture(own);
+    p.wrapS = p.wrapT = THREE.RepeatWrapping;
+    p.anisotropy = 16;
+    p.needsUpdate = true;
+    pictures.set(name, p);
+  }
+  return p;
+}
+
 export type Look = "part" | "surface" | "ground" | "soft";
-const cache = new Map<string, THREE.MeshLambertMaterial>();
+const cache = new Map<string, THREE.MeshStandardMaterial>();
+/** Glass mirrors nothing until the place has been looked at. */
+export const NOTHING = new THREE.CubeTexture(typeof document === "undefined" ? [] : Array.from({ length: 6 }, () => Object.assign(document.createElement("canvas"), { width: 1, height: 1 })));
+NOTHING.needsUpdate = true;
+/** The place as glass sees it. */
+export const mirror: { value: THREE.CubeTexture | THREE.Texture } = { value: NOTHING };
+
+/** Where the mirrored picture was taken. */
+export const mirrorFrom = { value: new THREE.Vector3() };
+
+/**
+ * Very smooth places of the shared picture are glass: they mirror the place around them. The
+ * mirrored picture hangs on the walls of a box as large as a market square, so that every pane
+ * shows its own part of it. A pane to look through is all glass.
+ */
+function mirroring(m: THREE.MeshStandardMaterial, pane = false): void {
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.mirror = mirror;
+    shader.uniforms.mirrorFrom = mirrorFrom;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+        uniform samplerCube mirror; uniform vec3 mirrorFrom;
+        vec3 mirrored(vec3 toEye, vec3 n) {
+          vec3 from = (inverse(viewMatrix) * vec4(-vViewPosition, 1.0)).xyz - mirrorFrom;
+          vec3 d = inverseTransformDirection(reflect(-toEye, n), viewMatrix);
+          vec3 room = vec3(19.0, 70.0, 19.0);
+          vec3 far = (sign(d) * max(room, abs(from) + 4.0) - from) / (d + sign(d) * 1e-5);
+          if (d.y < 0.0) far.y = (-mirrorFrom.y - from.y) / (d.y - 1e-5);
+          vec3 c = textureCube(mirror, from + d * max(0.1, min(far.x, min(far.y, far.z)))).rgb;
+          return min(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.7), vec3(1.5));
+        }`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `${pane ? "{" : "if (roughnessFactor < 0.16) {"}
+          vec3 toEye = normalize(vViewPosition);
+          float part = mix(0.10, 1.0, pow(1.0 - clamp(abs(dot(normal, toEye)), 0.0, 1.0), 4.6));
+          ${pane ? "outgoingLight = mirrored(toEye, normal); diffuseColor.a = min(1.0, part * 1.25);" : "outgoingLight = outgoingLight * (1.0 - part) + mirrored(toEye, normal) * part;"}
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+  m.customProgramCacheKey = () => (pane ? "pane" : "glass");
+}
 
 /** Shared materials: one per name in the palette and kind of use. */
-export function material(name: string, look: Look): THREE.MeshLambertMaterial {
+export function material(name: string, look: Look): THREE.MeshStandardMaterial {
   const key = `${name} ${look}`;
   let m = cache.get(key);
   if (!m) {
@@ -133,7 +237,11 @@ export function material(name: string, look: Look): THREE.MeshLambertMaterial {
     const opacity = known?.opacity ?? 1;
     const map = texture(name);
     const cut = name === SHEET_CUT;
-    m = new THREE.MeshLambertMaterial({ name, map, vertexColors: true, color: map ? 0xffffff : 0xb9a98c, side: look === "part" ? THREE.FrontSide : THREE.DoubleSide, alphaTest: cut ? 0.5 : 0 });
+    const relief = data(`${name}_n`);
+    const rough = data(`${name}_r`);
+    m = new THREE.MeshStandardMaterial({ roughness: rough ? 1 : (known?.roughness ?? 0.85), metalness: 0, normalMap: relief, normalScale: new THREE.Vector2(1, -1), roughnessMap: rough, aoMap: rough, name, map, vertexColors: true, color: map ? 0xffffff : 0xb9a98c, side: look === "part" ? THREE.FrontSide : THREE.DoubleSide, alphaTest: cut ? 0.5 : 0 });
+    const pane = name.startsWith("ladenGlas");
+    if (isSheet(name) || pane) mirroring(m, pane);
     if (look === "soft" || opacity < 1) {
       m.transparent = true;
       m.opacity = opacity;

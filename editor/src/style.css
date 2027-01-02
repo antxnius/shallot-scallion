@@ -1610,3 +1610,15 @@ body[data-drop]::after {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Only for pictures while developing. */
+.bare #app * {
+  visibility: hidden;
+}
+.bare #app canvas.view {
+  visibility: visible;
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+}

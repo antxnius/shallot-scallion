@@ -15,9 +15,9 @@ import type { PartLook } from "../../src/parts/index.ts";
 /** "absent": this copy of the editor comes without models. */
 export type ModelState = "absent" | "loading" | "ready" | "failed";
 
-type Style = { state: ModelState; look: PartLook; models: ModelLibrary | null; picture: ImageBitmap | null; cache: PartCache };
+type Style = { state: ModelState; look: PartLook; models: ModelLibrary | null; picture: ImageBitmap | null; surfaces: Map<string, ImageBitmap>; cache: PartCache };
 
-export const style: Style = { state: "absent", look: "game", models: null, picture: null, cache: new PartCache(createPartLibrary()) };
+export const style: Style = { state: "absent", look: "game", models: null, picture: null, surfaces: new Map(), cache: new PartCache(createPartLibrary()) };
 
 function renew(): void {
   style.cache = new PartCache(createPartLibrary({ models: style.models, look: style.look }));
@@ -51,7 +51,7 @@ export const plainCache = (): PartCache => (style.look === "plain" ? style.cache
  * Load the file with the models. If it is missing or damaged, the editor goes on with plain meshes.
  * Returns whether there are models now.
  */
-export async function loadModels(address: string | undefined): Promise<boolean> {
+export async function loadModels(address: string | undefined, surfaces: Readonly<Record<string, string>> = {}): Promise<boolean> {
   if (!address) return false;
   style.state = "loading";
   try {
@@ -63,6 +63,11 @@ export async function loadModels(address: string | undefined): Promise<boolean> 
     if (!models.sheet || !models.meshes.length) throw new Error("no models or no texture in the file");
     // The bytes are the colours: nothing may be converted, and see-through pixels keep theirs.
     const picture = await createImageBitmap(new Blob([models.sheet.png as BlobPart], { type: "image/png" }), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    // "nameSide" is the picture "name" turned by a quarter, for strips whose picture runs upwards. It needs no file and no memory of its own.
+    const turned = (name: string) => /Side(_[nr])?$/.test(name) && name.replace("Side", "") in surfaces;
+    const pictures = await Promise.all(Object.entries(surfaces).filter(([name]) => !turned(name)).map(async ([name, from]) => [name, await createImageBitmap(await (await fetch(from)).blob())] as const));
+    style.surfaces = new Map(pictures);
+    for (const [name, picture] of pictures) if (!/^sheet|Side/.test(name)) style.surfaces.set(name.replace(/(_[nr])?$/, "Side$1"), picture);
     useModels(models, picture);
     return true;
   } catch (e) {

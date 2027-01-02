@@ -13,7 +13,7 @@ export const GLIDE = { wheel: 0.075, key: 0.1, view: 0.12, release: 0.11, height
 const TRAIL = 90;
 const PAUSE = 45;
 
-export const LIMITS = { pitch: [0.06, 1.56], range: [1.5, 120] } as const;
+export const LIMITS = { pitch: [0.06, 1.56], range: [1.5, 400] } as const;
 const clamp = (v: number, [lo, hi]: readonly [number, number]): number => Math.max(lo, Math.min(hi, v));
 
 /** The same direction as `yaw`, reached from `from` by the short way round. */

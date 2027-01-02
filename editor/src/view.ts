@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { ScallionError, generate, pickPart } from "../../src/index.ts";
 import type { FaceShape, Kit, Layout, Shape, SpotShape, Terrain, Vec3 } from "../../src/index.ts";
 import { usesHeights } from "../../src/project/index.ts";
-import { forgetMeshes, trianglesOf } from "./assets.ts";
+import { forgetMeshes, trianglesOf, mirror, mirrorFrom, NOTHING } from "./assets.ts";
 import { Glide, GLIDE, nearestTurn } from "./camera.ts";
 import type { Pose } from "./camera.ts";
 import { isSoftware, Pace, rendererName } from "./graphics.ts";
@@ -15,11 +15,13 @@ import { addLoad, isFull, loadOf, noLoad } from "./load.ts";
 import type { Load } from "./load.ts";
 import { findKit, ready } from "./project.ts";
 import type { Item, Project } from "./project.ts";
+import { style } from "./look.ts";
+import { Picture } from "./picture.ts";
 import { Scenery } from "./scenery.ts";
 import { store } from "./store.ts";
 import { footprint, groundBelow, houseGround, onGround, terrainOf } from "./terrain.ts";
 
-const GROUND = 160;
+const GROUND = 480;
 /** Milliseconds to build at once: when something changes, and in every frame while a project is built. */
 const SLICE_NOW = 60;
 const SLICE_FRAME = 30;
@@ -34,7 +36,7 @@ const REST = 160;
 /** Milliseconds between two shadow pictures while something is dragged on a slow computer. */
 const SHADOW_PAUSE = 100;
 /** Half the width of the ground that has shadows, in metres. */
-const SHADOW_SIZES = [14, 16.9, 20.3, 24.5, 29.5, 35.6, 43, 55];
+const SHADOW_SIZES = [14, 16.9, 20.3, 24.5, 29.5, 35.6, 43, 55, 70, 90, 115, 150];
 /** Height above the ground the camera looks at. */
 const LOOK = 0.6;
 /** What is being drawn and not yet part of the project: its name in the scenery, and its place after everything else. */
@@ -77,7 +79,7 @@ export class View {
   progress: { done: number; total: number } | null = null;
   /** Building over several frames goes on, or has ended if `progress` is null. */
   onProgress: () => void = () => {};
-  readonly camera = new THREE.PerspectiveCamera(48, 1, 0.1, 500);
+  readonly camera = new THREE.PerspectiveCamera(48, 1, 0.15, 1500);
   terrain: Terrain = terrainOf("flat");
   /** Called before every picture. Returns whether something has moved. */
   onFrame: ((seconds: number) => boolean) | null = null;
@@ -94,8 +96,13 @@ export class View {
   yaw = -0.6;
   pitch = 0.62;
   range = 19;
+  /** Eye and target set from outside, for pictures. */
+  free: number[][] | null = null;
 
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly photo: Picture;
+  private unseen = true;
+  private trianglesDrawn = 0;
   private readonly scene = new THREE.Scene();
   private readonly sun = new THREE.DirectionalLight();
   private readonly sky = new THREE.HemisphereLight();
@@ -141,10 +148,11 @@ export class View {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.software = isSoftware(rendererName(this.renderer.getContext()));
+    this.photo = new Picture(this.renderer);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(4096, 4096);
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.03;
     this.guide.renderOrder = 900;
@@ -175,7 +183,7 @@ export class View {
 
   redraw(shadows = false): void {
     this.dirty = true;
-    if (shadows) this.shadows.stale = true;
+    if (shadows) this.shadows.stale = this.unseen = true;
   }
 
   private readonly tick = (now: number): void => {
@@ -219,7 +227,27 @@ export class View {
     this.placeSun(now);
     this.placeHandles();
     this.dome.position.copy(this.camera.position);
-    this.renderer.render(this.scene, this.camera);
+    // What glass mirrors is taken again when the place looked at has been built.
+    if (!this.progress && this.unseen) {
+      this.unseen = false;
+      this.overlay.visible = false;
+      mirror.value = NOTHING;
+      mirrorFrom.value.set(this.camera.position.x * 0.5 + this.target.x * 0.5, 3, this.camera.position.z * 0.5 + this.target.z * 0.5);
+      this.photo.look(this.scene, mirrorFrom.value);
+      mirror.value = this.photo.mirror.texture;
+      this.overlay.visible = true;
+    }
+    this.photo.render(this.scene, this.camera);
+    this.trianglesDrawn = this.photo.triangles;
+  }
+
+  /** Everything is built and has its surfaces. For pictures. */
+  ready(): boolean {
+    return !this.progress && !this.queue.length && style.state === "ready" && !!this.project?.items.length;
+  }
+
+  cost(): { calls: number; triangles: number } {
+    return { calls: this.renderer.info.render.calls, triangles: this.trianglesDrawn };
   }
 
   private ratio(): number {
@@ -273,12 +301,16 @@ export class View {
     const colors = new Float32Array(heights.count * 3);
     for (let i = 0; i < heights.count; i++) haze.clone().lerp(above, Math.min(1, Math.max(0, heights.getY(i) * 1.25)) ** 0.7).toArray(colors, i * 3);
     this.dome.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    this.scene.fog = new THREE.Fog(haze, day ? 45 : 24, day ? 150 : 110);
-    this.sun.color.set(day ? 0xfff1d6 : 0xffa565);
-    this.sun.intensity = day ? 3 : 2.9;
+    this.scene.fog = new THREE.FogExp2(day ? 0xb9cbdc : 0xb08a7c, day ? 0.0011 : 0.002);
+    this.dome.visible = false;
+    this.scene.background = null;
+    this.photo.setSky(this.scene, new THREE.Vector3(day ? 44 : -46, day ? 36 : 14, day ? 24 : 26), day);
+    this.sun.color.set(day ? 0xffedd2 : 0xffa565);
+    this.sun.intensity = day ? 4.9 : 3.4;
+    this.scene.environmentIntensity = day ? 0.78 : 0.5;
     this.sky.color.set(day ? 0xdde9ee : 0x9297bd);
     this.sky.groundColor.set(day ? 0x7d7355 : 0x5a4c50);
-    this.sky.intensity = day ? 1.7 : 1.9;
+    this.sky.intensity = 0;
     this.redraw(true);
   }
 
@@ -293,14 +325,14 @@ export class View {
       if (this.shadows.light === this.light) return;
     }
     const day = this.light === "day";
-    const wanted = Math.max(14, Math.min(55, this.range * 1.1));
+    const wanted = Math.max(14, Math.min(150, this.range * 1.1));
     const { shadows } = this;
     let { size } = shadows;
     if (!size || wanted > size * 1.14 || wanted < size / 1.14) size = SHADOW_SIZES.reduce((a, b) => (Math.abs(Math.log(b / wanted)) < Math.abs(Math.log(a / wanted)) ? b : a));
     const { position: middle } = this.sun.target;
     const moved = size !== shadows.size || this.light !== shadows.light || Math.hypot(middle.x - this.target.x, middle.z - this.target.z) > size / 8;
     if (moved) {
-      const from = new THREE.Vector3(day ? 28 : -46, day ? 48 : 21, day ? 30 : 26);
+      const from = new THREE.Vector3(day ? 44 : -46, day ? 36 : 14, day ? 24 : 26).multiplyScalar(Math.max(1, size / 40));
       const back = from.clone().normalize();
       const right = new THREE.Vector3(0, 1, 0).cross(back).normalize();
       const up = back.clone().cross(right);
@@ -310,7 +342,7 @@ export class View {
       middle.set(0, 0, 0).addScaledVector(right, a).addScaledVector(up, b).addScaledVector(back, c);
       this.sun.position.copy(middle).add(from);
       const cam = this.sun.shadow.camera;
-      Object.assign(cam, { left: -size, right: size, top: size, bottom: -size, near: 1, far: 160 });
+      Object.assign(cam, { left: -size, right: size, top: size, bottom: -size, near: 1, far: 160 * Math.max(1, size / 40) });
       cam.updateProjectionMatrix();
       this.sun.target.updateMatrixWorld();
       Object.assign(shadows, { size, light: this.light, stale: true });
@@ -335,7 +367,7 @@ export class View {
       g.computeVertexNormals();
     }
     if (!this.ground) {
-      const m = new THREE.MeshLambertMaterial({ color: 0x7c8a55, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
+      const m = new THREE.MeshStandardMaterial({ roughness: 1, color: 0x66703f, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
       m.onBeforeCompile = (shader) => {
         shader.uniforms.gridOn = this.grid;
         shader.uniforms.gridSize = this.gridSize;
@@ -752,6 +784,12 @@ export class View {
     const [x, z] = [p.x + Math.sin(p.yaw) * flat, p.z + Math.cos(p.yaw) * flat];
     this.camera.position.set(x, Math.max(p.y + Math.sin(p.pitch) * p.range, this.terrain.height(x, z) + 0.4), z);
     this.camera.lookAt(this.target);
+    if (this.free) {
+      const [eye, to] = this.free;
+      this.camera.position.set(eye[0], eye[1], eye[2]);
+      this.camera.lookAt(to[0], to[1], to[2]);
+      this.target.set(to[0], 0.6, to[2]);
+    }
     this.camera.updateMatrixWorld();
     this.redraw();
   }
