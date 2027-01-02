@@ -25,6 +25,6 @@
   { "name": "Feldweg im Westen", "belag": "earth", "breite": 2, "punkte": [[-132, -8.4], [-156, -14.5], [-151, -108.5], [-60.5, -139.5], [-26.5, -138]], "bogen": [0, 30, 40, 60, 0] },
   { "name": "Feldweg im Norden", "belag": "earth", "breite": 2, "punkte": [[-17.6, -115], [86, -111], [108, -79.2]], "bogen": [0, 50, 0] },
   { "name": "Feldweg im Osten", "belag": "earth", "breite": 2, "punkte": [[108, -79.2], [121.5, -26.5], [116, 53], [82, 103]], "bogen": [0, 60, 60, 0] },
-  { "name": "Feldweg im Süden", "belag": "earth", "breite": 2, "punkte": [[70.2, 125.5], [25, 126.7], [-62, 125.3], [-126, 109], [-143, 53], [-156, 19], [-147.6, -14.4]], "bogen": [0, 60, 60, 40, 60, 25, 0] },
+  { "name": "Feldweg im Süden", "belag": "earth", "breite": 2, "punkte": [[70.2, 125.5], [25, 126.7], [-62, 125.3], [-126, 109], [-143, 53], [-156, 12], [-149.9, -21.1]], "bogen": [0, 60, 60, 40, 60, 25, 0] },
   { "name": "Weg zum Teich", "belag": "earth", "breite": 1.4, "punkte": [[-152.8, -73.5], [-132, -75.5], [-112, -81]], "bogen": [0, 50, 0] }
 ]

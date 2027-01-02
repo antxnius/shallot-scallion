@@ -1,6 +1,6 @@
 // Trees, bushes, hedges, lanterns and benches: does any stand in a building, in the town wall or on a street, or does the crown of a tree reach into a house?
 import { core } from "./check.mjs"; import * as me from "./stadt.mjs"; import { roads, middle } from "./strassen.mjs"; import { plan } from "./plan.mjs"; import { inside } from "./haeuser.mjs";
-const THING = /^(light-(trees?|bushes|hedge|lamps|street-things)|wood-row|wood-pile)$/, GROUND = /^(ground-surface|light-meadow|light-wood|garden-rows|grave-stones|herborn-street|ploughed-field|post-and-rail-fence)$|lamp|tree|cafe|furniture|signpost|fountain|climber|steps|shop-front|worn|paving/;
+const THING = /^(light-(trees?|bushes|hedge|lamps|street-things)|wood-row|wood-pile|light-logs)$/, GROUND = /^(ground-surface|light-meadow|light-wood|garden-rows|grave-stones|herborn-street|ploughed-field|post-and-rail-fence)$|lamp|tree|cafe|furniture|signpost|fountain|climber|steps|shop-front|worn|paving/;
 const kits = new Map(me.kits.map((k) => [k.id, k])), bodies = [], R = (v) => v.toFixed(1);
 const add = (name, p) => bodies.push({ name, p, b: [Math.min(...p.map((q) => q[0])), Math.max(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[1]))] });
 /** A band along a line: one rectangle for each stretch. */

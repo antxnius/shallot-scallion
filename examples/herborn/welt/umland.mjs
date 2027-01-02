@@ -16,7 +16,9 @@ const angleOf = ([x, z]) => (Math.atan2(z - C[1], x - C[0]) * 180) / Math.PI, to
 const arc = (r, a, b, step) => { const n = Math.max(1, Math.round(Math.abs(b - a) / step)); return Array.from({ length: n + 1 }, (_, i) => { const w = a + ((b - a) * i) / n; return polar(typeof r === "function" ? r(w) : r, w); }); };
 const curve = (p) => { const q = []; for (let i = 0; i + 1 < p.length; i++) { const [a, b, c, d] = [p[i - 1] ?? p[i], p[i], p[i + 1], p[i + 2] ?? p[i + 1]]; for (let k = 0; k < 12; k++) { const t = k / 12; q.push([0, 1].map((e) => 0.5 * (2 * b[e] + (c[e] - a[e]) * t + (2 * a[e] - 5 * b[e] + 4 * c[e] - d[e]) * t * t + (3 * b[e] - a[e] - 3 * c[e] + d[e]) * t * t * t))); } } return [...q, p.at(-1)]; };
 // Each part has one road in its middle. The road turns inside the wood and ends on a clearing, where it has somewhere to go.
-const PARTS = [["Ostwald", "Oststraße", -60, 35], ["Südwald", "Südstraße", 35, 155], ["Nordwestwald", "Nordstraße", 155, 300]], DEEP = 262;
+const PARTS = [["Ostwald", "Oststraße", -60, 35], ["Südwald", "Südstraße", 35, 155], ["Nordwestwald", "Nordstraße", 155, 300]];
+/** Near the clearings and the roads in the wood the simple trees and the mere crowns stay farther out: nobody should stand before them. */
+const DEEP = (a) => 262 + 44 * Math.max(...[-13, 75, 240].map((w) => { const d = ((a - w + 540) % 360) - 180; return Math.exp(-((d / 19) ** 2)); }));
 /** The clearings: middle and radius. */
 export const CLEARING = {};
 for (const [name, street, from, to] of PARTS) {
@@ -28,19 +30,20 @@ for (const [name, street, from, to] of PARTS) {
   line("light-wood-edge", name + ", Waldrand", inner(0, 11).reverse(), { firs: 0.05, grass: 0.6, bushes: 0.7 }, { smooth: true });
   // The parts reach a little into one another, so that no bare lane stays between them.
   const lap = (r, s) => (s * 3 * 57.3) / r, closed = (list) => [polar(edge(from) + 6, from + lap(190, -1)), ...list.slice(1, -1), polar(edge(to) + 6, to + lap(190, 1))];
-  area("light-wood", name, [...closed(inner(6, 13)), ...arc(DEEP, to + lap(DEEP, 1), from + lap(DEEP, -1), 14)], { room: 88, firs: 0.1, bushes: 0, under: 0.4 });
+  area("light-wood", name, [...closed(inner(6, 13)), ...arc(DEEP, to + lap(262, 1), from + lap(262, -1), 14)], { room: 94, firs: 0.1, bushes: 0, under: 0.65 });
 }
-const ring = (name, cuts, r0, r1, step, params) => cuts.forEach((from, i) => { const to = cuts[i + 1] ?? cuts[0] + 360, lap = (r, s) => (s * 4 * 57.3) / r; area("light-wood", `${name} ${i + 1}`, [...arc(r0, from + lap(r0, -1), to + lap(r0, 1), step), ...arc(r1, to + lap(r1, 1), from + lap(r1, -1), step)], params); });
-ring("Tiefer Wald", [-20, 100, 220], DEEP - 13, 296, 15, { room: 150, size: 1.22, firs: 0.1, bushes: 0, under: 0.1 });
-ring("Waldkronen", [10, 130, 250], 284, 500, 15, { kind: "tops", size: 1.65, firs: 0.1 });
+const ring = (name, cuts, r0, r1, step, params) => cuts.forEach((from, i) => { const to = cuts[i + 1] ?? cuts[0] + 360, lap = (r, w, s) => (s * 4 * 57.3) / (typeof r === "function" ? r(w) : r); area("light-wood", `${name} ${i + 1}`, [...arc(r0, from + lap(r0, from, -1), to + lap(r0, to, 1), step), ...arc(r1, to + lap(r1, to, 1), from + lap(r1, from, -1), step)], params); });
+ring("Tiefer Wald", [-20, 100, 220], (w) => DEEP(w) - 13, (w) => DEEP(w) + 34, 11, { room: 172, size: 1.22, firs: 0.1, bushes: 0, under: 0.22 });
+ring("Waldkronen", [10, 130, 250], (w) => DEEP(w) + 24, 500, 11, { kind: "tops", size: 1.65, firs: 0.1 });
 // Farther out larger crowns, until the haze closes the view. The outer side is uneven as well.
 ring("Ferne Waldkronen", [-50, 70, 190], 488, (w) => 720 + 55 * Math.sin(w / 11) + 35 * Math.sin(w / 5.3), 15, { kind: "tops", size: 2, firs: 0.1 });
 
 // The clearings at the ends of the roads: a place for timber, a hut in the wood, a place to rest.
 const at = ([name, along, across]) => { const { mid, u } = CLEARING[name]; return [mid[0] + u[0] * along - u[1] * across, mid[1] + u[1] * along + u[0] * across]; }, heading = (name) => { const { u } = CLEARING[name]; return (Math.atan2(-u[0], -u[1]) * 180) / Math.PI; };
-const place = (label, name, points) => yard(label, points.map(([a, b]) => at([name, a, b])), 1.1, 1.2), pile = (name, along, across, turn, size, params) => spot("wood-pile", "Holzstapel", at([name, along, across]), heading(name) + turn, size, params);
+const place = (label, name, points) => yard(label, points.map(([a, b]) => at([name, a, b])), 1.2, 1.2, 0.055), pile = (name, along, across, turn, size, params) => spot("wood-pile", "Holzstapel", at([name, along, across]), heading(name) + turn, size, params);
+const logs = (name, along, across, turn, size) => spot("light-logs", "Baumstämme", at([name, along, across]), heading(name) + turn, size);
 place("Holzplatz", "Ostwald", [[-9, -2.3], [-5, -5.5], [1, -7.6], [6, -5], [7.4, 1], [4, 6.6], [-3, 6.8], [-7, 3.8], [-9, 2.3]]);
-pile("Ostwald", 5.6, -3.4, 12, [5.5, 1.7, 2.1], { kind: "logs" }); pile("Ostwald", 6.6, 3.4, -14, [5, 1.4, 1.9], { kind: "logs" }); pile("Ostwald", 0.5, 7.4, -84, [3.6, 1.3, 0.5], { cover: true });
+logs("Ostwald", 5.6, -3.4, 12, [5.4, 1.7, 2.1]); logs("Ostwald", 6.6, 3.4, -14, [5, 1.4, 1.9]); pile("Ostwald", 0.5, 7.4, -84, [3.6, 1.3, 0.5], { cover: true });
 place("Platz an der Waldhütte", "Nordwestwald", [[-9, -2.3], [-5, -5.2], [1, -6.6], [5, -5.5], [5.6, 4], [1, 6.4], [-5, 5.6], [-9, 2.3]]);
 house("Waldhütte", at(["Nordwestwald", 5.8, 0]), heading("Nordwestwald"), [7, 5.6, 5], { floors: 1, pitch: 46, style: "timber", from: 0, wall: "sand", axes0: 2, axes1: 1, axes2: 1, axes3: 1, gable: "timber", ground: "door", door: 0.5, paint: "green", attic: 1 }); pile("Nordwestwald", 2.2, 7.4, -84, [3, 1.3, 0.5], { cover: true }); bench(at(["Nordwestwald", 0, -6.8]), heading("Nordwestwald") + 80);
 place("Rastplatz im Wald", "Südwald", [[-9, -2.3], [-5, -5.5], [0, -7], [6, -5.4], [7.6, 0], [6, 5.4], [0, 7], [-5, 5.5], [-9, 2.3]]);
@@ -52,17 +55,21 @@ single("Einzelne Bäume vor dem Wald 1", [[146, 18], [138, 58], [96, 150]], "old
 trees("Linden am Nordtor", [[-26.5, -108], [-29, -127]], "lime", { spacing: 9.5, loose: 0.6 }); trees("Linden an der Nordstraße", [[-40, -147], [-58.5, -162]], "lime", { spacing: 10.5, loose: 0.6, others: 0.15 }); trees("Linden an der Oststraße", [[114, -86], [127, -86.6], [141, -86]], "lime", { spacing: 10.5, loose: 0.6, others: 0.15 }); trees("Linden am Südtor", [[75.5, 57.5], [88, 77]], "lime", { spacing: 10.5, loose: 0.5 }); trees("Linden an der Südstraße", [[90.5, 99], [89, 115], [75, 138]], "lime", { spacing: 10.5, loose: 0.6, others: 0.15 });
 
 // ---- north: fields between the path and the wood, and a farm ----
-const GRAIN = { gap: 1.1, apart: 1.35, size: 1.15, ridge: 0.05, rim: true }, ROOTS = { gap: 1.05, ridge: 0.13, rim: true }, PLOUGHED = { gap: 1, ridge: 0.14, rim: true };
+const GRAIN = { gap: 1.1, apart: 1.5, size: 1.15, ridge: 0.05, rim: true }, ROOTS = { gap: 1.05, ridge: 0.13, rim: true }, PLOUGHED = { gap: 1, ridge: 0.14, rim: true };
 bed("Kornfeld", [[-11, -128.6], [8, -128.8], [36.5, -127.6]], 21, "grain", GRAIN); bed("Kartoffelacker", [[38, -127.2], [46, -126.6], [53.5, -125.6]], 20, "potato", { ...ROOTS, apart: 1.4 });
 hedge("Hecke am Kornfeld", [[-25.5, -142], [-8, -141], [14, -141.6], [38, -139.6], [56.5, -138]], 1.5); bushes("Sträucher in der Hecke am Kornfeld", [[-24, -142], [14, -141.6], [55, -138]], { spacing: 6.5, loose: 0.5, gaps: 0.25, size: 1.1 }); meadow("Wiese vor dem Wald im Norden", [[-28, -146], [20, -145], [58, -143], [62, -166], [20, -186], [-24, -180]], 14, { lawn: "hay", flowers: 0.3, soft: 6 });
 bed("Acker an der Nordstraße", [[-104, -135.4], [-87, -141.4], [-68, -147.4]], 15, "none", PLOUGHED); hedge("Hecke an der Nordstraße", [[-117, -140], [-104, -144.5], [-86, -151.5], [-66, -159]], 1.4); meadow("Wiese an der Nordstraße", [[-62, -141], [-32, -141], [-46, -158], [-60, -158]], 12, { lawn: "hay", flowers: 0.35 });
 // The yard reaches from the path to the walls of the three buildings; its edge runs under them.
-yard("Hof", [[69, -109.6], [80, -103.4], [88, -98.8], [94.5, -101.6], [100, -111], [98, -119], [95, -128], [80.6, -124.6], [77.4, -131], [70.4, -133.6], [70.5, -128], [71, -118]], 1, 0.8);
-spot("wood-pile", "Brennholz am Schuppen", [95.6, -113.2], -66, [3.4, 1.4, 0.5], { cover: true }); bed("Blumen am Bauernhaus 1", [[75.2, -122.8], [73.6, -126.3]], 0.9, "flowers", { kerb: true, ridge: 0.05 }); bed("Blumen am Bauernhaus 2", [[72.3, -129.4], [70.6, -133.1]], 0.9, "flowers", { kerb: true, ridge: 0.05 }); line("post-and-rail-fence", "Zaun am Hof", [[95, -133.1], [106, -127.6], [108, -113.6], [98.5, -101.4]], {});
+yard("Hof", [[70, -110.8], [75.5, -109.2], [82.4, -106.2], [88.8, -102.2], [92.6, -99.2], [95.5, -101.6], [100, -111], [98, -119], [95, -128], [80.6, -124.6], [77.4, -131], [70.4, -133.6], [70.5, -128], [71, -118]], 1, 0.8);
+spot("wood-pile", "Brennholz am Schuppen", [97.7, -109.9], -66, [2.4, 1.4, 0.5], { cover: true }); bed("Blumen am Bauernhaus 1", [[75.2, -122.8], [73.6, -126.3]], 0.9, "flowers", { kerb: true, ridge: 0.05 }); bed("Blumen am Bauernhaus 2", [[72.3, -129.4], [70.6, -133.1]], 0.9, "flowers", { kerb: true, ridge: 0.05 }); line("post-and-rail-fence", "Zaun am Hof", [[95, -133.1], [106, -127.6], [108, -113.6], [98.5, -101.4]], {});
 house("Bauernhaus", [68.5, -126], 114, [13, 10.4, 8.4], { floors: 2, pitch: 50, style: "timber", from: 0, axes0: 5, axes1: 2, axes2: 2, axes3: 2, gable: "timber", ground: "door", door: 0.5, paint: "green", ornament: "struts", attic: 2 });
 house("Scheune", [86.2, -130.5], 24, [17, 10.2, 9], { floors: 2, pitch: 48, style: "timber", from: 1, wall: "sand", axes0: 3, axes1: 2, axes2: 3, axes3: 2, gable: "timber", ground: "barn", door: 0.3, paint: "brown", chimney: false, attic: 0 });
 house("Schuppen", [99, -114], -66, [9, 5.6, 5], { floors: 1, pitch: 42, style: "plaster", wall: "sand", axes0: 1, axes1: 1, axes2: 2, axes3: 1, ground: "barn", door: 0.5, paint: "brown", chimney: false, attic: 0 });
-single("Hofbaum", [[83.6, -113.4]], "old", { size: 0.9 }); bench([81.2, -109.6], 200); hedge("Hecke am Bauerngarten", [[66.5, -115.5], [58.5, -119], [55.5, -130]], 1.1); bed("Bauerngarten 1", [[65.8, -117.6], [60.6, -120]], 2.2, "flowers"); bed("Bauerngarten 2", [[61.4, -123], [59, -129.4]], 2.4, "mixed"); single("Apfelbäume am Hof", [[61, -137], [70, -143], [80, -141]], "low"); single("Alte Bäume im Norden", [[38, -104], [112, -106], [126, -96]], "old");
+single("Hofbaum", [[83.6, -113.4]], "old", { size: 0.9 }); bench([82.7, -114.2], -130); hedge("Hecke am Bauerngarten", [[66.5, -115.5], [58.5, -119], [55.5, -130]], 1.1); bed("Bauerngarten 1", [[65.8, -117.6], [60.6, -120]], 2.2, "flowers"); bed("Bauerngarten 2", [[61.4, -123], [59, -129.4]], 2.4, "mixed"); single("Apfelbäume am Hof", [[61, -137], [70, -143], [80, -141]], "low"); single("Alte Bäume im Norden", [[38, -104], [112, -106], [126, -96]], "old");
+
+// Where an earth path leaves a gravel road, the gravel runs out over the first metres of the path.
+const mouth = (name, x, z, dx, dz, l = 6) => area("ground-surface", name, [[-2.6, -2], [l * 0.55, -1.9], [l, -0.9], [l, 0.9], [l * 0.55, 1.9], [-2.6, 2]].map(([a, b]) => [x + dx * a - dz * b, z + dz * a + dx * b]), { kind: "gravel", lift: 0.05, bright: 1.22, soft: 1.2 });
+mouth("Kies an der Nordstraße 1", -13.3, -114.8, 1, 0.04); mouth("Kies an der Nordstraße 2", -32.5, -138.3, -1, -0.04); mouth("Kies an der Oststraße 1", 105.6, -82.7, -0.57, -0.82); mouth("Kies an der Oststraße 2", 109.3, -74, 0.25, 0.97); mouth("Kies an der Südstraße 1", 85.5, 97.9, 0.56, -0.83); mouth("Kies an der Südstraße 2", 61.6, 125.7, -1, 0.03); mouth("Kies am Kirchweg", -142.4, -13.3, -0.81, -0.59);
 
 // ---- east: orchard and pasture on both sides of the path ----
 [[93, -32, 32], [104, -47, 42], [130, -44, 46], [141, -36, 20]].forEach(([x, a, b], i) => trees(`Obstwiese Ost ${i + 1}`, [[x, a], [x + 1.5, (a + b) / 2], [x, b]], "low", { spacing: 9.5, loose: 1.8, gaps: 0.12, others: 0.15 })); meadow("Obstwiese im Osten, Gras", [[90, -44], [113, -52], [116, 8], [108, 52], [88, 46]], 24, { flowers: 0.45 }); meadow("Heuwiese im Osten", [[122, -52], [140, -60], [150, -30], [150, 18], [134, 54], [117, 52], [124, 10]], 14, { lawn: "hay", flowers: 0.2 });
@@ -70,7 +77,7 @@ bushes("Sträucher an der Ostmauer", [[85, 20], [81.5, 31]], { spacing: 1.7, loo
 
 // ---- south: a pasture with its fence, fields behind the path ----
 line("post-and-rail-fence", "Koppel", [[-58, 95], [-12, 83], [34, 84], [38, 118], [-54, 119]], {}, { closed: true }); single("Bäume auf der Koppel", [[-40, 107], [8, 97], [23, 109]], "old"); meadow("Koppel, Gras", [[-56, 96], [-12, 85], [32, 86], [36, 116], [-52, 117]], 26, { flowers: 0.25 }); bushes("Sträucher am Zaun", [[-61, 99], [-59.5, 110]], { spacing: 1.7, loose: 0.9, size: 1.2 });
-bed("Kornfeld im Süden", [[-21, 141.5], [-2, 142], [24, 141.1]], 24, "grain", GRAIN); bed("Acker im Süden", [[-58, 140], [-40, 141], [-22.6, 141.4]], 24, "none", PLOUGHED); bed("Rübenfeld im Süden", [[25.6, 141.4], [35, 140.5], [44, 138.6]], 21, "beet", { ...ROOTS, apart: 1 }); bed("Kornfeld im Südwesten", [[-98, 134.4], [-78, 137.6], [-59.6, 139.2]], 19, "grain", GRAIN);
+bed("Kornfeld im Süden", [[-21, 141.5], [-2, 142], [24, 141.1]], 24, "grain", GRAIN); bed("Acker im Süden", [[-58, 140], [-40, 141], [-22.6, 141.4]], 24, "none", PLOUGHED); bed("Rübenfeld im Süden", [[25.6, 141.4], [35, 140.5], [44, 138.6]], 21, "beet", { ...ROOTS, apart: 1.25 }); bed("Kornfeld im Südwesten", [[-98, 134.4], [-78, 137.6], [-59.6, 139.2]], 19, "grain", GRAIN);
 hedge("Hecke am Südfeld", [[-121, 141], [-100, 147.5], [-58, 153.4], [-20, 156], [14, 155.6], [44, 151]], 1.5); bushes("Sträucher in der Hecke am Südfeld", [[-119, 141.8], [-100, 147.5], [-58, 153.4], [-20, 156], [14, 155.6], [43, 151.2]], { spacing: 7.5, loose: 0.5, gaps: 0.25, size: 1.1 }); meadow("Waldwiese hinter dem Südfeld", [[-116, 146], [-58, 157], [14, 159], [42, 155], [34, 168], [-20, 184], [-70, 172]], 13, { lawn: "wild", flowers: 0.3 });
 bench([2, 124.6], 0); meadow("Wiese an der Südstraße", [[46, 74], [60, 62], [68, 66], [77, 84], [78, 108], [70, 122], [44, 122], [41, 86]], 14, { lawn: "hay", flowers: 0.4, soft: 6 }); meadow("Waldwiese im Süden", [[88, 110], [104, 120], [110, 140], [80, 160], [56, 172], [52, 164], [72, 138]], 18, { lawn: "wild", flowers: 0.3, soft: 8 }); meadow("Waldwiese im Osten", [[126, -84], [150, -84], [168, -76], [160, -96], [128, -100]], 14, { lawn: "wild", flowers: 0.3, soft: 6 }); meadow("Wiese am Südtor", [[88, 66], [104, 62], [108, 62.5], [91.8, 86], [90.5, 88]], 14, { flowers: 0.45 });
 
@@ -88,7 +95,7 @@ single("Alte Bäume im Nordwesten", [[-82, -112], [-66, -106], [-152, -112], [-1
 
 // ---- inside the old town: lanterns beside the streets, a place to sit on the Kornmarkt ----
 const lanterns = (street, points) => line("light-lamps", "Laternen " + street, points, { kind: "old", at: "points", tall: 3.7, back: 0, lift: 0.02 });
-lanterns("Hauptstraße Nord", [[-20.2, -82.5], [-7.2, -66.6]]); lanterns("Bahnhofstraße", [[39.1, -36.4], [60.6, -48.4]]); lanterns("Hauptstraße Süd", [[31.9, 9.2], [46, 17.2], [48.3, 37.4]]); lanterns("Kornmarkt", [[-8.6, 29.8], [8.6, 30.2], [14.6, 41.3]]);
+lanterns("Hauptstraße Nord", [[-20.2, -82.5], [-7.2, -66.6]]); lanterns("Bahnhofstraße", [[38.7, -37.3], [60.6, -48.4]]); lanterns("Hauptstraße Süd", [[31.9, 9.2], [46, 17.2], [48.3, 37.4]]); lanterns("Kornmarkt", [[-8.6, 29.8], [8.6, 30.2], [14.6, 41.3]]);
 lanterns("Schuhmarkt", [[-45, -19.6], [-57.6, -36.2]]); lanterns("Mühlgasse", [[-47.8, -43], [-51.2, -3.4]]); lanterns("Schulhofstraße", [[-24.8, 19.6], [-51.6, 21.8]]);
 single("Baum am Kornmarkt Süd", [[11.2, 43.8]], "lime", { size: 0.8, pit: 2.2 }); bench([13.4, 42.6], 60);
 const used = new Set(structures.map((s) => s.kit)), own = kits.filter((k) => used.has(k.id)); export { structures, own as kits };
