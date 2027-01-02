@@ -132,37 +132,101 @@ def street_tree(m, v):
         tube(m, [(r * 1.55, 0, 0, 0), (r * 1.08, .32, 0, 0), (r * .8, clear, .04, .02), (r * .25, clear + rz * 1.1, 0, 0)], 6, "bark", lambda i, j: (.74, .76, .68) if i else (.50, .55, .45), 60)
     limbs(m, rng, clear * .86, mid, rx, rz, (3, 3, 2, 0, 3, 3)[v], r * .42)
     tint = ((.96, 1, .90), (.98, 1, .86), (1, 1, .86), (.84, .92, .84), (1.0, 1, .82), (.80, .92, .76))[v]
-    heart(m, mid + V((0, 0, rz * .08)), rx * (.34 if v == 3 else .46), rz * (.44 if v == 3 else .52), tuple(a * b for a, b in zip((.15, .22, .06), tint)), 6)
+    heart(m, mid + V((0, 0, rz * .08)), rx * (.34 if v == 3 else .46), rz * (.44 if v == 3 else .52), tuple(a * b for a, b in zip((.25, .34, .11), tint)), 6)
     shape = (lambda h: 1.0 - .18 * max(0, h), lambda h: 1.0 - .10 * max(0, h), lambda h: 1.0 - .25 * max(0, h), lambda h: 1.0 - .32 * max(0, h) + .0 * h, lambda h: 1.0, lambda h: 1.0 - .08 * max(0, h))[v]
     pics = (((.75, LIME), (.25, OVAL)), ((.6, HAZEL), (.4, LIME)), ((.3, OVAL), (.7, LIME)), ((.6, LIME), (.4, BIRCH)), ((.5, OVAL), (.5, HAZEL)), ((.7, HAZEL), (.3, LIME)))[v]
     crown(m, rng, mid, rx, rz, (98, 98, 70, 96, 92, 100)[v], (1.95, 2.15, 1.16, 1.75, 1.72, 2.8)[v], pics, shape=shape, tint=tint, lumps=(.15, .20, .14, .08, .20, .18)[v], low=-.78)
     into(m, STREET[v])
 
 
-FIRS = [[4.4, 11.0, 4.4]]
+FIRS = [[5.4, 12.0, 5.4]]
 
 
 @model("stFir", "Nadelbaum, leicht", "Light conifer", "plant", FIRS, axis="y", variants=1, collider="none", material="sheet-cut", tris=(100, 320))
 def street_fir(m, v):
+    """A full cone from top to bottom: wide hanging boughs on a green body, so that no sky shows through."""
     rng = random.Random(7)
-    m.reach, m.shade = .6, .15
+    m.reach, m.shade = .6, .12
     W, H, _ = FIRS[0]
     with m.part("trunk"):
-        tube(m, [(.22, 0, 0, 0), (.16, .5, 0, 0), (.10, 5, 0, 0), (.02, H - .6, 0, 0)], 5, "bark", (.62, .60, .55), 60)
+        tube(m, [(.24, 0, 0, 0), (.17, .5, 0, 0), (.13, 1.6, 0, 0)], 5, "bark", (.62, .60, .55), 60)
+    w = m.window("lichen", 40, .3)
+    body = [[V((math.cos((i + .5 * (k % 2)) / 7 * TAU) * r, math.sin((i + .5 * (k % 2)) / 7 * TAU) * r, z)) for i in range(7)] for k, (r, z) in enumerate([(W * .30, 1.1), (W * .17, H * .5), (.05, H * .93)])]
+    with m.part("body"):
+        for k, (a, b) in enumerate(zip(body, body[1:])):
+            for i in range(7):
+                j = (i + 1) % 7
+                for tri in ((a[i], a[j], b[i]), (a[j], b[j], b[i])) if k % 2 == 0 else ((a[i], a[j], b[j]), (a[i], b[j], b[i])):
+                    m.face(list(tri), [w.uv(0, 0), w.uv(.5, 0), w.uv(.25, .25)], tuple(c * (.7 + .3 * k) for c in (.13, .21, .12)), 0, [unit(V((p.x, p.y, .6))) for p in tri])
     with m.part("leaves"):
-        rows = 15
+        rows = 11
         for k in range(rows):
             t = k / (rows - 1)
-            z, reach, n = 1.3 + (H - 2.0) * t, W / 2 * (1 - t) ** .85 + .42, max(4, round(7 * (1 - t) + 3.5))
+            z, reach, n = 1.5 + (H - 2.9) * t, W / 2 * (1 - t) ** .9 + .30, max(4, round(10 - 6 * t))
             for i in range(n):
-                a = (i + .5 * (k % 2) + rng.uniform(-.2, .2)) / n * TAU
+                a = (i + .5 * (k % 2) + rng.uniform(-.22, .22)) / n * TAU
                 out = V((math.cos(a), math.sin(a), 0))
-                grow = unit(out + UP * (-.75 + .35 * t) + scatter_dir(rng) * .10)
-                s = 1.12 * reach * rng.uniform(.9, 1.1)
-                leafy(m, V((0, 0, z)) + out * reach * .04, grow, unit(UP * .8 + out * .8), s, BOUGH, tuple(c * (.52 + .4 * t + .1 * rng.random()) for c in (.78, .95, .86)), lambda q, o=out: unit(o + UP * .8), flip=i % 2 == 0, width=1.8)
-        leafy(m, V((0, 0, H - 1.3)), UP, V((1, 0, 0)), 1.3, BOUGH, (.8, .95, .85), lambda q: UP)
-        leafy(m, V((0, 0, H - 1.3)), UP, V((0, 1, 0)), 1.3, BOUGH, (.8, .95, .85), lambda q: UP)
+                grow = unit(out + UP * (-.42 + .30 * t) + scatter_dir(rng) * .10)
+                s = 1.15 * reach * rng.uniform(.86, 1.12)
+                leafy(m, V((0, 0, z + rng.uniform(-.2, .2))) + out * reach * .06, grow, unit(UP * .9 + out * .7), s, BOUGH, tuple(c * (.62 + .32 * t + .12 * rng.random()) for c in (.80, .96, .84)), lambda q, o=out: unit(o + UP * .8), flip=i % 2 == 0, width=2.3)
+        for d in (V((1, 0, 0)), V((0, 1, 0))):
+            leafy(m, V((0, 0, H - 1.7)), UP, d, 1.7, BOUGH, (.8, .95, .85), lambda q: UP, width=1.3)
     into(m, FIRS[0])
+
+
+FOREST = [[9.0, 13.5, 9.0], [7.6, 16.0, 7.6], [8.4, 10.0, 8.4], [5.6, 7.0, 5.6]]
+
+
+@model("stWaldbaum", "Waldbaum, sehr leicht", "Forest tree, very light", "plant", FOREST, axis="y", variants=4, collider="none", material="sheet-cut", tris=(70, 140))
+def forest_tree(m, v):
+    """For woods with thousands of trees: a trunk and a full crown of large sprays. 0 broad, 1 tall, 2 low crown that closes the view, 3 undergrowth."""
+    rng = random.Random(700 + v)
+    m.reach, m.shade = .9, .12
+    W, H, _ = FOREST[v]
+    clear = (3.4, 5.0, 1.3, .5)[v]
+    rz, rx = (H - clear) / 2, W / 2
+    mid = V((0, 0, clear + rz))
+    r = (.26, .27, .20, .10)[v]
+    with m.part("trunk"):
+        tube(m, [(r * 1.4, 0, 0, 0), (r * .85, clear * .5 + .3, .05, 0), (r * .5, clear + rz * .8, 0, 0)], 5, "bark", (.66, .66, .58), 60)
+    tint = ((.94, 1, .80), (.86, .97, .80), (1, 1, .82), (.92, 1, .76))[v]
+    heart(m, mid + V((0, 0, rz * .04)), rx * .58, rz * .62, tuple(a * b for a, b in zip((.27, .36, .12), tint)), 5)
+    pics = (((.6, LIME), (.4, HAZEL)), ((.5, OVAL), (.5, LIME)), ((.6, HAZEL), (.4, OVAL)), ((.6, HAZEL), (.4, BIRCH)))[v]
+    crown(m, rng, mid, rx, rz, (38, 38, 36, 28)[v], (4.2, 4.0, 3.9, 2.7)[v], pics, shape=lambda h: 1.0 - .14 * max(0, h), tint=tint, lumps=.16, low=-.86, dark=.56)
+    into(m, FOREST[v])
+
+
+@model("stKorn", "Korn, dicht", "Grain, dense", "plant", [1.3, .95, 1.1], axis="x", variants=1, collider="none", material="sheet-cut", tris=(16, 48))
+def grain(m, v):
+    """A broad sheaf of standing grain: rows of it grow into one another."""
+    from pieces.plants import FINE, LUSH
+    rng = random.Random(77)
+    m.reach, m.shade = .3, .10
+    with m.part("leaves"):
+        for i in range(16):
+            a = rng.uniform(0, math.pi)
+            face = V((math.cos(a), math.sin(a), 0))
+            foot = V((((i * .618) % 1 - .5) * .95, ((i * .382 + .2) % 1 - .5) * .75, -.02))
+            leafy(m, foot, unit(UP + V((rng.uniform(-.16, .16), rng.uniform(-.16, .16), 0))), face, rng.uniform(.78, .96), FINE if i % 4 else LUSH, tuple(rng.uniform(.86, 1.0) * c for c in (1, 1, 1)), lambda q, f=face: unit(UP + f * .3), flip=i % 2 == 0, width=1.25)
+    into(m, (1.3, .95, 1.1))
+
+
+@model("stGras", "Hohes Gras, leicht", "Tall grass, light", "plant", [[1.3, .42, 1.1], [1.1, .30, 1.1]], axis="x", variants=2, collider="none", material="sheet-cut", tris=(12, 40))
+def light_grass(m, v):
+    """An uneven patch of grass for wide meadows."""
+    from pieces.plants import FINE, LUSH
+    rng = random.Random(87 + v)
+    m.reach, m.shade = .2, .10
+    size = ((1.3, .42, 1.1), (1.1, .30, 1.1))[v]
+    with m.part("leaves"):
+        for i in range(12):
+            a = rng.uniform(0, math.pi)
+            face = V((math.cos(a), math.sin(a), 0))
+            q = rng.uniform(.05, .46)
+            b = i * 2.4
+            foot = V((math.cos(b) * q, math.sin(b) * q, -.015))
+            leafy(m, foot, unit(UP + V((math.cos(b), math.sin(b), 0)) * .35), face, size[1] * rng.uniform(.75, 1.25) * (1.25 - q), LUSH if i % 3 else FINE, tuple(rng.uniform(.84, 1.0) * c for c in (1, 1, .92)), lambda q_, f=face: unit(UP * 1.4 + f * .3), flip=i % 2 == 0, width=1.35)
+    into(m, size)
 
 
 SHRUBS = [[1.7, 1.5, 1.7], [2.6, 2.3, 2.4], [1.3, .8, 1.3]]
@@ -175,8 +239,8 @@ def street_bush(m, v):
     m.reach, m.shade = .5, .2
     W, H, _ = SHRUBS[v]
     mid = V((0, 0, H * .46))
-    heart(m, mid, W * .34, H * .40, (.12, .18, .05), 6, -.9)
-    crown(m, rng, mid, W / 2, H * .54, (36, 44, 28)[v], (.80, 1.20, .60)[v], (((.6, LIME), (.4, OVAL)), ((.7, HAZEL), (.3, BIRCH)), ((1, OVAL),))[v], low=-.9, lumps=.2, tint=((.94, 1, .84), (.98, 1, .80), (.90, 1, .88))[v], dark=.42)
+    heart(m, mid, W * .27, H * .36, (.34, .44, .15), 6, -.9)
+    crown(m, rng, mid, W / 2, H * .54, (58, 66, 42)[v], (.74, 1.06, .56)[v], (((.6, LIME), (.4, OVAL)), ((.7, HAZEL), (.3, BIRCH)), ((1, OVAL),))[v], low=-.9, lumps=.2, tint=((.94, 1, .84), (.98, 1, .80), (.90, 1, .88))[v], dark=.42)
     into(m, SHRUBS[v])
 
 
