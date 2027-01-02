@@ -7,143 +7,55 @@ description: Build fences, walls, houses, roofs, paths, floors, fields and yards
 
 # Building with Scallion
 
-You describe a line, a wall, an area or a spot in metres; a kit fills it with many placed parts by rule. All kits
-share one low-poly, medieval-looking style. There are no finished houses: you build to the measurements you need.
+You describe a line, a wall, an area or a spot in metres; a kit fills it with placed parts. Not for characters or vehicles.
+Write the file, build it in the same reply, then open the picture:
 
-**Use it** for fences, walls, houses, roofs, paths, paving, fields, stalls and whatever else `list` shows, above all if
-the measurements matter or may change later. **Do not use it** for characters, vehicles, or a single special piece
-that no kit makes; model that in Blender or elsewhere.
+`npx --no-install scallion build yard.scallion --out yard.png --strict --force`
 
-Run the command from the folder of the game: `npx --no-install scallion …` (Bun: `bunx --no-install scallion …`). The switch
-matters: without it a foreign package with the same name might be downloaded if Scallion is not installed.
-
-## The loop
-
-1. `scallion list` shows all kits, `scallion info <kit>` its settings with their limits. Look there, do not guess.
-2. Write **one** file, e.g. `yard.scallion`, as shown below.
-3. `scallion validate yard.scallion` names everything that is wrong, with number and name of the structure.
-4. `scallion build yard.scallion --out yard.png --strict --force` writes nothing if there is a warning.
-5. **Open the picture and look at it.** It shows four views; the numbers are the places in the file, the printed list
-   gives size and position of each. Look closer with `--view corner|back|top|front|side`, `--focus <number>`, `--size 1600x1200`.
-6. Correct the file and go back to 3, until the picture shows what was asked for.
-
-Check in the picture: does the roof sit on the walls, does the path lead to the door, does the gate lie on the path, do
-plants grow where somebody has to walk? Nobody warns you about structures that run into each other. Posts, paths and fields
-reach a little below 0 in the list, which is meant to be. For a picture to show around, without numbers, add `--no-labels`.
-
-`--json` gives `validate` and `build` as data. `scallion --help` lists all options.
-
-## The file
+For a 3D model add `--out yard.glb` to the same command (no collision in it). Always with `--no-install` (Bun: `bunx --no-install`),
+otherwise a foreign package of the same name may be downloaded. If Scallion is not found, say so.
 
 ```json
-{
-  "format": "scallion-project",
-  "name": "Garden",
-  "structures": [
-    { "name": "Path", "kit": "dirt-path", "params": { "width": 1.2 },
-      "shape": { "type": "line", "smooth": true, "points": [[5, 0, 9], [5, 0, 6], [4, 0, 2]] } },
-    { "name": "Fence", "kit": "wattle-fence", "params": { "height": 1.2 }, "seed": 7,
-      "shape": { "type": "line", "closed": true, "points": [[0, 0, 6], [10, 0, 6], [10, 0, 0], [0, 0, 0]],
-                 "openings": [{ "kind": "gate", "at": 5, "width": 1.4 }] } }
-  ]
-}
+{ "format": "scallion-project", "structures": [
+  { "name": "Fence", "kit": "wattle-fence", "params": { "height": 1.2 }, "shape": { "type": "line", "points": [[2,0,9],[12,0,9],[12,0,3]], "openings": [{ "kind": "gate", "at": 13, "width": 1.4 }] } },
+  { "name": "Wall", "kit": "plank-wall", "shape": { "type": "face", "origin": [3,0,4], "angle": 0, "length": 6, "height": 2.5, "openings": [{ "kind": "door", "x": 1, "y": 0, "width": 1, "height": 2 }, { "kind": "window", "x": 3.5, "y": 0.9, "width": 1, "height": 0.9 }] } },
+  { "name": "Wood", "kit": "woodland", "params": { "trees": 6 }, "shape": { "type": "area", "points": [[15,0,0],[30,0,0],[30,0,12],[15,0,12]] } },
+  { "name": "Pile", "kit": "wood-pile", "shape": { "type": "spot", "position": [10,0,5], "angle": 90, "size": [2,1.2,0.6] } }
+] }
 ```
 
-`"format"` must be there, or the program for people cannot open the file. Of a structure only `kit` and `shape` are
-needed. Give every structure a `name`: messages and pictures use it. Another `seed` (a whole number) gives another
-random look with the same measurements.
+- Y is up, +Z towards the viewer. Angles from above, counter-clockwise: 0 along +X, 90 along −Z.
+- `at`: middle of the gate, in metres along the whole line from its first point, around corners too. `x`: left edge, in metres from
+  `origin`, seen from outside. Neither is a world coordinate. Lines take `gate` (stays shut in the
+  game, nobody gets through) and `gap` (open); walls `door`, `window`, `gap`. Keep 0.5 m to ends, corners and other openings
+  (`rampart` 0.7 m, at corners 1.2 m).
+- Lines may be `"closed": true` (do not repeat the first point) or `"smooth": true` (paths).
+- `position`: middle of the foot; `size`: length, height, depth. At angle 0 the length runs along X and the front looks to +Z.
+- `name`, `params`, `seed` (another number, another random look) may be left out; the defaults are good.
 
-## Coordinates
+**House** W x D, back left corner (X,Z), wall height H, from wall centre to wall centre. Four walls, fronts outside, sharing their
+corners: front `[X,0,Z+D]` angle 0 length W; right `[X+W,0,Z+D]` 90 D; back `[X+W,0,Z]` 180 W; left `[X,0,Z]` 270 D. Roof:
+`gable-roof` at `[X+W/2,H,Z+D/2]`, angle 0, `size` `[W,R,D]`, R = ridge above the walls, 0.3 to 0.6 of the shorter side; the
+overhang comes by itself; `wallThickness` 0.2, over `stone-wall` 0.44 (its `thickness`). Doors stand open unless `doors` is `closed`. Turned houses, floors:
+[references/house.md](references/house.md). Upper storeys, stairs, inner walls and slopes have no rules yet; say so.
 
-Metres, Y is up, heights count from the ground (0). In the top view X goes right and **+Z goes down, towards the
-viewer**; that is the front. Angles are degrees seen from above, counter-clockwise: 0 runs along +X, 90 along −Z, 180
-along −X, 270 along +Z.
+**Check.** The command names wrong settings and openings that do not fit; correct them and build again. It does not see wrong
+places. Look in the picture: roof on the walls, doors to the outside, gate on the path, nothing growing in paths, houses or gates
+(`holes`, `avoid`: [references/shapes.md](references/shapes.md)). If all is right, you are done. Closer: `--view top`,
+`--focus <number>`, with `--size 640x480`.
 
-## The four shapes
+**Changing a file:** people open it in the program and edit it, so read it again first and change only what was asked. Never write it
+again from your first plan or a script; that deletes their work. `.glb` and `.png` are results: change the
+`.scallion` file and build again. If a changed kit is the only warning, build without `--strict`.
 
-| Shape | What you give | Openings |
-|---|---|---|
-| `line` | `points`, optional `closed`, `smooth` | `gate` (stays shut in the game, nobody gets through), `gap` (open): **`at` is the middle**, in metres along the line from the first point |
-| `face` | `origin` (foot where the wall starts), `angle`, `length`, `height` | `door`, `window`, `gap`: **`x` is the left edge**, in metres from `origin`; `y` is its foot |
-| `area` | `points` around it, optional `holes`, `avoid` | |
-| `spot` | `position` (middle of the foot), `angle`, `size` `[length, height, depth]` | |
+**Into the game:** [Shallot](references/shallot.md), [three.js](references/three.md).
 
-Details and an example of each: [references/shapes.md](references/shapes.md).
+## Kits
 
-## A house to your own measurements
+All settings; `?` is true or false. Of `trees` about 80 % come up, and with the default `treeDistance` 2.75 at most about 6 per
+100 m²; for a denser wood take 1.5. Limits: `npx --no-install scallion info <kit>`.
 
-Four walls and a roof. Choose the rectangle first: `W` along X, `D` along Z, wall height `H`, all **from the middle of
-one wall to the middle of the opposite one**. Inside is one wall thickness less, outside one more (0.2 m for the framed
-walls, the setting `thickness` for `stone-wall`).
-
-1. **Walls.** Go around so that every wall starts exactly where the last one ended, its front outside. With the corner
-   at the back left at `(X, Z)`:
-
-   | Wall | `origin` | `angle` | `length` |
-   |---|---|---|---|
-   | front | `[X, 0, Z+D]` | 0 | W |
-   | right | `[X+W, 0, Z+D]` | 90 | D |
-   | back | `[X+W, 0, Z]` | 180 | W |
-   | left | `[X, 0, Z]` | 270 | D |
-
-   The walls share their corner points and overlap there. That is right: do not shorten or move them.
-2. **Openings.** Seen from outside every wall runs from left to right, so `x` counts from its left end **as seen from
-   outside**, also at the back. Doors have `y: 0`, windows about 0.9.
-3. **Roof.** A `gable-roof` as `spot`: `position` `[X+W/2, H, Z+D/2]`, `size` `[W, R, D]`, the same angle as the front wall,
-   and the setting `wallThickness` as thick as the walls. `R` is the height of the ridge **above the walls** and makes the
-   pitch: 0.3 times the shorter side gives about 30°, 0.5 times 45°, 0.6 times a steep 50°. The overhang comes on top by
-   itself; the ridge runs along the longer side.
-4. **Floor, if wanted.** There is none by itself: add a `plank-floor` as `area` over the four corner points of the walls.
-5. **Turned house.** Add the same angle `a` to all four walls and the roof. From a wall that starts at `(x, z)` the next
-   one starts at `(x + length·cos a, z − length·sin a)`, with `a` of that wall. The roof stands in the middle of two
-   opposite corners.
-
-An example: a house 8 m wide and 5 m deep with walls of 2.4 m, its corner at (0, 0), and a path to the door.
-
-```json
-{
-  "format": "scallion-project",
-  "name": "House",
-  "structures": [
-    { "name": "Front", "kit": "timber-frame-wall",
-      "shape": { "type": "face", "origin": [0, 0, 5], "angle": 0, "length": 8, "height": 2.4, "openings": [
-        { "kind": "door", "x": 1.5, "y": 0, "width": 1, "height": 2 },
-        { "kind": "window", "x": 4.6, "y": 0.9, "width": 1.2, "height": 0.9 }] } },
-    { "name": "Right", "kit": "timber-frame-wall",
-      "shape": { "type": "face", "origin": [8, 0, 5], "angle": 90, "length": 5, "height": 2.4 } },
-    { "name": "Back", "kit": "timber-frame-wall",
-      "shape": { "type": "face", "origin": [8, 0, 0], "angle": 180, "length": 8, "height": 2.4 } },
-    { "name": "Left", "kit": "timber-frame-wall",
-      "shape": { "type": "face", "origin": [0, 0, 0], "angle": 270, "length": 5, "height": 2.4 } },
-    { "name": "Roof", "kit": "gable-roof", "params": { "wallThickness": 0.2 },
-      "shape": { "type": "spot", "position": [4, 2.4, 2.5], "angle": 0, "size": [8, 2.5, 5] } },
-    { "name": "Path", "kit": "dirt-path", "params": { "width": 1.4 },
-      "shape": { "type": "line", "smooth": true, "points": [[2, 0, 5.2], [2.2, 0, 8], [1, 0, 12]] } }
-  ]
-}
-```
-
-One roof covers one rectangle. Inner walls, upper storeys, stairs and houses on a slope have no rules yet; say so.
-
-**Distances.** Keep 0.3 m, with `stone-wall` 0.4 m, between two openings and from an opening to the end of a wall; for
-gates in lines see shapes.md. A door needs at least 0.55 x 1.2 m to get a leaf; a person wants about 1 x 2 m.
-
-## What lies on top
-
-Of two surfaces on the ground **the higher one** is on top, at equal height the one later in the file. Every kit brings its
-own height (a path lies above a meadow), so the order rarely matters. Plants are different: they grow through paths,
-houses and gates, and stones of a meadow may lie in a fence. Keep them away with `holes` or `avoid`, see shapes.md.
-
-## Working with the person
-
-The same file opens in the program for people: with a double-click if Scallion for Windows is installed, otherwise with
-“Open a file” in Scallion in the browser. Tell them where it lies. **After that, their file is the truth.** Before every
-change read it again and change only what was asked for. Keep all other structures and fields. Never write it again from
-your first plan or from a script: that deletes their work.
-Exported files (`.glb`, `.png`) are results; change the `.scallion` file and build again.
-
-## Into the game
-
-- **Shallot:** load the file with `loadProject()` and the adapter, walls are then solid: [references/shallot.md](references/shallot.md).
-- **three.js:** the same way, with a few lines of your own for collision: [references/three.md](references/three.md).
-- **Anything else, or only for looks:** `scallion build yard.scallion --out yard.glb --strict`. Without collision.
+- line: **dirt-path** (width, ruts?, grass 0-8/m², stones 0-2/m²); **cobbled-street** (width, stone, kerb?, missing, grass 0-8/m²); **corduroy-road** (width, log, ragged, grass 0-8/m²); **wattle-fence** (height, spacing, leaning); **post-and-rail-fence** (height, rails, spacing, crooked 0-1); **plank-fence** (height, gap, top point|slant|round|flat, uneven 0-1); **palisade** (height, ragged, walk none|right|left); **hedge** (height, width, flowers?, grass 0-8/m²); **dry-stone-wall** (height, width, coping?, grass 0-8/m²); **rampart** (height, thickness, side right|left|both); **footbridge** (width, arch, railing both|left|right|none, piles?, depth); **stream-bank** (width, bank, stones 0-6/m², reeds 0-4/m², grass 0-6/m²); **rope-line** (height, spacing, ropes, sag, hanging none|pennants|lanterns)
+- face: **timber-frame-wall** (bay, railSpacing, braces none|ends|zigzag|cross, infill plaster|wattle|boards|none, doors open|closed|none, windows lattice|shutters|both|none); **plank-wall** (plankHeight, bay, railSpacing, braces none|ends|zigzag|cross, doors open|closed|none, windows lattice|shutters|both|none); **barn-wall** (boardWidth, slit, battens?, bay, railSpacing, braces none|ends|zigzag|cross, doors open|closed|none, windows lattice|shutters|both|none); **stone-wall** (thickness, stoneSize, doors open|closed|none, windows lattice|shutters|both|none)
+- area: **paving** (pattern rough|bond|cobbles, slabSize, angle, curb?); **plank-floor** (boardWidth, angle, rise); **ploughed-field** (furrow, crop none|cabbage|grain, plantSpacing, angle); **meadow** (grass 0-5/m², flowers 0-1.5/m², bushes 0-10/100m², fade, ground?); **woodland** (trees 0.5-14/100m², treeDistance, conifers 0-1, undergrowth 0-1, edgeDistance, ground?); **rubble** (amount, timbers?, ground?)
+- spot: **market-stall** (colour red|blue|green|ochre|none, wares food|pottery|mixed, stock 0-1, counterHeight); **wood-pile** (kind split|logs, pieceSize, cover?); **shelf** (shelves, fullness 0-1, wares pottery|food|mixed); **clutter-heap** (amount, barrels 0-1); **gable-roof** (covering thatch|shingles|tiles|boards, gable plaster|boards|none, wallThickness, overhangGable, overhangEaves)

@@ -13,6 +13,7 @@ Every example is one entry for `"structures"` in a `.scallion` file. Metres, Y u
              "openings": [{ "kind": "gate", "at": 10, "width": 1.6 }] } }
 ```
 
+- A `gate` stays shut in the game, nobody gets through; a `gap` is open.
 - `at` is the **middle** of the opening, measured along the whole line. Here the first piece is 8 m long, so 10 lies 2 m
   after the corner: the gate goes from 9.2 to 10.8.
 - Gate at a path: walk along the line to the place where the path crosses it and add up the lengths.
@@ -69,6 +70,14 @@ Every example is one entry for `"structures"` in a `.scallion` file. Metres, Y u
 - `position` is the middle of the foot, `size` is `[length, height, depth]`, `length` in the direction of `angle`.
 - At angle 0 the front looks towards +Z, at 180 towards −Z.
 - A spot keeps the height you give. Only a roof should stand above 0; `validate` names what hangs in the air.
+
+## What lies on top
+
+Of two surfaces on the ground **the higher one** is on top, at equal height the one later in the file. Every kit brings its
+own height (a path lies above a meadow), so the order rarely matters. Plants are different: they grow through paths,
+houses and gates, and stones of a meadow may lie in a fence. Keep them away with `holes` or `avoid`.
+
+Posts, paths and fields reach a little below 0 in the printed list, which is meant to be.
 
 ## Own kits
 

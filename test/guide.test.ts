@@ -16,6 +16,7 @@ import { withBlock, withoutBlock } from "../src/cli/setup.ts";
 import { createPlacement } from "../src/core/index.ts";
 import type { Collider, Shape } from "../src/core/index.ts";
 import { builtinKit } from "../src/kits/index.ts";
+import { kitList, split } from "./guide-kits.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const guide = join(root, "skills", "scallion");
@@ -49,7 +50,7 @@ test("every example of the guide is built without a warning or a hint", () => {
 });
 
 test("the house of the guide follows its own table", () => {
-  const house = blocksOf(textOf("SKILL.md"), "json").map((t) => JSON.parse(t)).find((p) => p.name === "House");
+  const house = blocksOf(textOf("references/house.md"), "json").map((t) => JSON.parse(t)).find((p) => p.name === "House");
   const [W, D, H] = [8, 5, 2.4];
   const walls = house.structures.filter((s: any) => s.shape.type === "face").map(({ shape: s }: any) => [...s.origin, s.angle, s.length, s.height]);
   assert.deepEqual(walls, [[0, 0, D, 0, W, H], [W, 0, D, 90, D, H], [W, 0, 0, 180, W, H], [0, 0, 0, 270, D, H]]);
@@ -58,15 +59,57 @@ test("the house of the guide follows its own table", () => {
 });
 
 test("the guide is short, and its links and commands exist", () => {
-  assert.ok(textOf("SKILL.md").split("\n").length <= 150);
+  // Every reader pays for it, so only what nearly every job needs stands here. Without head and list.
+  assert.ok(split(textOf("SKILL.md"))[0].replace(/^---[\s\S]*?\n---\n/, "").length <= 4100);
   assert.match(textOf("SKILL.md"), /^---\nname: scallion\ndescription: .{50,1024}\n---\n/);
   const help = run("--help").out;
   for (const page of pages) {
     const text = textOf(page);
     for (const [, link] of text.matchAll(/\]\(([^)\s]+)\)/g)) if (!/^(https:|#)/.test(link)) assert.ok(existsSync(join(guide, dirname(page), link)), `${page}: ${link}`);
-    for (const [, command] of text.matchAll(/`scallion ([a-z]+)/g)) assert.ok(help.includes(`scallion ${command} `), `${page}: ${command}`);
+    for (const [, command] of text.matchAll(/`(?:(?:npx|bunx) --no-install )?scallion ([a-z]+)/g)) assert.ok(help.includes(`scallion ${command} `), `${page}: ${command}`);
     for (const [option] of text.matchAll(/--[a-z]+(?:-[a-z]+)*/g)) if (option !== "--no-install") assert.ok(help.includes(option), `${page}: ${option}`);
   }
+});
+
+test("the list of kits in the guide is the one of the kits", () => {
+  assert.equal(split(textOf("SKILL.md"))[1], kitList(), "run: node test/guide-kits.ts");
+});
+
+test("the guide keeps what protects people", () => {
+  const text = textOf("SKILL.md");
+  for (const sentence of [/Always with `--no-install`/, /a foreign package of the same name may be downloaded/, /read it again first and change only what was asked/, /that deletes their work/, /It does not see wrong\s+places/, /`gate` \(stays shut in the\s+game, nobody gets through\)/, /scallion build yard/, /scallion info <kit>/]) assert.match(text, sentence);
+  for (const text of [textOf("SKILL.md"), withBlock("")]) for (const [before] of text.matchAll(/.{0,18}\bscallion (?:build|info|list|validate)\b/g)) assert.match(before, /npx --no-install scallion/);
+});
+
+test("a house from the short rule in the guide, other than its example, stands right", () => {
+  const rule = textOf("SKILL.md").replace(/\s+/g, " ");
+  const walls = [...rule.matchAll(/(front|right|back|left) `\[([^\]]+)\]` (?:angle )?(\d+) (?:length )?([WD])/g)].map(([, , at, angle, length]) => ({ at, angle: Number(angle), length }));
+  const roof = /`gable-roof` at `\[([^\]]+)\]`, angle 0, `size` `\[W,R,D\]`/.exec(rule)![1];
+  const size: Record<string, number> = { W: 7, D: 5.5, H: 2.6, X: 4, Z: -3 };
+  const place = (text: string): number[] => text.split(",").map((term) => term.split("+").reduce((sum, part) => sum + (part === "0" ? 0 : part.split("/").map((p) => size[p] ?? Number(p)).reduce((a, b) => a / b)), 0));
+  assert.equal(walls.length, 4);
+  // Every wall starts where the last one ended.
+  const turn = [[1, 0], [0, -1], [-1, 0], [0, 1]];
+  walls.forEach(({ at, angle, length }, i) => {
+    const [x, , z] = place(at);
+    const [dx, dz] = turn[angle / 90];
+    const [nx, , nz] = place(walls[(i + 1) % 4].at);
+    assert.deepEqual([x + dx * size[length], z + dz * size[length]], [nx, nz]);
+  });
+  assert.deepEqual(place(roof), [7.5, 2.6, -0.25]);
+  const [, low, high] = /R = ridge above the walls, ([\d.]+) to ([\d.]+) of the shorter side/.exec(rule)!;
+  const [, framed, stone] = /`wallThickness` ([\d.]+), over `stone-wall` ([\d.]+)/.exec(rule)!;
+  assert.equal(Number(stone), (builtinKit("stone-wall")!.params!.thickness as { default: number }).default);
+  const houses = [["timber-frame-wall", framed, low], ["timber-frame-wall", framed, high], ["stone-wall", stone, high]].map(([kit, wallThickness, share]) => [
+    ...walls.map(({ at, angle, length }) => ({ kit, shape: { type: "face", origin: place(at), angle, length: size[length], height: size.H } })),
+    { kit: "gable-roof", params: { wallThickness: Number(wallThickness) }, shape: { type: "spot", position: place(roof), angle: 0, size: [size.W, Number(share) * size.D, size.D] } },
+  ]);
+  houses.forEach((structures, i) => {
+    const file = join(dir, `rule${i}.scallion`);
+    writeFileSync(file, JSON.stringify({ format: "scallion-project", structures }));
+    const { code, err } = run("build", file, "--strict", "--out", join(dir, `rule${i}.glb`));
+    assert.deepEqual([code, err], [0, ""]);
+  });
 });
 
 /** The code of three.md by the file names in the first lines. */
@@ -110,7 +153,7 @@ test("the code for three.js loads, builds, picks, collides and cleans up", async
       .replace(/"@antxnius\/scallion(\/\w+)?"/g, (_, path = "") => JSON.stringify(pathToFileURL(join(root, "src", names[path] ?? `${path}/index.ts`)).href));
     writeFileSync(join(folder, name), code);
   }
-  writeFileSync(files.yardUrl, blocksOf(textOf("SKILL.md"), "json").find((b) => JSON.parse(b).name === "House")!);
+  writeFileSync(files.yardUrl, blocksOf(textOf("references/house.md"), "json").find((b) => JSON.parse(b).name === "House")!);
   t.mock.method(globalThis, "fetch", async (path: string) => new Response(readFileSync(path)));
   const listeners: Record<string, (e: object) => void> = {};
   t.after(() => delete (globalThis as any).addEventListener);
@@ -233,7 +276,7 @@ test("--skill prints the guide and where it lies", () => {
   const { code, out } = run("--skill");
   assert.equal(code, 0);
   assert.ok(out.includes(guide));
-  assert.ok(out.includes("# Building with Scallion") && out.includes("## The four shapes"));
+  assert.ok(out.includes("# Building with Scallion") && out.includes("## Kits"));
   assert.doesNotMatch(out, /^---$/m);
 });
 
@@ -251,6 +294,14 @@ test("setup writes only if asked to, and twice is like once", () => {
   assert.match(run("setup", game, "--remove").out, /nothing was changed/);
   assert.equal(run("setup", game, "--write", "--remove").code, 2);
   assert.equal(run("setup", join(game, "nope")).code, 1);
+});
+
+test("the note is short, and its example is built without the guide", () => {
+  const note = withBlock("");
+  assert.ok(note.length <= 1000);
+  const file = join(dir, "note.scallion");
+  writeFileSync(file, /^\{[\s\S]*\]\}$/m.exec(note)![0]);
+  assert.deepEqual([run("build", file, "--strict", "--out", join(dir, "note.glb"))].map(({ code, err }) => [code, err]), [[0, ""]]);
 });
 
 test("setup never touches what others wrote", () => {
@@ -310,6 +361,11 @@ test("setup only says what belongs into a CLAUDE.md", () => {
 test("the distances of the guide are enough", () => {
   const text = textOf("references/shapes.md").replace(/\s+/g, " ");
   assert.match(text, /keep 0\.5 m to the ends, to corners and to the next gate, with `rampart` 0\.7 m and 1\.2 m to corners/);
+  // The short guide gives the same distances, and says from where they are measured.
+  const short = textOf("SKILL.md").replace(/\s+/g, " ");
+  assert.match(short, /Keep 0\.5 m to ends, corners and other openings \(`rampart` 0\.7 m, at corners 1\.2 m\)/);
+  assert.match(short, /`at`: middle of the gate, in metres along the whole line from its first point/);
+  assert.match(short, /0 along \+X, 90 along −Z/);
   const fences = ["wattle-fence", "post-and-rail-fence", "plank-fence", "palisade", "hedge", "dry-stone-wall", "rampart"];
   const structures = fences.flatMap((kit) => [0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5, 0.8, 1].map((more) => {
     const [d, c] = kit === "rampart" ? [0.7 + more, 1.2 + more] : [0.5 + more, 0.5 + more];
@@ -322,7 +378,7 @@ test("the distances of the guide are enough", () => {
 });
 
 test("a house with a floor and a path through the meadow as the guide says", () => {
-  const house = blocksOf(textOf("SKILL.md"), "json").map((t) => JSON.parse(t)).find((p) => p.name === "House");
+  const house = blocksOf(textOf("references/house.md"), "json").map((t) => JSON.parse(t)).find((p) => p.name === "House");
   const corners = [[0, 0, 0], [8, 0, 0], [8, 0, 5], [0, 0, 5]];
   const path = [[2, 0, 5.2], [2, 0, 12]];
   const [width, radius] = [1.4, 1.4 / 2 + 0.35];

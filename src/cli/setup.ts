@@ -8,14 +8,24 @@ import { existsSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync
 import { join, sep } from "node:path";
 import { Failure } from "./source.ts";
 
-/** Lines of the block, from marker to marker. Short, because agents read it in every session. */
+/**
+ * Lines of the block, from marker to marker. Agents read it in every session, so it is short; but a fence
+ * or a wood can be built from it alone, without the guide. A test builds the example.
+ */
 const BLOCK = [
   '<!-- scallion:start - written by "scallion setup --write", remove it with "scallion setup --remove" -->',
   "## Scallion",
   "",
-  "Fences, walls, houses, roofs, paths and floors are built with Scallion, by rule and to any measurements.",
-  "Before you build or change one, run `npx --no-install scallion --skill` and follow that guide. The `.scallion` files",
-  "are the source; exported files are results and are not edited.",
+  "Fences, walls, houses, roofs, paths, floors, fields, meadows, woods and stalls are built with Scallion, by rule and to any",
+  "measurements. Write a `.scallion` file, build it in the same reply, then look at the picture (model: add `--out yard.glb`):",
+  "`npx --no-install scallion build yard.scallion --out yard.png --strict --force`",
+  "",
+  '{"format":"scallion-project","structures":[',
+  '{"kit":"wattle-fence","shape":{"type":"line","points":[[0,0,0],[10,0,0]],"openings":[{"kind":"gate","at":5,"width":1.4}]}},',
+  '{"kit":"woodland","shape":{"type":"area","points":[[0,0,-20],[30,0,-20],[30,0,-2],[0,0,-2]]}}]}',
+  "",
+  "For anything else, such as a house, other kits or settings, first run `npx --no-install scallion --skill`. Read a `.scallion`",
+  "file again before you change it; exported files are results and are not edited.",
   "<!-- scallion:end -->",
 ];
 
