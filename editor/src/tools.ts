@@ -695,7 +695,7 @@ export class Tools {
     const draft = house && shape?.type === "spot" ? { ...shape, position: [shape.position[0], house.top - groundBelow(shape, this.view.terrain), shape.position[2]] as Vec3 } : shape;
     const layout = this.view.showDraft(draft ? m.kit : null, draft ?? undefined, { seed: m.seed, params: house ? roofParams(m.kit, house, m.params) : m.params });
     const measure = shape && layout ? measureOf(shape) : null;
-    const trouble = isRoad(m.kit) ? troubleOf(layout) : null;
+    const trouble = isRoad(m.kit) ? (troubleOf(layout) ?? (this.view.draftHarms ? "w_roadOther" : null)) : null;
     if (measure?.value !== this.measure?.value || trouble !== this.trouble) {
       this.trouble = trouble;
       this.measure = measure;
@@ -1134,7 +1134,7 @@ export class Tools {
     if (!store.project.items.length) return t(small.matches ? "hintEmptySmall" : "hintEmpty");
     if (!store.item) return t("hintSelect");
     const road = isRoad(findKit(store.project, store.item.kit));
-    const trouble = road ? troubleOf(this.view.layoutOf(store.item.id)) : null;
+    const trouble = road ? (troubleOf(this.view.layoutOf(store.item.id)) ?? (this.view.harms(store.item.id) ? "w_roadOther" : null)) : null;
     if (trouble) return t(trouble);
     if (road && store.focus?.kind === "point") return t(endOf(store.item.shape, store.focus.index) ? (touch.matches ? "hintRoadEndTouch" : "hintRoadEnd") : small.matches ? "hintRoadPointSmall" : "hintRoadPoint");
     if (road && !store.focus) return t("hintRoadSelected");

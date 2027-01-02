@@ -111,6 +111,8 @@ export class View {
   private ground: THREE.Mesh | null = null;
   private readonly grid = { value: 0 };
   private readonly gridSize = { value: 0.5 };
+  /** The road that is being drawn takes a piece from another one. */
+  draftHarms = false;
   private draft: { layout: Layout; kit: Kit } | null = null;
   private terrainKind = "";
   private houses = new Map<Shape, number>();
@@ -575,6 +577,11 @@ export class View {
     if (any) this.onSettled();
   }
 
+  /** Whether another road loses a piece only because of this one. */
+  harms(id: string): boolean {
+    return this.net.harms(id);
+  }
+
   layoutOf(id: string): Layout | null {
     return this.built.get(id)?.layout ?? null;
   }
@@ -609,6 +616,7 @@ export class View {
   showDraft(kit: Kit | null, shape?: Shape, options: { seed?: number; params?: Item["params"] } = {}): Layout | null {
     const old = this.draft;
     this.draft = null;
+    this.draftHarms = false;
     let changed: ReadonlyMap<string, LineShape> = new Map();
     if (kit && shape) {
       try {
@@ -617,6 +625,7 @@ export class View {
           const net = this.net.with(this.project, { id: DRAFT, kit, params: options.params ?? {}, shape }, this.terrain);
           place = net.draft;
           changed = net.changed;
+          this.draftHarms = net.harms;
         }
         const layout = generate(ready(kit), place, { ...options, terrain: this.terrain });
         // Together with everything else, so that its surfaces already lie where they will stay.

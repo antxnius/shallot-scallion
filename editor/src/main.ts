@@ -769,7 +769,8 @@ class Editor {
   private keys(): void {
     addEventListener("keydown", (e) => {
       const target = e.target as HTMLElement;
-      const typing = target.closest("textarea, select, input:not([type=range]):not([type=checkbox])") !== null;
+      const typing = target.closest("textarea, input:not([type=range]):not([type=checkbox]):not([type=radio]):not([type=color])") !== null;
+      const choosing = target.closest("select") !== null;
       if (document.querySelector("dialog[open]") || this.walk.active) return;
       const ctrl = e.ctrlKey || e.metaKey;
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
@@ -780,6 +781,11 @@ class Editor {
       if (ctrl && key === "s") return act(() => this.saveFile(e.shiftKey));
       if (ctrl && key === "o") return act(() => this.pickFile());
       if (typing) {
+        if (key === "Escape") target.blur();
+        return;
+      }
+      // A list takes letters, arrows and the keys that open and close it. All it leaves are steps back and removing.
+      if (choosing && !ctrl && key !== "Delete") {
         if (key === "Escape") target.blur();
         return;
       }
