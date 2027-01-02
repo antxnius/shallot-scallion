@@ -433,7 +433,8 @@ export class View {
               // Two sizes of the same picture, one of them turned: so nobody sees it repeat.
               vec2 g = vGround.xz;
               vec3 near = texture2D(grass, g / 3.4).rgb;
-              vec3 wide = texture2D(grass, vec2(g.x * 0.8 - g.y * 0.6, g.x * 0.6 + g.y * 0.8) / 23.0).rgb;
+              // The large one only for its tone: sharp, its blades would be as long as an arm.
+              vec3 wide = texture2D(grass, vec2(g.x * 0.8 - g.y * 0.6, g.x * 0.6 + g.y * 0.8) / 23.0, 5.0).rgb;
               // The blades near the eye: the picture once more and smaller, measured against its own mean.
               float blades = texture2D(grass, vec2(g.x * 0.6 + g.y * 0.8, g.y * 0.6 - g.x * 0.8) / 1.5).g / max(texture2D(grass, g, 12.0).g, 0.01);
               float broad = patches(g * 0.045) * 0.6 + patches(g * 0.16) * 0.4;
