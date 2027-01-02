@@ -6,11 +6,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultParams, generate, validateKit, validateShape } from "../../src/index.ts";
-import type { FaceShape, LineShape, Shape, Vec3 } from "../../src/index.ts";
+import type { FaceShape, Layout, LineShape, Shape, Vec3 } from "../../src/index.ts";
 import { demoProject } from "../src/demo.ts";
 import { locate, pretty, scan } from "../src/json.ts";
 import { language, setLanguage } from "../src/i18n.ts";
-import { addLoad, isFull, MAX_LOAD, noLoad } from "../src/load.ts";
+import { addLoad, isFull, loadOf, MAX_LOAD, noLoad } from "../src/load.ts";
 import { problemText } from "../src/problems.ts";
 import { emptyProject, findKit, fromFile, fromFragment, makeItem, MAX_ITEMS, ready, refuse, toFile, toFragment } from "../src/project.ts";
 import type { Project } from "../src/project.ts";
@@ -325,6 +325,14 @@ test("triangles, vertices and draw calls count towards the size of a project, no
     addLoad(sum, { ...noLoad(), [key]: 1 }, -1);
     assert.equal(isFull(sum), false, key);
   }
+});
+
+test("walls of the same material count as one draw call, surfaces on the ground one by one", () => {
+  const up = { material: "plaster", normals: new Float32Array([0, 0, 1]) };
+  const flat = { material: "setts", normals: new Float32Array([0, 1, 0]) };
+  const glass = { ...up, transparent: true };
+  const layout = { parts: [{}, {}], meshes: [up, up, { ...up, material: "slate" }, flat, flat, glass, glass], stats: { instances: 9, vertices: 7, triangles: 0 } } as unknown as Layout;
+  assert.deepEqual(loadOf(layout, 5), { pieces: 9, triangles: 5, vertices: 7, draws: 2 + 2 + 2 + 2 });
 });
 
 test("common mistakes in a kit are explained in German", () => {

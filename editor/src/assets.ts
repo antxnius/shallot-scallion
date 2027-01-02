@@ -8,6 +8,7 @@ import type { Kit, Layout, LayoutMesh, PartDef, PartMesh } from "../../src/index
 import { bottomToTop, surfaceHeight } from "../../src/export/index.ts";
 import { isSheet, SHEET_CUT } from "../../src/models/index.ts";
 import { buildTexture, isMaterial, materials as palette } from "../../src/parts/index.ts";
+import { isLying } from "./load.ts";
 import { hasMesh, style } from "./look.ts";
 
 /** A plain box, used if the library does not know a mesh or cannot build it. */
@@ -274,8 +275,7 @@ export function surfaceGeometry(m: SurfaceData): THREE.BufferGeometry {
 export function lookOf(m: LayoutMesh): Look {
   if (m.transparent) return "soft";
   // Upright surfaces are the cores of walls. Pulled forward, they would show through the stones.
-  for (let i = 1; i < m.normals.length; i += 3) if (m.normals[i] <= 0.5) return "surface";
-  return "ground";
+  return isLying(m) ? "ground" : "surface";
 }
 
 export function surface(geometry: THREE.BufferGeometry, like: LayoutMesh): THREE.Mesh {
