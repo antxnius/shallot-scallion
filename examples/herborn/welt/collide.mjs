@@ -1,4 +1,5 @@
-// collide.mjs NAME [min] : every built piece of every structure: does it stick in a house that is not its own, or in another object? Depths in metres.
+// collide.mjs NAME [min] [alle] : every built piece of every structure: does it stick in a house that is not its own, or in another object? Depths in metres.
+// Contacts that are meant to be (WANTED below) are only counted, by kind. Whatever is left is new and has to be looked at. "alle" names the wanted ones too.
 import { core, models } from "./check.mjs";
 const m = await import(`./${process.argv[2] ?? "markt"}.mjs`), min = Number(process.argv[3] ?? 0.03), kits = new Map(m.kits.map((k) => [k.id, k])), rad = (d) => (d * Math.PI) / 180, isHouse = (s) => /^(old-town|distant)-house/.test(s.kit), t0 = Date.now();
 const mesh = new Map(), get = (def) => { const key = def.mesh + "/" + (def.options?.variant ?? 0); if (!mesh.has(key)) { const b = models.has(def.mesh) ? models.build(def) : null, v = []; if (b) { const n = b.positions.length / 3, step = Math.max(1, Math.floor(n / 60)); for (let i = 0; i < n; i += step) v.push(b.positions[i * 3], b.positions[i * 3 + 1], b.positions[i * 3 + 2]); } mesh.set(key, v); } return mesh.get(key); };
@@ -10,10 +11,30 @@ const list = m.structures.map((s, i) => { const k = kits.get(s.kit), l = core.ge
 /** How deep a point lies inside the body of a house: walls and roof, without its jetties. */
 const solid = (s) => { const p = { floors: 3, jetty: 0.12, pitch: 50, mansardHeight: 7.5, roof: "front", ...(s.kit === "distant-house" ? { jetty: 0, roof: "side" } : {}), ...s.params }, { position: [x, , z], angle, size: [l, h, w] } = s.shape, c = Math.cos(rad(angle)), q = Math.sin(rad(angle)), D = w + p.jetty * (p.floors - 1), span = p.roof === "front" ? l : D, tp = Math.tan(rad(p.pitch)), ev = p.roof === "mansard" ? h - p.mansardHeight : Math.max(2.2, h - (span / 2) * tp);
   return (X, Y, Z) => { const a = (X - x) * c - (Z - z) * q, b = (X - x) * q + (Z - z) * c; const side = Math.min(l / 2 - Math.abs(a), w / 2 - Math.abs(b)); if (side <= 0 || Y < 0.05) return 0; const top = p.roof === "mansard" ? ev + Math.min(side * 2.4, p.mansardHeight) : ev + (p.roof === "front" ? l / 2 - Math.abs(a) : w / 2 - Math.abs(b)) * tp; return Math.max(0, Math.min(side, top - Y)); }; };
-const found = new Map(), note = (a, b, part, d, at) => { const k = `${a.s.name ?? a.s.kit} -> ${b.s.name ?? b.s.kit}`, o = found.get(k) ?? { d: 0, n: 0, parts: new Map(), at }; o.n++; o.parts.set(part, Math.max(o.parts.get(part) ?? 0, d)); if (d > o.d) { o.d = d; o.at = at; } found.set(k, o); };
+const found = new Map(), note = (a, b, part, d, at) => { const k = `${a.s.name ?? a.s.kit} -> ${b.s.name ?? b.s.kit}`, o = found.get(k) ?? { a: a.s, b: b.s, d: 0, n: 0, parts: new Map(), at }; o.n++; o.parts.set(part, Math.max(o.parts.get(part) ?? 0, d)); if (d > o.d) { o.d = d; o.at = at; } found.set(k, o); };
 for (const B of list.filter((o) => isHouse(o.s))) { const inB = solid(B.s), [bx, , bz] = B.s.shape.position, r = Math.hypot(B.s.shape.size[0], B.s.shape.size[2]) / 2; for (const A of list) { if (A === B || ["Laden ", "Fachwerk "].some((w) => (A.s.name ?? "") === w + B.s.name) || A.b[1] < bx - r || A.b[0] > bx + r || A.b[3] < bz - r || A.b[2] > bz + r) continue; for (let e = 0, i = 0; e < A.P.length; e += 3, i++) { const d = inB(A.P[e], A.P[e + 1], A.P[e + 2]); if (d > min) note(A, B, A.names[A.N[i]], d, [A.P[e], A.P[e + 1], A.P[e + 2]]); } } }
 // Objects and shop fronts among themselves: do both fill the same small cells?
 const C = 0.06, things = list.filter((o) => !isHouse(o.s)).map((o) => { const cells = new Map(); for (let e = 0, i = 0; e < o.P.length; e += 3, i++) if (o.P[e + 1] > 0.03) cells.set(`${Math.floor(o.P[e] / C)},${Math.floor(o.P[e + 1] / C)},${Math.floor(o.P[e + 2] / C)}`, o.N[i]); return { ...o, cells }; });
 for (let i = 0; i < things.length; i++) for (let j = i + 1; j < things.length; j++) { const a = things[i], b = things[j]; if (a.b[1] < b.b[0] || b.b[1] < a.b[0] || a.b[3] < b.b[2] || b.b[3] < a.b[2]) continue; for (const [k, n] of a.cells) if (b.cells.has(k)) note(a, b, a.names[n] + "+" + b.names[b.cells.get(k)], C, k.split(",").map((v) => v * C)); }
-const out = [...found].sort((a, b) => b[1].d - a[1].d); console.log(`${list.length} Bauwerke, ${out.length} Berührungen tiefer als ${min} m, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
-for (const [k, o] of out.slice(0, 45)) console.log(`  ${o.d.toFixed(2)}  ${k}  x${o.n}  [${o.at.map((v) => v.toFixed(1))}]  ` + [...o.parts].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([p, d]) => `${p} ${d.toFixed(2)}`).join(", "));
+/** What may touch, and how deep at most: a deeper one, or one of another kind, stands out. o: the two structures a and b, depth d, place at, names of the touching pieces. */
+const parts = (o, test) => [...o.parts.keys()].every((p) => test.test(p)), both = (o, test) => test(o.a) && test(o.b), either = (o, one, two) => (one(o.a) && two(o.b)) || (one(o.b) && two(o.a)), kit = (...names) => (s) => names.includes(s.kit);
+const wall = (s) => s.kit === "light-hedge" && s.params.kind === "wall", green = (s) => !wall(s) && kit("light-meadow", "garden-rows", "light-bushes", "light-hedge", "light-wood-edge", "herborn-street", "grave-stones")(s), building = (s) => /^(.+?), /.exec(s.name ?? "")?.[1];
+const atEnd = (s, [x, , z]) => [s.shape.points[0], s.shape.points.at(-1)].some((p) => Math.hypot(p[0] - x, p[2] - z) < 0.75);
+const PLANT = "(gras|blade|verge|short|tall|bloom|bush|knob|h|herb|weed|flower|cabbage|leek|leafy|grain|reed)\\d?", WANTED = [
+  ["Kies reicht unter das Haus", 4, (o) => o.a.kit === "ground-surface" && isHouse(o.b) && parts(o, /^Fläche gravel$/)],
+  ["Gartenmauer endet im Haus", 0.5, (o) => wall(o.a) && isHouse(o.b) && atEnd(o.a, o.at)],
+  ["Dachrand liegt am Nachbarhaus an", 0.17, (o) => both(o, isHouse) && parts(o, /^(Fläche (slate|tiles)(Side)?|verge|mouldPlain)$/)],
+  ["Teile eines Gebäudes", 0.07, (o) => building(o.a) && (building(o.a) === building(o.b) || [o.a, o.b].every((s) => /^(Rathaus|Bahnhofstraße), /.test(s.name)))],
+  ["Rathaus, Hauptbau und Flügel", 0.07, (o) => o.a.name === "Rathaus" && building(o.b) === "Rathaus"],
+  ["Stadtmauern treffen sich im Turm", 0.07, (o) => both(o, kit("rubble-wall")) && atEnd(o.a, o.at) && atEnd(o.b, o.at)],
+  ["Gartenmauern treffen sich in einem Pfeiler", 0.07, (o) => both(o, wall) && atEnd(o.a, o.at) && atEnd(o.b, o.at)],
+  ["Wege und Plätze gehen ineinander über", 0.07, (o) => both(o, kit("ground-surface", "herborn-street")) && o.at[1] < 0.07],
+  ["Einmündung, auch der Bewuchs am Rand", 0.07, (o) => both(o, kit("herborn-street"))],
+  ["Steht auf dem Kies", 0.07, (o) => o.at[1] < 0.07 && either(o, (q) => q.kit === "ground-surface", (q) => !isHouse(q)) && [...o.parts.keys()].every((p) => p.includes("Fläche gravel"))],
+  ["Pflanzen berühren sich", 0.07, (o) => both(o, green) && parts(o, new RegExp(`^${PLANT}\\+${PLANT}$`))],
+  ["Gras am Zaun", 0.07, (o) => either(o, kit("post-and-rail-fence"), kit("light-meadow"))],
+  ["Waldfläche am Horizont, Nahtstelle", 0.07, (o) => both(o, (s) => s.kit === "light-wood" && s.params.kind === "far")] ];
+const all = [...found].sort((a, b) => b[1].d - a[1].d), kinds = WANTED.map(() => []), out = all.filter((q) => { const i = WANTED.findIndex(([, most, is]) => q[1].d <= most && is(q[1])); if (i >= 0) kinds[i].push(q); return i < 0; });
+const show = ([k, o]) => console.log(`  ${o.d.toFixed(2)}  ${k}  x${o.n}  [${o.at.map((v) => v.toFixed(1))}]  ` + [...o.parts].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([p, d]) => `${p} ${d.toFixed(2)}`).join(", "));
+console.log(`${list.length} Bauwerke, ${all.length} Berührungen tiefer als ${min} m, davon ${all.length - out.length} gewollt, ${out.length} unerwartet, ${((Date.now() - t0) / 1000).toFixed(0)} s`); out.slice(0, 60).forEach(show);
+console.log("gewollt:"); WANTED.forEach(([name, most], i) => { if (!kinds[i].length) return; console.log(`  ${String(kinds[i].length).padStart(3)}  ${name} (tiefste ${kinds[i][0][1].d.toFixed(2)}, erlaubt ${most})`); if (process.argv[4] === "alle") kinds[i].forEach(show); });

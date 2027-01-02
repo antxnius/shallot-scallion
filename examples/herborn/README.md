@@ -22,6 +22,8 @@ und Flächen haben wenige Punkte, damit man sie im Programm von Hand ändern kan
     Innerhalb der Mauer liegt Pflaster, draußen Kies, auf Feldwegen Erde.
   - Prüfen: `collide.mjs stadt 0.08`, `overlap.mjs stadt 0.005`,
     `gang-ost-overlap.mjs stadt 0.03` und `baum-stoss.mjs` melden, was ineinander steht.
+    `collide.mjs` zählt gewollte Berührungen nach Art (Liste `WANTED`) und nennt nur neue
+    einzeln, mit `alle` am Ende auch die gewollten.
     `strassen-pruefen.mjs stadt` meldet zu enge Kreuzungen, doppelte Beläge, freie Enden und
     alles, was auf einer Straße steht.
 - `daten/`: Grundrisse, Höhen, Straßen und Adressen, zugeschnitten und vereinfacht aus
@@ -29,6 +31,8 @@ und Flächen haben wenige Punkte, damit man sie im Programm von Hand ändern kan
   (https://hvbg.hessen.de/open-data).
 - `modelle/`: Quellen der Modelle für Blender.
 - `werkzeug/`: Bilder machen, Modelle zusammenlegen, Oberflächen erzeugen.
+  `surfaces-wiese.py` zeichnet das Bild des Rasens, `wiese-modelle.mjs` die Grasbüschel und
+  Blumen der Wiesen.
   `hand-strasse.mjs` zeichnet zur Probe eine Gasse mit der Maus im Programm. Die Werkzeuge
   brauchen `HERBORN_ARBEIT`, einen Arbeitsordner außerhalb des Repos. Für Bilder nennt
   `HERBORN_BILDER` den Zielordner und `HERBORN_PORT` den Port des laufenden Programms.
