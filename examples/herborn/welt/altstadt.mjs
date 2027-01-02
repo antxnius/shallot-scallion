@@ -144,7 +144,10 @@ const VC = ["r", "g", "b"].map((c) => `gl == 1 || look0 == 1 ? k${c} : c${c} * 0
 const edges = { type: "roof", style: "gable", ridgeAxis: "z", pitch: "pitch", base: "ev", slope: group(
   { type: "repeat", count: 2, step: ["length - 0.06", 0, 0], node: part("verge", { when: "((segment == 0) == (index == 0) ? gP : gN) > 0.04", rotate: [0, "index == 0 ? -90 : 90", "index == 0 ? -90 : 90"], length: "height", tile: true, tint: VC, offset: [0, "height / 2", -0.19] }) },
   part("gutter", { when: "(segment == 0 ? oP : oN) > 0.2", length: "length - 0.1", tile: true, height: 0.11, width: 0.12, offset: [0, -0.34, 0.12], tint: [0.3, 0.32, 0.33] }),
-), ridge: part("gutter", { length: "length", tile: true, height: 0.1, width: 0.26, tint: [0.1, 0.11, 0.13] }) };
+) };
+/** The ridge: a narrow cap that hangs through exactly like the skin below it, so that no light shows between the two. */
+const cap = { type: "strip", on: "left", offset: ["length / 2", 0, 0], material: "slateSide", color: [0.62, 0.64, 0.68], uv: [4, 4], step: 2.5, smooth: false, caps: true, arch: "-min(0.09, width * 0.006)",
+  profile: [[-0.15, "ev + (a - 0.15) * tp + 0.03"], [-0.13, "ev + (a - 0.13) * tp + 0.09"], [-0.03, "ev + a * tp + 0.085"], [0.03, "ev + a * tp + 0.085"], [0.13, "ev + (a - 0.13) * tp + 0.09"], [0.15, "ev + (a - 0.15) * tp + 0.03"]] };
 
 /** Steep below, flatter above, all around: the mansard roof as one skin with a worn swing at the eaves. */
 const R1 = "min(rise * 0.4, 3.2)", I1 = "min(1.35, a * 0.3)";
@@ -218,7 +221,7 @@ storey.children = [{ type: "along", spacing: 1000, height: "h", width: "df", bet
 ] } } }];
 altstadthaus.root.children.push({ type: "group", vars: { bk: "mans && e2 == 0 ? 0.47 : 0", oe: "overhang < 0.05 ? 0.02 : min(0.45, overhang + 0.1)", og: "overhang", oP: "roofAxis && e1 == 0 ? 0.02 : oe", oN: "(roofAxis ? e3 : e2) == 0 ? 0.02 : oe", gP: "!roofAxis && e3 == 0 ? 0 : og", gN: "(roofAxis ? e2 : e1) == 0 ? 0 : og" }, offset: ["(floors - 1) * jx / 2", 0, "(floors - 1) * jetty / 2"], children: [
   { type: "group", when: "!mans", children: [
-    ridgeBox((r) => `${r} + gP + gN`, shell("slate"), shell("tiles"), edges),
+    ridgeBox((r) => `${r} + gP + gN`, shell("slate"), shell("tiles"), cap, edges),
     { type: "along", when: "roofAxis == 1", spacing: 1000, height: "height", width: "D", between: { type: "roof", style: "gable", ridgeAxis: "z", pitch: "pitch", base: "ev", gable: gable("f") } },
     { type: "along", when: "roofAxis == 0", on: "left", spacing: 1000, height: "height", width: "L", between: { type: "group", offset: [0, 0, "-length0"], children: [{ type: "roof", style: "gable", ridgeAxis: "z", pitch: "pitch", base: "ev", gable: gable("s") }] } },
   ] },
