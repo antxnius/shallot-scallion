@@ -333,7 +333,7 @@ input[type="range"]::-moz-range-thumb {
 
 .field {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.1rem 0.6rem;
 }
@@ -346,7 +346,7 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .field.select {
-  grid-template-columns: 1fr 1.4fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
 }
 
 .value {

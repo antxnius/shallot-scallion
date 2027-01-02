@@ -192,7 +192,8 @@ class Form {
 
   /** A few options as buttons, many as a list. */
   choice(label: string, options: { value: string; label: string }[], get: () => string, set: (v: string) => void): HTMLElement {
-    if (options.length > 4 || options.some((o) => o.label.length > 18)) {
+    // Buttons only if all of them fit into one line of the panel.
+    if (options.length > 4 || options.reduce((sum, o) => sum + o.label.length + 3, 0) > 36) {
       const select = h("select", { "aria-label": label, onchange: () => set(select.value) }, ...options.map((o) => h("option", { value: o.value, text: o.label })));
       const sync = (): void => void (select.value = get());
       sync();
