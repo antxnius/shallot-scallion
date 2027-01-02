@@ -15,7 +15,7 @@ import { checkSeed, checkShapeType, generate } from "./generate.ts";
 import { hex8, mix } from "./hash.ts";
 import { KIT_LIMITS, resolveLimits } from "./limits.ts";
 import { resolveParams, roundParam } from "./params.ts";
-import { MAX_ARMS, validateShape } from "./shape.ts";
+import { MAX_ARMS, MAX_LEAD, validateShape } from "./shape.ts";
 import type { GenerateOptions, Kit, Layout, Limits, LineJoin, Params, Placement, RoadArm, Shape, Vec3 } from "./types.ts";
 import { prepareKit } from "./validate.ts";
 import type { PreparedKit } from "./validate.ts";
@@ -195,6 +195,19 @@ function writeShape(w: Writer, s: Shape): void {
           last = at;
           for (const v of a.dir) w.fine(v, 100000);
           for (const v of [a.width, a.left, a.right]) w.cm(v);
+          for (const lead of [a.inLeft ?? [], a.inRight ?? [], a.bay ?? []]) {
+            w.uint(lead.length);
+            let from = [at[0], at[2]];
+            for (const [x, z, dx, dz, wide] of lead) {
+              const to = [x, z].map((v) => Math.round(v * 10000));
+              to.forEach((v, i) => w.int(v - from[i]));
+              from = to;
+              w.fine(dx, 100000);
+              w.fine(dz, 100000);
+              w.cm(wide);
+            }
+          }
+          if (a.bay) w.cm(a.bayWidth ?? a.width);
         }
       }
       break;
@@ -255,7 +268,17 @@ function readShape(r: Reader, limits: Limits, format: number): Shape {
         if (head > 1) {
           join.arms = Array.from({ length: head >> 1 }, (): RoadArm => {
             for (let i = 0; i < 3; i++) last[i] += r.int();
-            return { at: [last[0] / 10000, last[1] / 10000, last[2] / 10000], dir: [r.int() / 100000, r.int() / 100000], width: r.cm(), left: r.cm(), right: r.cm() };
+            const arm: RoadArm = { at: [last[0] / 10000, last[1] / 10000, last[2] / 10000], dir: [r.int() / 100000, r.int() / 100000], width: r.cm(), left: r.cm(), right: r.cm() };
+            for (const name of ["inLeft", "inRight", "bay"] as const) {
+              const from = [last[0], last[2]];
+              const lead = Array.from({ length: r.uint(MAX_LEAD) }, (): [number, number, number, number, number] => {
+                for (let i = 0; i < 2; i++) from[i] += r.int();
+                return [from[0] / 10000, from[1] / 10000, r.int() / 100000, r.int() / 100000, r.cm()];
+              });
+              if (lead.length) arm[name] = lead;
+            }
+            if (arm.bay) arm.bayWidth = r.cm();
+            return arm;
           });
         }
         return join;

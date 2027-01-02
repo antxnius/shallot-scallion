@@ -52,6 +52,18 @@ export type RoadArm = {
   /** Width of the pavements, seen along `dir`. 0 for none. */
   left: number;
   right: number;
+  /**
+   * The way from there to where the corner on that side begins, if it begins further in. Cross-sections
+   * [x, z, direction x, direction z, width of the pavement], from the edge of the junction inwards.
+   */
+  inLeft?: [number, number, number, number, number][];
+  inRight?: [number, number, number, number, number][];
+  /**
+   * The next arm leaves the same side of a third road a bit further on: the stretch of that road between
+   * them as cross-sections in the direction of the next arm, and the width of its carriageway.
+   */
+  bay?: [number, number, number, number, number][];
+  bayWidth?: number;
 };
 
 /** A stretch of a road that belongs to a junction. Distances along the line, from the stretched start. */

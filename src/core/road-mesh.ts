@@ -527,7 +527,8 @@ class RoadBuilder {
     }
     const inside = this.corners(from, to);
     const clear = (s: number, way: 1 | -1): number => (way > 0 ? inside : [...inside].reverse()).reduce((v, c) => (v > c.from - 0.02 && v < c.to + 0.02 ? (way > 0 ? c.to + 0.02 : c.from - 0.02) : v), s);
-    const [s0, s1] = [clear(from + size(a), 1), clear(to - size(b), -1)];
+    // Only a round end moves on behind a corner. Without one the corner at the very edge belongs to the road.
+    const [s0, s1] = [size(a) > 0 ? clear(from + size(a), 1) : from, size(b) > 0 ? clear(to - size(b), -1) : to];
     const [u, v] = s1 > s0 + 0.05 ? [s0, s1] : [from, to];
     if (s1 <= s0 + 0.05) [a, b] = [a && "straight", b && "straight"];
     for (const [style, s, way] of [[a, u, 1], [b, v, -1]] as const) {
@@ -568,16 +569,17 @@ class RoadBuilder {
       }
       const a = closed ? line.wrap(j.from) : clamp(j.from, 0, total);
       let b = closed ? line.wrap(j.to) : clamp(j.to, 0, total);
-      if (closed && b < a) b += total;
+      // All the way round nothing of it is left.
+      if (closed && (b < a || j.to - j.from >= total - 1e-3)) b += total;
       if (b >= a) cuts.push({ a, b, openA: j.tight === true, openB: j.tight === true });
       if (j.tight) out.warn("road-tight", node, () => "two roads meet at too sharp an angle or too close to each other, this one gives way");
       if (!j.arms || j.arms.length < 2) continue;
       const mouths = j.arms.map((m): Mouth => {
         const l = hypot2(m.dir[0], m.dir[1]);
-        return { x: m.at[0], y: m.at[1], z: m.at[2], dx: m.dir[0] / l, dz: m.dir[1] / l, half: m.width / 2, left: m.left, right: m.right };
+        return { x: m.at[0], y: m.at[1], z: m.at[2], dx: m.dir[0] / l, dz: m.dir[1] / l, half: m.width / 2, left: m.left, right: m.right, inLeft: m.inLeft, inRight: m.inRight, bay: m.bay, bayHalf: (m.bayWidth ?? m.width) / 2 };
       });
       // Corners are made of steps of a fixed length, so work grows with the distance.
-      if (!out.charge(node, mouths.reduce((sum, m) => sum + hypot2(m.x - mouths[0].x, m.z - mouths[0].z), 0) * 40)) return;
+      if (!out.charge(node, mouths.reduce((sum, m) => sum + [m, ...[m.inLeft, m.inRight, m.bay].flatMap((l) => (l ?? []).map(([x, z]) => ({ x, z })))].reduce((v, p) => v + hypot2(p.x - m.x, p.z - m.z), 0) + hypot2(m.x - mouths[0].x, m.z - mouths[0].z), 0) * 40)) return;
       const gaps = gapsOf(mouths, angleOf);
       this.patch(mouths, edgesOf(mouths, gaps));
     }

@@ -22,6 +22,8 @@ export function toAngle(degrees: number): number {
 const fine = (v: number, digits: number): number => Math.round(v * digits) / digits || 0;
 /** Most roads that meet in one junction. */
 export const MAX_ARMS = 8;
+/** Most cross-sections from the edge of a junction to one of its corners. */
+export const MAX_LEAD = 24;
 const MAX_BEND = 500;
 const MAX_ROAD = 100;
 
@@ -40,16 +42,26 @@ export function validateShape(value: unknown, options?: Partial<Limits>): Result
   const points = (v: unknown, path: string, min: number, max: number): Vec3[] => (c.list(v, path, min, max) ?? []).map((p, i) => point(p, `${path}[${i}]`));
   // The direction is only rounded here. Made to length 1 and rounded again it would change with every check.
   const arm = (value: unknown, path: string): RoadArm | null => {
-    const g = c.fields(value, path, ["at", "dir", "width", "left", "right"]);
+    const g = c.fields(value, path, ["at", "dir", "width", "left", "right", "inLeft", "inRight", "bay", "bayWidth"]);
     if (!g) return null;
     const dir = c.vector(g.dir, `${path}.dir`, 2, -1, 1).map((v) => fine(v, 100000)) as [number, number];
     if (Math.abs(dir[0]) + Math.abs(dir[1]) < 0.5) c.fail(`${path}.dir`, "must have the length 1");
+    const lead = (v: unknown, name: string): [number, number, number, number, number][] =>
+      Array.from(c.list(v, `${path}.${name}`, 1, MAX_LEAD) ?? [], (o, i) => {
+        const [x, z, dx, dz, w] = c.vector(o, `${path}.${name}[${i}]`, 5, -MAX_COORDINATE, MAX_COORDINATE);
+        if (!(Math.abs(dx) + Math.abs(dz) > 0.5 && Math.abs(dx) <= 1 && Math.abs(dz) <= 1)) c.fail(`${path}.${name}[${i}]`, "the direction must have the length 1");
+        return [fine(x, 10000), fine(z, 10000), fine(dx, 100000), fine(dz, 100000), toCentimetres(Math.min(MAX_ROAD, Math.max(0, w)))];
+      });
+    const [inLeft, inRight, bay] = (["inLeft", "inRight", "bay"] as const).map((name) => (g[name] === undefined ? null : lead(g[name], name)));
     return {
       at: c.vector(g.at, `${path}.at`, 3, -MAX_COORDINATE, MAX_COORDINATE).map((v) => fine(v, 10000)) as Vec3,
       dir,
       width: cm(g.width, `${path}.width`, 0.1, MAX_ROAD),
       left: cm(g.left, `${path}.left`, 0, MAX_ROAD),
       right: cm(g.right, `${path}.right`, 0, MAX_ROAD),
+      ...(inLeft?.length ? { inLeft } : {}),
+      ...(inRight?.length ? { inRight } : {}),
+      ...(bay?.length ? { bay, bayWidth: cm(g.bayWidth, `${path}.bayWidth`, 0.1, MAX_ROAD) } : {}),
     };
   };
   const extent = (pts: Vec3[], path: string): void => {
