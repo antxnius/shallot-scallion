@@ -11,7 +11,7 @@ export type Load = { pieces: number; triangles: number; vertices: number; draws:
  * No more structures are built once one of these is reached, so that a strange file cannot exhaust
  * the graphics card. A link of a few thousand characters can ask for a hundred times as much.
  */
-export const MAX_LOAD: Readonly<Load> = { pieces: 250_000, triangles: 8_000_000, vertices: 3_000_000, draws: 10_000 };
+export const MAX_LOAD: Readonly<Load> = { pieces: 600_000, triangles: 14_000_000, vertices: 6_000_000, draws: 200_000 };
 
 const KEYS = Object.keys(MAX_LOAD) as (keyof Load)[];
 
