@@ -22,6 +22,8 @@ import { store } from "./store.ts";
 import { footprint, groundBelow, houseGround, onGround, terrainOf } from "./terrain.ts";
 
 const GROUND = 480;
+/** Flat ground goes on beyond that and fades into the haze, so that no edge of it can be seen. */
+const HORIZON = 1480;
 /** Milliseconds to build at once: when something changes, and in every frame while a project is built. */
 const SLICE_NOW = 60;
 const SLICE_FRAME = 30;
@@ -114,6 +116,7 @@ export class View {
   private readonly marker: THREE.Mesh;
   private ground: THREE.Mesh | null = null;
   private readonly grid = { value: 0 };
+  private readonly haze = { value: 0 };
   private readonly gridSize = { value: 0.5 };
   private draft: { layout: Layout; kit: Kit } | null = null;
   private terrainKind = "";
@@ -360,17 +363,20 @@ export class View {
     this.terrain = this.scenery.terrain = terrainOf(kind);
     this.ground?.geometry.dispose();
     const cells = kind === "hills" ? GROUND : 1;
-    const g = new THREE.PlaneGeometry(GROUND * 2, GROUND * 2, cells * (kind === "hills" ? 2 : 1), cells * (kind === "hills" ? 2 : 1)).rotateX(-Math.PI / 2);
+    const wide = kind === "hills" ? GROUND : HORIZON;
+    this.haze.value = kind === "hills" ? 0 : 1;
+    const g = new THREE.PlaneGeometry(wide * 2, wide * 2, cells * (kind === "hills" ? 2 : 1), cells * (kind === "hills" ? 2 : 1)).rotateX(-Math.PI / 2);
     const p = g.getAttribute("position");
     if (kind === "hills") {
       for (let i = 0; i < p.count; i++) p.setY(i, this.terrain.height(p.getX(i), p.getZ(i)));
       g.computeVertexNormals();
     }
     if (!this.ground) {
-      const m = new THREE.MeshStandardMaterial({ roughness: 1, color: 0x66703f, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
+      const m = new THREE.MeshStandardMaterial({ roughness: 1, color: 0x66703f, transparent: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
       m.onBeforeCompile = (shader) => {
         shader.uniforms.gridOn = this.grid;
         shader.uniforms.gridSize = this.gridSize;
+        shader.uniforms.haze = this.haze;
         shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vGround;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = position;");
         shader.fragmentShader = shader.fragmentShader
           .replace(
@@ -379,6 +385,7 @@ export class View {
             varying vec3 vGround;
             uniform float gridOn;
             uniform float gridSize;
+            uniform float haze;
             float hash21(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
             float patches(vec2 p) {
               vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -396,11 +403,15 @@ export class View {
             `#include <color_fragment>
             float tone = patches(vGround.xz * 0.16) * 0.55 + patches(vGround.xz * 0.9) * 0.3 + patches(floor(vGround.xz * 9.0) * 0.7) * 0.15;
             diffuseColor.rgb *= mix(0.78, 1.16, tone);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.8), gridOn * (gridLine(vGround.xz, gridSize) * 0.1 + gridLine(vGround.xz, 5.0) * 0.12));`,
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.8), gridOn * (gridLine(vGround.xz, gridSize) * 0.1 + gridLine(vGround.xz, 5.0) * 0.12));
+            diffuseColor.a = 1.0 - haze * smoothstep(620.0, 1380.0, length(vViewPosition));
+            if (diffuseColor.a < 0.02) discard;`,
           );
       };
       this.ground = new THREE.Mesh(g, m);
       this.ground.receiveShadow = true;
+      // See-through only far away: it is drawn before paths and glass.
+      this.ground.renderOrder = -1;
       this.scene.add(this.ground);
     } else this.ground.geometry = g;
     this.redraw(true);
