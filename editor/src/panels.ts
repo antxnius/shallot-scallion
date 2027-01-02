@@ -4,7 +4,7 @@
 // The panels beside the view: gallery of kits, settings of the selection, layers and materials.
 
 import { addCost, cost, defaultParams, emptyCost } from "../../src/index.ts";
-import type { Cost, FaceOpening, Kit, LineOpening, Param, Params, ParamValue, Shape, ShapeType, Vec3 } from "../../src/index.ts";
+import type { Cost, FaceOpening, Kit, LineOpening, LineShape, Param, Params, ParamValue, Shape, ShapeType, Vec3 } from "../../src/index.ts";
 import { isMaterial, materials as palette } from "../../src/parts/index.ts";
 import { usesHeights } from "../../src/project/index.ts";
 import { hasMesh, meshName, style } from "./look.ts";
@@ -14,9 +14,11 @@ import { language, loc, number, t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { allKits, findKit, isBuiltin, newId, newSeed, ready } from "./project.ts";
 import type { Item } from "./project.ts";
+import { asRoad, bendAt, besideRoad, canBecomeRoad, endOf, idle, isRoad, NEW_BEND, swapEnds, withBend } from "./roads.ts";
 import { lineLength, measureOf, mirrorShape, moveShape, reverseShape } from "./shapes.ts";
 import { store } from "./store.ts";
 import { thumbnail } from "./thumbs.ts";
+import { setShape } from "./tools.ts";
 import type { OpeningKind, Tools } from "./tools.ts";
 import type { View } from "./view.ts";
 import { explain } from "./warnings.ts";
@@ -45,7 +47,7 @@ export const itemName = (item: Item): string => item.name || kitName(findKit(sto
 export function duplicate(): void {
   const item = store.item;
   if (!item) return;
-  const [dx, dz] = item.shape.type === "spot" ? [Math.max(1, Math.ceil(item.shape.size[0])), 0] : [1, 1];
+  const [dx, dz] = item.shape.type === "spot" ? [Math.max(1, Math.ceil(item.shape.size[0])), 0] : besideRoad(store.project, item);
   const copy: Item = { ...item, id: newId(), shape: moveShape(item.shape, dx, dz), seed: keepSeed ? item.seed : newSeed() };
   if (!store.update((p) => ({ ...p, items: [...p.items, copy] }))) return;
   store.selected = copy.id;
@@ -57,7 +59,15 @@ let keepSeed = false;
 
 export function changeShape(change: (s: Shape) => Shape, key = ""): void {
   const item = store.item;
-  if (item) store.changeItem(item.id, (i) => ({ ...i, shape: change(i.shape) }), key);
+  if (item) setShape(item.id, change(item.shape), key);
+}
+
+/** A mirrored or reversed road keeps the look of its ends at their places. */
+export function turnRound(change: (s: Shape) => Shape): void {
+  const item = store.item;
+  if (!item) return;
+  const road = isRoad(findKit(store.project, item.kit));
+  store.changeItem(item.id, (i) => ({ ...i, shape: change(i.shape), params: road ? swapEnds(i.params) : i.params }));
 }
 
 export function newVariant(tools: Tools): void {
@@ -224,14 +234,21 @@ class Form {
     return h("div", { class: "field" }, h("span", { class: "label", text: label }), group);
   }
 
-  params(kit: Kit, get: () => Params, set: (name: string, v: ParamValue) => void): HTMLElement[] {
+  /** `hide` tells for each setting whether it does nothing for now. */
+  params(kit: Kit, get: () => Params, set: (name: string, v: ParamValue) => void, hide: (name: string) => boolean = () => false): HTMLElement[] {
     const control = ([name, p]: [string, Param]): HTMLElement => {
       const label = loc(p.label, capital(name));
       if (p.type === "boolean") return this.toggle(label, () => get()[name] === true, (v) => set(name, v));
       if (p.type === "choice") return this.choice(label, p.options.map((o) => ({ value: o.value, label: loc(o.label, capital(o.value)) })), () => String(get()[name]), (v) => set(name, v));
       return this.range({ label, unit: p.unit, min: p.min, max: p.max, step: p.step ?? (p.type === "integer" ? 1 : 0.01), get: () => Number(get()[name]), set: (v) => set(name, v) });
     };
-    return Object.entries(kit.params ?? {}).map(control);
+    return Object.entries(kit.params ?? {}).map((entry) => {
+      const el = control(entry);
+      const sync = (): void => void (el.hidden = hide(entry[0]));
+      sync();
+      this.syncs.push(sync);
+      return el;
+    });
   }
 }
 
@@ -258,7 +275,7 @@ export class Inspector {
     const kit = m.type === "draw" ? m.kit : item ? findKit(store.project, item.kit) : undefined;
     const shape = m.type === "draw" ? undefined : item?.shape;
     const openings = shape && "openings" in shape ? (shape.openings?.length ?? 0) : 0;
-    const key = JSON.stringify([language(), style.state, m.type === "draw", m.type === "opening" && m.kind, m.type === "hole", kit && ready(kit).hash, kit?.name, item?.id, store.focus, openings, shape?.type === "area" && shape.holes?.length, shape && "points" in shape && shape.points.length]);
+    const key = JSON.stringify([language(), style.state, m.type === "draw", m.type === "opening" && m.kind, m.type === "hole", kit && ready(kit).hash, kit?.name, item?.id, store.focus, openings, shape?.type === "line" && isRoad(kit) && store.focus?.kind === "point" && [Math.floor((bendAt(shape, store.focus.index)?.most ?? -1) * 2), shape.closed], shape?.type === "area" && shape.holes?.length, shape && "points" in shape && shape.points.length]);
     if (key !== this.key) {
       this.key = key;
       const label = (document.activeElement as HTMLElement | null)?.closest("#tab-adjust") ? document.activeElement?.getAttribute("aria-label") : null;
@@ -285,7 +302,7 @@ export class Inspector {
       this.tools.refresh();
       store.notify();
     };
-    const controls = this.form.params(kit, now, set);
+    const controls = this.form.params(kit, now, set, (name) => idle(kit, now(), name));
     return [
       h("header", { class: "kit-head" }, h("h2", { text: kitName(kit) }), kit.description && h("p", { text: loc(kit.description) })),
       h("section", {}, h("h3", { text: t("before") }), h("p", { class: "hint", text: t("beforeText") }), ...controls, button(t("variant"), { class: "wide", onclick: () => newVariant(this.tools) }, "dice")),
@@ -297,7 +314,8 @@ export class Inspector {
     const f = this.form;
     const { shape } = item;
     const now = (): Item => store.item ?? item;
-    const params = f.params(kit, () => ready(kit) && { ...defaultParams(ready(kit).kit), ...now().params }, (name, v) => store.changeItem(item.id, (i) => ({ ...i, params: { ...i.params, [name]: v } }), `param ${name}`));
+    const road = isRoad(kit);
+    const params = f.params(kit, () => ready(kit) && { ...defaultParams(ready(kit).kit), ...now().params }, (name, v) => store.changeItem(item.id, (i) => ({ ...i, params: { ...i.params, [name]: v } }), `param ${name}`), (name) => idle(kit, now().params, name) || (road && this.unused(now(), name)));
     const name = h("input", { type: "text", class: "name", maxlength: 80, "aria-label": t("name"), placeholder: kitName(kit), oninput: () => store.changeItem(item.id, (i) => ({ ...i, name: name.value.trim() || undefined }), "name") });
     const syncName = (): void => {
       if (document.activeElement !== name) name.value = now().name ?? "";
@@ -312,12 +330,14 @@ export class Inspector {
         "div",
         { class: "actions" },
         button(t("duplicate"), { onclick: duplicate }, "copy"),
-        button(t("mirror"), { onclick: () => changeShape(mirrorShape) }, "mirror"),
-        shape.type === "area" ? null : button(t("flip"), { onclick: () => changeShape(reverseShape) }, "flip"),
+        button(t("mirror"), { onclick: () => turnRound(mirrorShape) }, "mirror"),
+        shape.type === "area" ? null : button(t("flip"), { onclick: () => turnRound(reverseShape) }, "flip"),
         button(t("delete"), { class: "danger", onclick: () => { store.focus = null; this.tools.remove(); } }, "trash"),
       ),
+      ...(road ? [h("section", {}, button(t("anotherRoad"), { class: "wide", onclick: () => this.tools.draw(kit, now().params) }, "plus"))] : []),
+      ...(canBecomeRoad(kit) ? [h("section", {}, button(t("becomeRoad"), { class: "wide", onclick: () => this.becomeRoad(item.id) }), h("p", { class: "hint", text: t("becomeRoadHint") }))] : []),
       ...this.detail(item),
-      ...this.openings(item),
+      ...(road && !(shape.type === "line" && shape.openings?.length) ? [] : this.openings(item)),
       h(
         "section",
         {},
@@ -331,6 +351,49 @@ export class Inspector {
       ...missing.slice(0, 3).map((p) => h("p", { class: "hint", text: t(style.state === "loading" ? "loadingMesh" : "missingMesh", { name: p.mesh }) })),
       h("div", { class: "panel-end" }, button(t("editKit"), { class: "quiet wide", onclick: () => this.onEditKit(kit) }, "hammer")),
     ];
+  }
+
+  private becomeRoad(id: string): void {
+    const kit = findKit(store.project, "town-road");
+    if (!kit) return;
+    store.focus = null;
+    store.changeItem(id, (i) => asRoad(i, kit));
+  }
+
+  /** The look of an end that is joined or that a closed road does not have. */
+  private unused(item: Item, name: string): boolean {
+    if (name !== "start" && name !== "end") return false;
+    return (item.shape.type === "line" && item.shape.closed === true) || this.view.joinedEnds(item.id)[name === "start" ? 0 : 1];
+  }
+
+  /** How round the road is at the chosen point, or how it ends there. */
+  private roadPoint(item: Item, kit: Kit, index: number): (HTMLElement | null)[] {
+    const f = this.form;
+    const now = (): Item => store.item ?? item;
+    const end = endOf(item.shape, index);
+    if (end) {
+      const p = kit.params?.[end];
+      const note = h("p", { class: "hint", text: t("joinedEnd") });
+      const look = p?.type === "choice" ? f.choice(loc(p.label), p.options.map((o) => ({ value: o.value, label: loc(o.label) })), () => String(now().params[end]), (v) => store.changeItem(item.id, (i) => ({ ...i, params: { ...i.params, [end]: v } }), `param ${end}`)) : null;
+      const sync = (): void => {
+        const joined = this.unused(now(), end);
+        note.hidden = !joined;
+        if (look) look.hidden = joined;
+      };
+      sync();
+      f.syncs.push(sync);
+      return [look, note];
+    }
+    const line = (): LineShape => now().shape as LineShape;
+    const wanted = (): number => line().bends?.[index] ?? 0;
+    const bend = bendAt(line(), index);
+    if (!bend) return [h("p", { class: "hint", text: t("noBend") })];
+    const set = (v: number): void => changeShape((s) => (s.type === "line" ? withBend(s, index, v) : s), "bend");
+    const slider = f.range({ label: t("radius"), unit: "m", min: 1, max: Math.max(2, Math.floor(bend.most * 2) / 2), step: 0.5, get: () => Math.round((bendAt(line(), index)?.radius ?? 0) * 2) / 2, set, hint: t("radiusHint") });
+    const sync = (): void => void (slider.hidden = wanted() === 0);
+    sync();
+    f.syncs.push(sync);
+    return [f.choice(t("corner"), [{ value: "round", label: t("round") }, { value: "sharp", label: t("sharp") }], () => (wanted() > 0 ? "round" : "sharp"), (v) => set(v === "sharp" ? 0 : wanted() || NEW_BEND)), slider];
   }
 
   /** The chosen point, if any. */
@@ -351,6 +414,7 @@ export class Inspector {
         { class: "chosen" },
         h("h3", { text: t("point", { n: index + 1 }) }),
         kit && usesHeights(kit) ? this.form.range({ label: t("pointHeight"), unit: "m", min: -5, max: 10, step: 0.05, get: () => at()[1], set: setY }) : null,
+        ...(kit && isRoad(kit) && shape.type === "line" ? this.roadPoint(item, kit, index) : []),
         button(t("deletePoint"), { class: "wide", onclick: () => this.tools.remove() }, "trash"),
       ),
     ];
@@ -428,7 +492,10 @@ export class Inspector {
     if (shape.type === "line") {
       controls.push(info);
       if (shape.points.length > 2) controls.push(f.toggle(t("closed"), () => (now() as typeof shape).closed === true, (v) => changeShape((s) => (s.type === "line" ? { ...s, closed: v } : s))));
-      controls.push(f.toggle(t("smooth"), () => (now() as typeof shape).smooth === true, (v) => changeShape((s) => (s.type === "line" ? { ...s, smooth: v } : s))));
+      if (isRoad(kit)) {
+        const all = (label: Key, radius: number): HTMLElement => button(t(label), { onclick: () => changeShape((s) => (s.type === "line" ? { ...withBend(s, "all", radius), smooth: false } : s)) });
+        if (shape.points.length > 2) controls.push(h("div", { class: "field" }, h("span", { class: "label", text: t("bends") }), h("div", { class: "actions" }, all("allRound", NEW_BEND), all("allSharp", 0))));
+      } else controls.push(f.toggle(t("smooth"), () => (now() as typeof shape).smooth === true, (v) => changeShape((s) => (s.type === "line" ? { ...s, smooth: v, bends: undefined } : s))));
     } else if (shape.type === "area") controls.push(info);
     else if (shape.type === "face") {
       const face = (): typeof shape => now() as typeof shape;

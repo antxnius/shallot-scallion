@@ -101,7 +101,8 @@ A road is a line with `bends` and a kit with a `road` node. Roads join each othe
   road, and gives each road the stretches that belong to junctions (`joins`), plus a little more length (`stretch`) if
   it would end inside one. The widest road, of those the one going through, builds the junction in its own surface.
 - After that every road is built alone again, so Collection, network and share code stay as they are. Junctions are
-  derived: a project file never holds them, and joinRoads() always starts afresh. Call it again after every change.
+  derived: a project file never holds them, and joinRoads() always starts afresh. Call it again after every change,
+  with the terrain of the Collection. Without one the drawn heights count and a road may pass above another.
 - The core builds from these numbers only (road.ts: shapes seen from above, used by both sides; road-mesh.ts: surfaces).
   Roads and junctions share the points where they meet, so there are no gaps on hills.
 - Where no clean junction is possible the weaker road stops in front of the other one (`road-tight`). Two roads never
@@ -153,6 +154,8 @@ and builds for the browser do not contain them.
   camera for every picture, like the walk, stops the gliding first.
 - A roof over a closed rectangle of four walls takes its size, direction and height from them (roof.ts). The innermost house pointed at counts;
   plain ground in a yard with houses in it is no house.
+- Roads (editor/src/roads.ts): RoadNet joins all visible ones after each change, also with the one being drawn. Ends dock to
+  the middle or the end of another road, and follow() takes side roads along in the same undo step.
 - Fewer pixels only while something moves and only if it helps (graphics.ts).
 
 ## Built-in kits (about 24)

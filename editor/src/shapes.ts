@@ -72,10 +72,13 @@ export function turnShape(shape: Shape, degrees: number): Shape {
 export function reverseShape(shape: Shape): Shape {
   if (shape.type === "line") {
     const total = lineLength(shape);
-    const points = [...shape.points].reverse();
-    // A closed line keeps its first point, so that distances still start there.
-    if (shape.closed) points.unshift(points.pop()!);
-    return { ...shape, points, ...(shape.openings ? { openings: shape.openings.map((o) => ({ ...o, at: cm(Math.max(0, total - o.at)) })) } : {}) };
+    const turned = <T>(list: readonly T[]): T[] => {
+      const out = [...list].reverse();
+      // A closed line keeps its first point, so that distances still start there.
+      if (shape.closed) out.unshift(out.pop()!);
+      return out;
+    };
+    return { ...shape, points: turned(shape.points), ...(shape.bends ? { bends: turned(shape.bends) } : {}), ...(shape.openings ? { openings: shape.openings.map((o) => ({ ...o, at: cm(Math.max(0, total - o.at)) })) } : {}) };
   }
   if (shape.type === "face") {
     const [x, z] = faceEnd(shape);
@@ -105,7 +108,7 @@ export function mirrorShape(shape: Shape): Shape {
 }
 
 export function lineLength(shape: LineShape): number {
-  return buildCurve(shape.points, shape.closed === true, shape.smooth === true)?.total ?? 0;
+  return buildCurve(shape.points, shape.closed === true, shape.smooth === true, shape.bends)?.total ?? 0;
 }
 
 /** Length of a line or wall, area of a floor, in words for the user. */
@@ -150,6 +153,8 @@ export function insideArea(shape: AreaShape, x: number, z: number): boolean {
 /** A shape that shows a kit well: for the gallery, the workshop and the "place it for me" button. */
 export function sampleShape(kit: Kit, x = 0, z = 0, small = false): Shape {
   const [l, height, w] = kit.defaultSize ?? [small ? 3.6 : 4, 2.4, small ? 2.6 : 3];
+  // Long enough for a soft bend and some of the dashes.
+  if (kit.shape === "line" && ready(kit).road) return { type: "line", points: small ? [[x - 11, 0, z + 2], [x + 3, 0, z + 2], [x + 10, 0, z - 8]] : [[x - 14, 0, z + 2], [x + 4, 0, z + 2], [x + 14, 0, z - 10]], bends: [12, 12, 12] };
   if (kit.shape === "line") return { type: "line", points: small ? [[x - 2.5, 0, z + 0.4], [x + 0.8, 0, z + 0.4], [x + 2.4, 0, z - 1.4]] : [[x - 4, 0, z], [x + 4, 0, z]] };
   if (kit.shape === "area") return { type: "area", points: rectangle([x - 2.5, 0, z - 2], [x + 2.5, 0, z + 2]) };
   if (kit.shape === "face") return { type: "face", origin: [cm(x - l / 2), 0, z], angle: 0, length: l, height };

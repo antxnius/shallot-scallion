@@ -6,6 +6,7 @@
 import { fromShareCode, matchKit, toShareCode, createPlacement } from "../../src/index.ts";
 import { resolveParams } from "../../src/index.ts";
 import type { Kit } from "../../src/index.ts";
+import { withoutJoins } from "../../src/project/index.ts";
 import { demoProject } from "./demo.ts";
 import { button, commitField, h, icon, iconButton, mark } from "./dom.ts";
 import type { IconName } from "./dom.ts";
@@ -15,7 +16,7 @@ import type { Format } from "./exporting.ts";
 import { language, number, setLanguage, t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { chooseLook, loadModels, style } from "./look.ts";
-import { changeShape, Costs, duplicate, Gallery, Inspector, itemName, kitName, Layers, newVariant } from "./panels.ts";
+import { changeShape, Costs, duplicate, Gallery, Inspector, itemName, kitName, Layers, newVariant, turnRound } from "./panels.ts";
 import { emptyProject, findKit, fragmentIn, fromFile, fromFragment, isBuiltin, makeItem, MAX_FILE, MAX_ITEMS, projectText, ready, toFragment } from "./project.ts";
 import type { Loaded, Project } from "./project.ts";
 import { mirrorShape, moveShape } from "./shapes.ts";
@@ -544,7 +545,7 @@ class Editor {
       h(
         "div",
         { class: "help-body" },
-        h("section", {}, h("h3", { text: t("helpStart") }), h("p", { text: t("helpStart1") }), h("p", { text: t("helpStart2") }), h("p", { text: t("helpStart3") }), h("p", { class: "hint", text: t("helpHistory") })),
+        h("section", {}, h("h3", { text: t("helpStart") }), h("p", { text: t("helpStart1") }), h("p", { text: t("helpStart2") }), h("p", { text: t("helpStart3") }), h("p", { text: t("helpStart4") }), h("p", { class: "hint", text: t("helpHistory") })),
         h("section", {}, h("h3", { text: t("helpMouse") }), h("dl", { class: "ways" }, plain("kTurnView", "kTurnViewDo"), plain("kPan", "kPanDo"), plain("kZoom", "kZoomDo"), plain("kTouch", "kTouchDo"))),
         h(
           "section",
@@ -744,7 +745,7 @@ class Editor {
     if (kit.shape !== placement.shape.type) return fail(t("badCode"));
     if (store.project.items.length >= MAX_ITEMS) return fail(t("tooMany", { n: MAX_ITEMS }));
     this.tools.select();
-    const item = makeItem(kit, placement.shape, placement.seed, resolveParams(ready(kit).kit, placement.params).params);
+    const item = makeItem(kit, withoutJoins(placement.shape), placement.seed, resolveParams(ready(kit).kit, placement.params).params);
     if (!store.update((p) => ({ ...p, items: [...p.items, item] }))) return false;
     store.select(item.id);
     this.view.sync(store.project);
@@ -807,7 +808,7 @@ class Editor {
         Backspace: () => (this.tools.mode.type === "draw" ? this.tools.back() : this.tools.remove()),
         Delete: () => this.tools.remove(),
         r: () => this.tools.turn(e.shiftKey ? -15 : 15),
-        m: () => changeShape(mirrorShape),
+        m: () => turnRound(mirrorShape),
         n: () => newVariant(this.tools),
         f: () => this.view.frame(store.selected),
         t: () => this.toggleTop(),

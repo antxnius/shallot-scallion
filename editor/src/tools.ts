@@ -4,14 +4,15 @@
 // What the pointer does in the 3D view: drawing, selecting, moving points, openings and the camera.
 
 import * as THREE from "three";
-import { buildCurve, sampleCurve } from "../../src/core/curve.ts";
+import { sampleCurve } from "../../src/core/curve.ts";
 import { defaultParams } from "../../src/index.ts";
 import type { AreaShape, FaceOpening, FaceShape, Kit, LineOpening, LineShape, Params, Shape, SpotShape, Vec3 } from "../../src/index.ts";
 import { wheelZoom } from "./camera.ts";
 import { t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { findKit, makeItem, MAX_ITEMS, newSeed, ready } from "./project.ts";
-import type { Item } from "./project.ts";
+import type { Item, Project } from "./project.ts";
+import { curveOf, dock, endOf, follow, isRoad, nextParams, roadShape, withPoint, withoutPoint } from "./roads.ts";
 import { findHouses, houseOver, houseSeen, isRoof, roofFor, roofParams } from "./roof.ts";
 import type { House } from "./roof.ts";
 import { angleOf, distance, insideArea, measureOf, moveShape, nearestOn, rectangle, roomBeside, sampleShape, turnShape, wallBetween } from "./shapes.ts";
@@ -32,6 +33,8 @@ export type Mode =
 const SELECT: Mode = { type: "select" };
 const BLUE = 0x9fd0ea;
 const YELLOW = 0xf2c25c;
+/** The drawn points of a road, which runs past them in bends. */
+const PALE = 0x8fa3ad;
 const cm = (v: number): number => Math.round(v * 100) / 100 || 0;
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
@@ -46,7 +49,16 @@ type Press = {
   handle?: Handle;
   item?: Item;
   start?: Vec3 | null;
+  /** The project when it began, and the roads that have come along since. */
+  before?: Project;
+  along?: Set<string>;
 };
+
+/** Give a structure a new shape. Ends of roads that lie on it come along, in the same undo step. */
+export function setShape(id: string, next: Shape, key = ""): boolean {
+  const shapes = follow(store.project, id, next);
+  return store.update((p) => ({ ...p, items: p.items.map((i) => (shapes.has(i.id) ? { ...i, shape: shapes.get(i.id)! } : i)) }), key && `${id}:${key}`);
+}
 
 export class Tools {
   mode: Mode = SELECT;
@@ -62,6 +74,10 @@ export class Tools {
   private cursor: Vec3 | null = null;
   private pending: { x: number; y: number } | null = null;
   private free = false;
+  /** The pointer is on another road, which the one being drawn will join. */
+  private docked = false;
+  /** Settings of the last road, for the next one. */
+  private lastRoad: Params | null = null;
   /** The house the drawn roof sits on, and by how many quarters it is turned there. */
   private house: House | null = null;
   private quarter = 0;
@@ -112,11 +128,11 @@ export class Tools {
     if (this.mode.type !== "select") this.setMode(SELECT);
   }
 
-  draw(kit: Kit): void {
+  draw(kit: Kit, like: Params | null = this.lastRoad): void {
     store.select(null);
     this.cursor = null;
     this.quarter = 0;
-    this.setMode({ type: "draw", kit, params: defaultParams(ready(kit).kit), seed: newSeed(), points: [], how: "rectangle", angle: 0 });
+    this.setMode({ type: "draw", kit, params: isRoad(kit) ? nextParams(kit, like) : defaultParams(ready(kit).kit), seed: newSeed(), points: [], how: "rectangle", angle: 0 });
   }
 
   opening(kind: OpeningKind): void {
@@ -171,7 +187,8 @@ export class Tools {
     const m = this.mode;
     if (m.type !== "draw") return;
     if (this.canFinish) {
-      if (m.kit.shape === "line") this.add({ type: "line", points: m.points, ...(closed ? { closed: true } : {}) });
+      if (isRoad(m.kit)) this.add(roadShape(m.points, closed));
+      else if (m.kit.shape === "line") this.add({ type: "line", points: m.points, ...(closed ? { closed: true } : {}) });
       else this.add({ type: "area", points: m.points });
     } else if (!m.points.length || m.kit.shape === "face") this.select();
     else this.onMessage("needMorePoints");
@@ -187,6 +204,7 @@ export class Tools {
     const item = makeItem(m.kit, shape, m.seed, params ?? m.params);
     if (!store.update((p) => ({ ...p, items: [...p.items, item] }))) return;
     store.selected = item.id;
+    if (isRoad(m.kit)) this.lastRoad = item.params;
     // A house gets one roof, so a second click must not put another one into it.
     if (this.house) this.setMode(SELECT);
     else if (shape.type === "spot") {
@@ -264,7 +282,10 @@ export class Tools {
     for (const item of store.project.items) {
       if (item.hidden || item.id === except) continue;
       const s = item.shape;
-      if (s.type === "line" || s.type === "area") for (const p of s.points) out.push([p[0], p[2]]);
+      // The corners of a road do not even lie on it.
+      if (s.type === "line" && s.bends) {
+        if (!s.closed) for (const p of [s.points[0], s.points[s.points.length - 1]]) out.push([p[0], p[2]]);
+      } else if (s.type === "line" || s.type === "area") for (const p of s.points) out.push([p[0], p[2]]);
       else for (const p of footprint(s)) out.push([p[0], p[2]]);
       if (out.length > 4000) break;
     }
@@ -272,15 +293,16 @@ export class Tools {
   }
 
   /** Bring a place on the ground to the nearest end, angle or grid point. Alt switches this off. */
-  private snap(p: Vec3, from: Vec3 | null, except: string | null = null, own: Vec3[] = []): Vec3 {
+  private snap(p: Vec3, from: Vec3 | null, except: string | null = null, own: Vec3[] = [], road: "end" | "middle" | null = null): Vec3 {
     const { snap } = store.settings;
     this.view.setMarker(null);
+    this.docked = false;
     if (this.free) return [cm(p[0]), 0, cm(p[2])];
     const reach = clamp(this.view.pixel(new THREE.Vector3(p[0], this.view.terrain.height(p[0], p[2]), p[2])) * 14, 0.1, 1.5);
     if (snap.ends || own.length) {
       let best: [number, number] | null = null;
       let near = reach;
-      for (const q of snap.ends ? this.snapPoints(except) : []) {
+      for (const q of snap.ends && !road ? this.snapPoints(except) : []) {
         const d = distance(p[0], p[2], q[0], q[1]);
         if (d < near) {
           near = d;
@@ -289,6 +311,8 @@ export class Tools {
       }
       // The first point went to the grid itself, so clicking the same spot again must find it.
       if (!best && snap.grid) near = Math.max(reach, snap.gridSize * 0.72);
+      // Roads are wide, and a last piece of a few steps would only be a crooked end.
+      if (road) near = Math.max(near, 1.5);
       for (const o of own) {
         const d = distance(p[0], p[2], o[0], o[2]);
         if (d < near) {
@@ -301,6 +325,17 @@ export class Tools {
         return [cm(best[0]), 0, cm(best[1])];
       }
     }
+    const even = this.even(p, from);
+    const to = road === "end" && snap.ends ? dock(store.project, p, even, reach, except) : null;
+    if (!to) return even;
+    this.docked = true;
+    this.view.setMarker(to.x, to.z);
+    return [to.x, 0, to.z];
+  }
+
+  /** The nearest place on the grid or at an even angle. */
+  private even(p: Vec3, from: Vec3 | null): Vec3 {
+    const { snap } = store.settings;
     const grid = (v: number): number => (snap.grid ? Math.round(v / snap.gridSize) * snap.gridSize : v);
     if (snap.angle && from) {
       const l = distance(from[0], from[2], p[0], p[2]);
@@ -352,11 +387,11 @@ export class Tools {
     } else {
       const handle = this.view.handleAt(e.clientX, e.clientY, touch ? 30 : 16);
       const item = store.item ?? undefined;
-      if (handle && item) this.press = { ...base, action: "handle", handle, item };
+      if (handle && item) this.press = { ...base, action: "handle", handle, item, before: store.project };
       else {
         const hit = item ? this.view.pick(e.clientX, e.clientY) : null;
         const start = this.view.groundAt(e.clientX, e.clientY);
-        this.press = item && hit === item.id && start ? { ...base, action: "move", item, start } : { ...base, action: "camera" };
+        this.press = item && hit === item.id && start ? { ...base, action: "move", item, start, before: store.project } : { ...base, action: "camera" };
       }
     }
   }
@@ -504,7 +539,7 @@ export class Tools {
     }
     const from = m.kit.shape === "line" || m.kit.shape === "face" || m.how === "polygon" ? (m.points.at(-1) ?? null) : null;
     const before = this.cursor;
-    this.cursor = ground ? this.snap(ground, from, null, m.points.slice(0, m.kit.shape === "face" ? 0 : 1)) : null;
+    this.cursor = ground ? this.snap(ground, from, null, isRoad(m.kit) ? [...m.points.slice(0, 1), ...m.points.slice(-1)] : m.points.slice(0, m.kit.shape === "face" ? 0 : 1), isRoad(m.kit) ? "end" : null) : null;
     // On the grid the pointer often moves without anything changing.
     if (!before || !this.cursor || before[0] !== this.cursor[0] || before[2] !== this.cursor[2]) this.preview();
   }
@@ -552,6 +587,8 @@ export class Tools {
     }
     if (points.length >= 200) return this.onMessage("tooManyPoints");
     this.setPoints([...points, at]);
+    // A road that has reached another one is finished.
+    if (points.length && this.docked) this.finish();
   }
 
   private setPoints(points: Vec3[]): void {
@@ -578,7 +615,8 @@ export class Tools {
     else if (m.kit.shape === "face") shape = m.points.length && at && !this.isSame(m.points[0], at) ? wallBetween(m.points[0], at, m.kit.defaultSize?.[1] ?? 2.4) : null;
     else if (m.kit.shape === "line") {
       const closing = m.points.length >= 3 && this.isSame(m.points[0], at);
-      if (points.length >= 2) shape = closing ? { type: "line", points: m.points, closed: true } : { type: "line", points };
+      if (points.length >= 2 && isRoad(m.kit)) shape = roadShape(closing ? m.points : points, closing);
+      else if (points.length >= 2) shape = closing ? { type: "line", points: m.points, closed: true } : { type: "line", points };
     } else if (m.how === "rectangle") {
       if (m.points.length && at && Math.abs(m.points[0][0] - at[0]) > 0.1 && Math.abs(m.points[0][2] - at[2]) > 0.1) {
         path = rectangle(m.points[0], at);
@@ -594,8 +632,13 @@ export class Tools {
       this.measure = measure;
       store.notify();
     }
-    this.view.setGuides(shape?.type === "spot" || shape?.type === "face" ? this.view.outline(shape, BLUE) : path.length > 1 ? [{ points: path, color: BLUE }] : []);
+    this.view.setGuides(shape?.type === "spot" || shape?.type === "face" ? this.view.outline(shape, BLUE) : shape?.type === "line" && shape.bends ? this.roadGuides(shape) : path.length > 1 ? [{ points: path, color: BLUE }] : []);
     this.view.setHandles([...m.points, ...(at && !house ? [at] : [])].map((p, i) => ({ position: this.place(p), kind: "point", active: i === m.points.length, drag: { on: "none", index: i } })));
+  }
+
+  /** The middle of a road, and the line through its points, to which the bends belong. */
+  private roadGuides(shape: LineShape): { points: Vec3[]; color: number }[] {
+    return [...(shape.points.length > 2 ? [{ points: shape.closed ? [...shape.points, shape.points[0]] : shape.points, color: PALE }] : []), ...this.view.outline(shape, BLUE)];
   }
 
   private place(p: Vec3, lift = 0.05): THREE.Vector3 {
@@ -693,7 +736,7 @@ export class Tools {
       return [corner(o.x, o.y), corner(o.x + o.width, o.y), corner(o.x + o.width, o.y + o.height), corner(o.x, o.y + o.height), corner(o.x, o.y)];
     }
     if (shape.type !== "line" || !("at" in o)) return [];
-    const curve = buildCurve(shape.points, shape.closed === true, shape.smooth === true);
+    const curve = curveOf(shape);
     if (!curve) return [];
     const [a, b] = [o.at - o.width / 2, o.at + o.width / 2].map((s) => sampleCurve(curve, clamp(s, 0, curve.total)));
     return [[a.x, 0, a.z], [a.x, 1.2, a.z], [b.x, 1.2, b.z], [b.x, 0, b.z]];
@@ -750,7 +793,7 @@ export class Tools {
     const { shape } = item;
     const { focus } = store;
     const handles: Handle[] = [];
-    const guides = this.view.outline(shape, BLUE);
+    const guides = shape.type === "line" && shape.bends ? this.roadGuides(shape) : this.view.outline(shape, BLUE);
     const isFocus = (kind: "point" | "opening" | "hole", index: number): boolean => focus?.kind === kind && focus.index === index;
     const middle = (a: Vec3, b: Vec3): Vec3 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
     if (shape.type === "line" || shape.type === "area") {
@@ -763,7 +806,7 @@ export class Tools {
       (shape.holes ?? []).forEach((hole, h) => hole.forEach((p, index) => handles.push({ position: this.place(p), kind: "point", active: isFocus("hole", h), drag: { on: `hole:${h}`, index } })));
     }
     if (shape.type === "line" && shape.openings) {
-      const curve = buildCurve(shape.points, shape.closed === true, shape.smooth === true);
+      const curve = curveOf(shape);
       shape.openings.forEach((o, index) => {
         if (!curve) return;
         const p = sampleCurve(curve, clamp(o.at, 0, curve.total));
@@ -816,8 +859,8 @@ export class Tools {
     const { points } = item.shape;
     const [a, b] = [points[index], points[(index + 1) % points.length]];
     const p: Vec3 = [cm((a[0] + b[0]) / 2), cm((a[1] + b[1]) / 2), cm((a[2] + b[2]) / 2)];
-    const shape = { ...item.shape, points: [...points.slice(0, index + 1), p, ...points.slice(index + 1)] };
-    if (store.changeItem(item.id, (i) => ({ ...i, shape }))) store.focus = { kind: "point", index: index + 1 };
+    const shape = item.shape.type === "line" ? withPoint(item.shape, index + 1, p) : { ...item.shape, points: [...points.slice(0, index + 1), p, ...points.slice(index + 1)] };
+    if (setShape(item.id, shape)) store.focus = { kind: "point", index: index + 1 };
   }
 
   private dragItem(p: Press, x: number, y: number): void {
@@ -828,7 +871,19 @@ export class Tools {
       const { snap } = store.settings;
       let end = false;
       this.view.setMarker(null);
-      if (snap.ends) {
+      const { shape } = p.item;
+      const road = shape.type === "line" && isRoad(findKit(store.project, p.item.kit)) ? shape : null;
+      if (road && snap.ends && !road.closed) {
+        // Bring one of the ends onto another road.
+        for (const q of [road.points[0], road.points[road.points.length - 1]]) {
+          const there: Vec3 = [q[0] + dx, 0, q[2] + dz];
+          const to = end ? null : dock(store.project, there, this.even(there, null), 0.1, p.item.id);
+          if (!to) continue;
+          end = true;
+          [dx, dz] = [to.x - q[0], to.z - q[2]];
+          this.view.setMarker(to.x, to.z);
+        }
+      } else if (snap.ends && !road) {
         // If one of the own corners comes close to a foreign one, both meet.
         const others = this.snapPoints(p.item.id);
         let near = clamp(this.view.pixel(this.view.target) * 14, 0.1, 1);
@@ -847,7 +902,21 @@ export class Tools {
       if (!end && snap.grid) [dx, dz] = [Math.round(dx / snap.gridSize) * snap.gridSize, Math.round(dz / snap.gridSize) * snap.gridSize];
     }
     const to = moveShape(p.item.shape, dx, dz);
-    store.changeItem(p.item.id, (i) => ({ ...i, shape: this.unlessSame(i.shape, to) }), "move");
+    this.reshape(p, to, "move");
+  }
+
+  /** A new shape while something is dragged. With Alt the side roads stay where they are. */
+  private reshape(p: Press, next: Shape, key: string): boolean {
+    const { id } = p.item!;
+    const before = p.before ?? store.project;
+    const shapes = this.free ? new Map([[id, next]]) : follow(before, id, next);
+    // Roads that came along a moment ago and no longer do go back.
+    for (const other of p.along ?? []) {
+      const old = before.items.find((i) => i.id === other);
+      if (old && !shapes.has(other)) shapes.set(other, old.shape);
+    }
+    p.along = new Set([...shapes.keys()].filter((k) => k !== id));
+    return store.update((project) => ({ ...project, items: project.items.map((i) => (shapes.has(i.id) ? { ...i, shape: this.unlessSame(i.shape, shapes.get(i.id)!) } : i)) }), `${id}:${key}`);
   }
 
   /** On the grid the pointer often moves without anything changing. The old shape is not built again. */
@@ -861,7 +930,7 @@ export class Tools {
     // The shape as it was when the drag began; points keep their heights.
     let { shape } = item;
     const set = (next: Shape, focus?: Focus): void => {
-      if (store.changeItem(item.id, (i) => ({ ...i, shape: this.unlessSame(i.shape, next) }), "drag") && focus !== undefined) store.focus = focus;
+      if (this.reshape(p, next, "drag") && focus !== undefined) store.focus = focus;
     };
     if (drag.on === "height" && shape.type === "face") {
       const height = shape.height + (p.y - y) * this.view.pixel(p.handle!.position);
@@ -897,16 +966,17 @@ export class Tools {
         set({ ...shape, holes }, { kind: "hole", index: h });
         return;
       }
-      let points = shape.points;
       let index = drag.index;
       if (drag.on === "add") {
-        const [a, b] = [points[index], points[(index + 1) % points.length]];
-        points = [...points.slice(0, index + 1), [cm((a[0] + b[0]) / 2), cm((a[1] + b[1]) / 2), cm((a[2] + b[2]) / 2)], ...points.slice(index + 1)];
+        const [a, b] = [shape.points[index], shape.points[(index + 1) % shape.points.length]];
+        const between: Vec3 = [cm((a[0] + b[0]) / 2), cm((a[1] + b[1]) / 2), cm((a[2] + b[2]) / 2)];
         index += 1;
+        shape = shape.type === "line" ? withPoint(shape, index, between) : { ...shape, points: [...shape.points.slice(0, index), between, ...shape.points.slice(index)] };
       }
+      const { points } = shape;
       const loop = shape.type === "area" || shape.closed === true;
       const from = index > 0 ? points[index - 1] : loop ? points[points.length - 1] : (points[1] ?? null);
-      const to = this.snap(ground, from, item.id);
+      const to = this.snap(ground, from, item.id, [], isRoad(findKit(store.project, item.kit)) ? (endOf(shape, index) ? "end" : "middle") : null);
       to[1] = points[index][1];
       const moved = points.map((q, i) => (i === index ? to : q));
       set({ ...shape, points: moved } as LineShape | AreaShape, { kind: "point", index });
@@ -953,8 +1023,7 @@ export class Tools {
         return;
       }
       store.focus = null;
-      const points = shape.points.filter((_, i) => i !== focus.index);
-      store.changeItem(item.id, (i) => ({ ...i, shape: { ...shape, points } }));
+      setShape(item.id, shape.type === "line" ? withoutPoint(shape, focus.index) : { ...shape, points: shape.points.filter((_, i) => i !== focus.index) });
     } else if (focus?.kind === "opening" && (shape.type === "line" || shape.type === "face")) {
       store.focus = null;
       const openings = (shape.openings as (LineOpening | FaceOpening)[]).filter((_, i) => i !== focus.index);
@@ -977,12 +1046,16 @@ export class Tools {
       const n = m.points.length;
       if (m.kit.shape === "spot") return t(isRoof(m.kit) ? "hintRoof" : "hintSpot");
       if (m.kit.shape === "face") return t(n ? "hintFaceEnd" : "hintFace");
+      if (isRoad(m.kit)) return t(this.docked && n ? "hintRoadDock" : n === 0 ? "hintRoad" : n === 1 ? "hintRoadNext" : "hintRoadMore");
       if (m.kit.shape === "line") return t(n === 0 ? "hintLine" : n === 1 ? "hintLineNext" : "hintLineMore");
       if (m.how === "rectangle") return t(n ? "hintRectangleEnd" : "hintRectangle");
       return t(n === 0 ? "hintPolygon" : n < 3 ? "hintPolygonNext" : "hintPolygonMore");
     }
     if (!store.project.items.length) return t("hintEmpty");
     if (!store.item) return t("hintSelect");
+    const road = isRoad(findKit(store.project, store.item.kit));
+    if (road && store.focus?.kind === "point") return t(endOf(store.item.shape, store.focus.index) ? "hintRoadEnd" : "hintRoadPoint");
+    if (road && !store.focus) return t("hintRoadSelected");
     return t(store.focus?.kind === "point" ? "hintPoint" : store.focus?.kind === "opening" ? "hintOpening" : store.item.shape.type === "face" ? "hintSelectedWall" : store.item.shape.type === "spot" ? "hintSelectedSpot" : "hintSelected");
   }
 }

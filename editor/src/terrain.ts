@@ -12,7 +12,7 @@ export { directionOf, faceEnd, groundBelow, hills, houseGround, onGround, spotPo
 
 /** Outline of a shape on the ground, for the guide lines and for finding the nearest place. */
 export function footprint(shape: Shape): Vec3[] {
-  if (shape.type === "line") return buildCurve(shape.points, shape.closed === true, shape.smooth === true)?.points ?? shape.points;
+  if (shape.type === "line") return buildCurve(shape.points, shape.closed === true, shape.smooth === true, shape.bends)?.points ?? shape.points;
   if (shape.type === "area") return [...shape.points, shape.points[0]];
   if (shape.type === "face") {
     const [x, z] = faceEnd(shape);
