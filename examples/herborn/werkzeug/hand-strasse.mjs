@@ -1,0 +1,46 @@
+// node hand-strasse.mjs FILE x=0 : draws the lane to the south gate in the program itself, with real mouse events, and pulls one of its points. FILE is a copy of the town without that lane. Pictures hand0 to hand3.
+// All pictures come from the program itself (hidden window). Waits until every model and surface is there.
+import { spawn } from "node:child_process"; import { mkdirSync, rmdirSync, writeFileSync, existsSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
+import { statfsSync } from "node:fs"; // Windows makes its page file bigger while a large place is open; drive C: must not run full.
+for (let i = 0; ; i++) { const q = statfsSync("C:/"), mb = (q.bavail * q.bsize) / 1e6; if (mb > 700) break; if (i === 0) console.log("drive C: has only", Math.round(mb), "MB, waiting"); if (i > 30) { console.log("no free place on drive C:"); process.exit(1); } await new Promise((r) => setTimeout(r, 4000)); }
+const S = process.env.HERBORN_ARBEIT, OUT = process.env.HERBORN_BILDER ?? `${S}/bilder`, PORT = process.env.HERBORN_PORT ?? 5393; mkdirSync(OUT, { recursive: true }); const [file, ...rest] = process.argv.slice(2); const opt = Object.fromEntries(rest.map((a) => [a.slice(0, a.indexOf("=")), a.slice(a.indexOf("=") + 1)]));
+const [w, h] = (opt.size ?? "1600x950").split("x").map(Number); delete opt.size; const light = opt.light; delete opt.light; const js = opt.run; delete opt.run; const before = {}; for (const k of Object.keys(opt)) if (k.startsWith("run.")) { before[k.slice(4)] = opt[k]; delete opt[k]; } const alone = opt.alone || file === "stadt" || file === "markt" || file === "herborn"; delete opt.alone; const views = Object.entries(opt); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// A place whose owner was stopped is free again after 100 seconds.
+const stale = () => { for (const s of [0, 1]) try { if (Date.now() - statSync(`${S}/edge-lock-${s}`).mtimeMs > 100000) rmdirSync(`${S}/edge-lock-${s}`); } catch {} };
+let n = -1; for (let i = 0; i < 120 && n < 0; i++) { stale(); for (const s of [0]) try { mkdirSync(`${S}/edge-lock-${s}`); n = s; break; } catch {} if (n < 0) await wait(700); } if (n < 0) { console.log("no free place, try again"); process.exit(1); }
+let other = false; if (alone) { for (let i = 0; i < 60 && !other; i++) { try { mkdirSync(`${S}/edge-lock-${1 - n}`); other = true; } catch { await wait(500); } } }
+const dir = `${OUT}/.fenster`; mkdirSync(dir, { recursive: true }); rmSync(`${dir}/DevToolsActivePort`, { force: true });
+// Drive C: is nearly full: what this window has stored goes before each run, and it loads nothing extra.
+for (const q of ["ProvenanceData", "Crashpad", "Default/Cache", "Default/Code Cache"]) try { rmSync(`${dir}/${q}`, { recursive: true, force: true }); } catch {}
+const edge = spawn("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", ["--headless=new", "--no-first-run", "--disable-component-update", "--disk-cache-size=20000000", `--user-data-dir=${dir}`, "--remote-debugging-port=0", `--window-size=${w},${h}`, "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+const end = (code) => { try { edge.kill(); } catch {} try { rmdirSync(`${S}/edge-lock-${n}`); } catch {} if (other) try { rmdirSync(`${S}/edge-lock-${1 - n}`); } catch {} process.exit(code); }; const late = setTimeout(() => { console.log("took too long"); end(1); }, 300000);
+setInterval(() => { for (const k of [0, 1]) try { utimesSync(`${S}/edge-lock-${k}`, new Date(), new Date()); } catch {} }, 15000).unref(); for (const s of ["SIGTERM", "SIGINT", "SIGHUP"]) process.on(s, () => end(1));
+try {
+  for (let i = 0; i < 100 && !existsSync(`${dir}/DevToolsActivePort`); i++) await wait(100); await wait(150); const port = readFileSync(`${dir}/DevToolsActivePort`, "utf8").split("\n")[0];
+  let page; for (let i = 0; i < 40 && !page; i++) { page = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find((t) => t.type === "page"); if (!page) await wait(100); }
+  const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r)); let id = 0; const open = new Map(); const seen = new Set();
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id) { open.get(m.id)?.(m.result ?? m); open.delete(m.id); } else if (m.method === "Runtime.consoleAPICalled" && ["error", "warning"].includes(m.params.type)) { const t = m.params.args.map((a) => a.value ?? a.description).join(" ").slice(0, 300); if (!seen.has(t)) console.log(m.params.type, t); seen.add(t); } else if (m.method === "Runtime.exceptionThrown") console.log("THROWN", JSON.stringify(m.params.exceptionDetails.exception?.description ?? "").slice(0, 400)); };
+  const send = (method, params = {}) => new Promise((r) => { open.set(++id, r); ws.send(JSON.stringify({ id, method, params })); }); const run = async (expression) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.value;
+  await send("Runtime.enable"); await send("Page.enable"); await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+  await send("Page.navigate", { url: `http://127.0.0.1:${PORT}/?file=/hb/${file}.scallion&eye=31,58,56&to=31,0,47` });
+  for (let i = 0; i < 600; i++) { if (await run(`!!(window.scallion && scallion.view && scallion.view.ready && scallion.view.ready())`)) break; await wait(100); }
+  await wait(800);
+  const shot = async (n) => { const q = await send("Page.captureScreenshot", { format: "png" }); writeFileSync(`${OUT}/${n}.png`, Buffer.from(q.data, "base64")); };
+  const mouse = (type, x, y, more = {}) => send("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? (more.down ? "left" : "none") : "left", buttons: type === "mouseReleased" ? 0 : type === "mousePressed" || more.down ? 1 : 0, clickCount: type === "mouseMoved" ? 0 : 1, pointerType: "mouse" });
+  const click = async (x, y) => { await mouse("mouseMoved", x - 6, y - 4); await wait(60); await mouse("mouseMoved", x, y); await wait(120); await mouse("mousePressed", x, y); await wait(60); await mouse("mouseReleased", x, y); await wait(350); };
+  const el = (sel) => run(`(() => { const e = ${sel}; if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const place = (x, z) => run(`(() => { const c = scallion.view.camera, v = c.position.clone().set(${x}, 0, ${z}).project(c), r = scallion.view.renderer.domElement.getBoundingClientRect(); return [r.x + (v.x + 1) / 2 * r.width, r.y + (1 - v.y) / 2 * r.height]; })()`);
+  const count = () => run(`scallion.view.project.items.length`);
+  console.log("vorher", await count(), "Bauwerke"); await shot("hand0");
+  const kit = await el(`document.querySelector('[data-kit="herborn-street"]')`); console.log("Bausatz", kit); await wait(300); await click(...kit);
+  const wide = await el(`[...document.querySelectorAll(".inspector input, aside input")].find((e) => e.type !== "range" && /^4$/.test(e.value))`); console.log("Breite", wide); if (wide) { await click(...wide); await run(`document.activeElement.select()`); await send("Input.insertText", { text: "3" }); for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }); await wait(200); }
+  const pts = [[6, 46.8], [26, 52.8], [44, 51.5], [55.2, 42.4]]; for (const [i, [x, z]] of pts.entries()) { const p = await place(x, z); await click(...p); console.log("Klick", i + 1, p.map(Math.round)); if (i === 2) { const q = await place(54, 43); await mouse("mouseMoved", ...q); await wait(400); await shot("hand1"); } }
+  const last = await place(...pts.at(-1)); await click(...last); await wait(600); await shot("hand2");
+  console.log("nachher", await count(), "Bauwerke"); console.log(await run(`JSON.stringify(scallion.view.project.items.at(-1).shape) + JSON.stringify(scallion.view.project.items.at(-1).params)`));
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await wait(300);
+  // Select it with a click and pull its second point with the mouse.
+  const on = await place(35, 52); await click(...on); await wait(400); const from = await place(...pts[1]), to = await place(27, 54); await mouse("mouseMoved", ...from); await wait(100); await mouse("mousePressed", ...from); for (let i = 1; i <= 8; i++) { await mouse("mouseMoved", from[0] + (to[0] - from[0]) * i / 8, from[1] + (to[1] - from[1]) * i / 8, { down: true }); await wait(40); } await mouse("mouseReleased", ...to); await wait(600); await shot("hand3");
+  console.log(await run(`JSON.stringify(scallion.view.project.items.at(-1).shape)`));
+  if (await run(`scallion.view.renderer.getContext().isContextLost()`)) console.log("!! GRAPHICS LOST, pictures are empty: take them again");
+  console.log("draw calls / triangles:", await run(`JSON.stringify(scallion.view.cost ? scallion.view.cost() : "")`)); clearTimeout(late); end(0);
+} catch (e) { console.log("failed", e.message); end(1); }
