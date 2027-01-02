@@ -26,7 +26,7 @@ const T = (n) => (typeof n === "number" ? R(Math.tan(Math.PI / n)) : `tan(180 / 
 /** Points of a round arch from right to left. */
 const arc = (r, y, n, rise = r, c = 0) => Array.from({ length: n + 1 }, (_, i) => { const a = (Math.PI * i) / n, q = (v, f) => (typeof v === "number" ? R(v * f) : `(${v}) * ${R(f)}`); return [c === 0 ? q(r, Math.cos(a)) : `${c} + ${q(r, Math.cos(a))}`, `${y} + ${q(rise, Math.sin(a))}`]; });
 /** The same flat piece on the front and on the back, `out` from the middle. */
-const bothSides = (material, color, points, out, more = {}) => ({ type: "repeat", count: 2, ring: 0, rotate: [0, -90, 0], ...more, node: poly(material, color, points, { offset: [out, 0, 0], thick: 0.3 }) });
+const bothSides = (material, color, points, out, { thick = 0.3, ...more } = {}) => ({ type: "repeat", count: 2, ring: 0, rotate: [0, -90, 0], ...more, node: poly(material, color, points, { offset: [out, 0, 0], thick }) });
 const gateRing = (r, r2, y, rise = r, rise2 = r2) => [[`-(${r2})`, 0], ...arc(r2, y, 10, rise2).reverse(), [r2, 0], [r, 0], ...arc(r, y, 10, rise), [`-(${r})`, 0]];
 // The model is bright red; on a weathered roof it is a dark oxblood.
 const OXBLOOD = [0.62, 0.6, 0.6], DARKHOLE = [0.035, 0.035, 0.04], IRON = [0.11, 0.115, 0.12], LEAF = { type: "choice", options: [{ node: part("ivy0", { tint: [1.5, 1.6, 1.1], length: 2.15, height: 1.95, width: 0.5 }) }, { node: part("ivy1", { tint: [1.5, 1.6, 1.1], length: 2.15, height: 1.95, width: 0.5 }) }] };
@@ -57,7 +57,7 @@ export const tower = {
     collider: { size: ["length", "ev", "width"], offset: [0, 0, 0] }, children: [
       // round or eight-sided: the picture of the stones goes on from side to side
       { type: "group", when: "!sq", children: [
-        ring("n", poly("castleStone", M(), [["index * f", -0.02], ["index * f", "hs + (top > 0) * 0.3"], ["(index + 1) * f", "hs + (top > 0) * 0.3"], ["(index + 1) * f", -0.02]], { offset: ["a", 0, "-(index + 0.5) * f"], uv: ["ue", 3.2] })),
+        ring("n", poly("castleStone", M(), [["index * f", -0.02], ["index * f", "hs + (top > 0 ? 0.3 : roof == 'none' ? 0 : -0.12)"], ["(index + 1) * f", "hs + (top > 0 ? 0.3 : roof == 'none' ? 0 : -0.12)"], ["(index + 1) * f", -0.02]], { offset: ["a", 0, "-(index + 0.5) * f"], uv: ["ue", 3.2] })),
         ring("n", poly("castleStone", M(0.8), [["-ft", -0.02], ["-ft", 0.5], ["ft", 0.5], ["ft", -0.02]], { offset: ["a + 0.12", 0, 0], uv: [3.2, 3.2], thick: 0.2, vars: { ft: "(a + 0.12) * tan(180 / n)" } })),
         // slits, one above the other, turned a little from row to row
         { type: "repeat", when: "slits > 0", count: "slits", center: false, step: [0, "(hs - 3) / max(1, slits)", 0], node: { type: "group", vars: { up: "index" }, children: [ring(4, { type: "group", children: [poly("plaster", DARKHOLE, rect(0.2, 0, 0.95), { offset: ["a + 0.025", 2.6, 0] }), poly("ashlar", S(0.5), rect(0.42, -0.14, 1.12), { offset: ["a + 0.015", 2.6, 0] })] }, { rotate: [0, "up * 45", 0] })] } },
@@ -117,11 +117,11 @@ export const wall = {
     strip("castleStoneSide", M(0.95), [["-half - 0.02", "hh - 0.1"], ["-half - 0.02", "hh + 1.5"], ["-half + 0.45", "hh + 1.5"], ["-half + 0.45", "hh"]], { on: "path", ground: "shape", caps: true, when: "coping == 'walk'" }),
     { type: "along", when: "ragged > 0", on: "path", ground: "shape", spacing: 1.3, width: "thick", height: 1, id: "broken", between: { type: "group", vars: { up: "hh + ragged * (0.15 + 0.85 * random)" }, children: [strip("castleStoneSide", M(), [["-half + 0.01", "hh - 0.02"], ["-half + 0.06", "up"], ["half - 0.05", "up"], ["half - 0.01", "hh - 0.02"]], { caps: true })] } },
     { type: "along", on: "path", ground: "shape", spacing: 1000, height: "hh", width: "thick", openings: { gate: { type: "group", vars: { gl: "length / 2" }, children: [
-      through(strip("castleStone", M(), [["-gl", "spring"], ["-gl", "hh"], ["gl", "hh"], ["gl", "spring"], ...arc("gl", "spring", 10, "arch")], { caps: true })),
-      bothSides("castleStone", M(0.72), [["-gl", "spring"], ["-gl", "min(hh, spring + 0.5)"], ...arc("gl", "spring + 0.42", 10, "arch").reverse().slice(1, -1), ["gl", "min(hh, spring + 0.5)"], ["gl", "spring"], ...arc("gl", "spring", 10, "arch")], "thick / 2 + 0.04", { when: "hh > spring + arch + 0.5" }),
+      through(strip("castleStoneSide", M(), [["-gl", "spring"], ["-gl", "hh"], ["gl", "hh"], ["gl", "spring"], ...arc("gl", "spring", 10, "arch")], { caps: true })),
+      bothSides("castleStone", M(0.72), [["-gl", "spring"], ["-gl", "min(hh, spring + 0.5)"], ...arc("gl", "spring + 0.42", 10, "arch").reverse().slice(1, -1), ["gl", "min(hh, spring + 0.5)"], ["gl", "spring"], ...arc("gl", "spring", 10, "arch")], "thick / 2 + 0.04", { when: "hh > spring + arch + 0.5", thick: 0.045 }),
       // Above the ring the same courses as in the wall, and the darker stones of the arch go down to the ground on both sides.
       strip("castleStoneSide", M(), [["-half - 0.012", "spring + arch + 0.25"], ["-half - 0.012", "hh - 0.01"], ["half + 0.012", "hh - 0.01"], ["half + 0.012", "spring + arch + 0.25"]], { when: "hh > spring + arch + 0.5" }),
-      { type: "repeat", count: 2, step: ["length + 0.36", 0, 0], node: { type: "along", spacing: 1000, margin: ["length / 2 - 0.3", "length / 2 - 0.3"], between: strip("castleStoneSide", M(0.72), [["-half - 0.04", 0], ["-half - 0.04", "spring"], ["half + 0.04", "spring"], ["half + 0.04", 0]], { caps: true }) } },
+      { type: "repeat", count: 2, step: ["length + 0.59", 0, 0], node: { type: "along", spacing: 1000, margin: ["length / 2 - 0.3", "length / 2 - 0.3"], width: "thick + 0.08", between: strip("castleStoneSide", M(0.72), [[0, "spring"], [0, 0]], { on: "outline" }) } },
       // The top of the wall goes on over the gate.
       strip("slateSide", [1, 1, 1], [["-half - 0.15", "hh - 0.06"], ["-half - 0.15", "hh"], [0, "hh + 0.15 + half * 0.7"], ["half + 0.15", "hh"], ["half + 0.15", "hh - 0.06"]], { when: "coping == 'slate'" }),
       strip("slabs", [0.8, 0.8, 0.8], [["-half - 0.06", "hh - 0.01"], ["-half - 0.06", "hh + 0.1"], ["half + 0.06", "hh + 0.1"], ["half + 0.06", "hh - 0.01"]], { when: "coping == 'slabs'" }),

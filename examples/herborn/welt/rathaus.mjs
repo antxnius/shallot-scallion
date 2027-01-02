@@ -87,6 +87,8 @@ const upper = (i) => { const h = i ? "upHeight2" : "upHeight", y = i ? "y2" : "l
 const plainSide = { type: "group", when: "s == 1 || s == 2", children: [
   ...["rubble", "plaster"].map((l) => ({ type: "strip", when: `lower == '${l}'`, material: LOOK[l][0] + "Side", color: LOOK[l][1], uv: LOOK[l][2], step: 1000, smooth: false, profile: [[0, "lowHeight"], [0, 0]] })),
   ...["slate", "plaster"].map((l) => ({ type: "strip", when: `upper == '${l}'`, material: (l === "slate" ? "slateWall" : l) + "Side", color: LOOK[l][1], uv: LOOK[l][2], step: 1000, smooth: false, profile: [["jt", "ev"], ["jt", "lowHeight + (moulding ? 0.3 : 0)"]] })),
+  // the upper storeys stand out a little: a corner board closes the notch on both ends of the back
+  { type: "repeat", when: "s == 2 && moulding", count: 2, step: ["length + 0.17", 0, 0], node: part("boardUp", { length: 0.17, width: 0.17, height: "ev - lowHeight - 0.5", offset: [0, "lowHeight + 0.28", 0.08], tint: [0.27, 0.28, 0.3] }) },
   { type: "repeat", id: "backWindows", when: "s == 2 ? sideWindows != 'none' : sideWindows == 'both'", vars: { nb: "max(1, round(length / 3.2))", fl: "levels + upFloors" }, count: "fl", step: [0, 0, 0], node: { type: "repeat", vars: { f: "index", fy: "f == 0 ? 1.4 : f < levels ? f1 + 0.75 : f == levels ? lowHeight + (frieze ? 1.75 : 1.2) : y2 + 1.1" }, count: "nb", step: ["length / nb", 0, 0], node: { ...far(0.98, 1.45, [0, "fy", "f < levels ? 0.01 : jt + 0.01"]), id: "farBack" } } },
 ] };
 const friezeBand = { type: "group", when: "frieze", children: [
