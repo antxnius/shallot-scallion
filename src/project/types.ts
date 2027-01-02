@@ -8,10 +8,10 @@ import type { Kit, Params, Shape } from "../core/types.ts";
 export const PROJECT_FORMAT = "scallion-project";
 export const PROJECT_VERSION = 1;
 
-export const MAX_STRUCTURES = 4000;
-export const MAX_OWN_KITS = 200;
+export const MAX_STRUCTURES = 500;
+export const MAX_OWN_KITS = 100;
 /** Largest project file or unpacked link in characters. Callers check it before parsing. */
-export const MAX_FILE = 20_000_000;
+export const MAX_FILE = 5_000_000;
 
 export type ProjectStructure = {
   readonly kit: string;
