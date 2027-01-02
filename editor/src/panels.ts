@@ -437,7 +437,7 @@ export class Inspector {
         f.range({ label: t("length"), unit: "m", min: 0.5, max: Math.max(20, Math.ceil(shape.length)), step: 0.05, get: () => face().length, set: set("length") }),
         f.range({ label: t("height"), unit: "m", min: 0.5, max: Math.max(8, Math.ceil(shape.height)), step: 0.05, get: () => face().height, set: set("height") }),
         f.range({ label: t("angle"), unit: "°", min: 0, max: 359, step: 1, get: () => Math.round(face().angle ?? 0), set: set("angle") }),
-        f.range({ label: t("lift"), unit: "m", min: -2, max: 10, step: 0.05, get: () => face().origin[1], set: (v) => changeShape((s) => (s.type === "face" ? { ...s, origin: [s.origin[0], v, s.origin[2]] } : s), "lift") }),
+        f.range({ label: t("lift"), unit: "m", min: -2, max: 30, step: 0.05, get: () => face().origin[1], set: (v) => changeShape((s) => (s.type === "face" ? { ...s, origin: [s.origin[0], v, s.origin[2]] } : s), "lift") }),
       );
     } else {
       const spot = (): typeof shape => now() as typeof shape;
@@ -446,7 +446,7 @@ export class Inspector {
       (["length", "height", "depth"] as const).forEach((label, axis) => controls.push(f.range({ label: t(label), unit: "m", min: 0.2, max: Math.max(Math.ceil(base[axis] * 3), Math.ceil(shape.size[axis]), 2), step: 0.05, get: () => spot().size[axis], set: set(axis) })));
       controls.push(
         f.range({ label: t("angle"), unit: "°", min: 0, max: 359, step: 1, get: () => Math.round(spot().angle ?? 0), set: (v) => changeShape((s) => (s.type === "spot" ? { ...s, angle: v } : s), "angle") }),
-        f.range({ label: t("lift"), unit: "m", min: -2, max: 10, step: 0.05, get: () => spot().position[1], set: (v) => changeShape((s) => (s.type === "spot" ? { ...s, position: [s.position[0], v, s.position[2]] } : s), "lift") }),
+        f.range({ label: t("lift"), unit: "m", min: -2, max: 30, step: 0.05, get: () => spot().position[1], set: (v) => changeShape((s) => (s.type === "spot" ? { ...s, position: [s.position[0], v, s.position[2]] } : s), "lift") }),
       );
     }
     return h("section", {}, h("h3", { text: t("size") }), ...controls);
