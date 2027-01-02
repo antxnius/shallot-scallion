@@ -120,6 +120,8 @@ export class Walk {
     this.shown = "";
     this.view.stopPan();
     this.view.showOverlay(false);
+    this.view.camera.near = 0.1; // after a look from high up it lies farther away
+    this.view.camera.updateProjectionMatrix();
     if (matchMedia("(pointer: fine)").matches) this.lock();
     this.view.onFrame = (seconds) => this.frame(seconds);
   }
@@ -131,7 +133,6 @@ export class Walk {
     if (document.pointerLockElement) document.exitPointerLock();
     this.view.onFrame = null;
     this.view.showOverlay(true);
-    this.view.camera.near = 0.1;
     this.view.placeCamera();
     this.onEnd();
   }

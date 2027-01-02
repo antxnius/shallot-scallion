@@ -886,6 +886,12 @@ export class View {
       this.camera.lookAt(to[0], to[1], to[2]);
       this.target.set(to[0], 0.6, to[2]);
     }
+    // From high up nothing is close to the eye: a near plane farther away leaves enough depth to tell a wall from the timber just in front of it.
+    const near = Math.min(2, Math.max(0.15, (this.camera.position.y - 20) * 0.02));
+    if (Math.abs(near - this.camera.near) > 0.02 * near) {
+      this.camera.near = near;
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.updateMatrixWorld();
     this.clear();
     this.redraw();
