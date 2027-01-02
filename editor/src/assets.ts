@@ -196,6 +196,12 @@ export const mirror: { value: THREE.CubeTexture | THREE.Texture } = { value: NOT
 export const mirrorFrom = { value: new THREE.Vector3() };
 
 /**
+ * From far away a face is smaller than a pixel, and the middle of the pixel lies beside it. Read there, colour and
+ * picture run far past their own values: black and white dots in every window. So they are read inside the face.
+ */
+const within = (chunk: string): string => chunk.replace(/varying vec/g, "centroid varying vec");
+
+/**
  * Very smooth places of the shared picture are glass: they mirror the place around them. The
  * mirrored picture hangs on the walls of a box as large as a market square, so that every pane
  * shows its own part of it. A pane to look through is all glass.
@@ -204,6 +210,10 @@ function mirroring(m: THREE.MeshStandardMaterial, pane = false): void {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.mirror = mirror;
     shader.uniforms.mirrorFrom = mirrorFrom;
+    for (const at of ["vertex", "fragment"] as const) {
+      const key = `${at}Shader` as const;
+      for (const chunk of ["uv", "color", "normal"] as const) shader[key] = shader[key].replace(`#include <${chunk}_pars_${at}>`, within(THREE.ShaderChunk[`${chunk}_pars_${at}`]));
+    }
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",

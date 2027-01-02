@@ -69,6 +69,11 @@ void main() {
   gl_FragColor = vec4(c + grain * 0.008, 1.0);
 }`;
 
+/** The colour where land and sky meet: the haze, paler and as bright as the foot of the sky. */
+const FOOT = (haze: string): string => `mix( vec3( dot( ${haze}, vec3( 0.3, 0.59, 0.11 ) ) ), ${haze}, 0.6 ) * 2.1`;
+// Near by the haze is thin and blue. Towards the horizon it takes on the colour of the sky, or the land would end in a dark line.
+THREE.ShaderChunk.fog_fragment = THREE.ShaderChunk.fog_fragment.replace("fogColor,", `mix( fogColor, ${FOOT("fogColor")}, smoothstep( 0.35, 0.95, fogFactor ) ),`);
+
 const pass = (fragmentShader: string, uniforms: Record<string, unknown>): THREE.ShaderMaterial =>
   new THREE.ShaderMaterial({ vertexShader: SCREEN, fragmentShader, uniforms: Object.fromEntries(Object.entries(uniforms).map(([k, value]) => [k, { value }])), depthTest: false, depthWrite: false, toneMapped: false });
 
@@ -97,6 +102,12 @@ export class Picture {
     this.sky.scale.setScalar(1200);
     this.sky.renderOrder = -2;
     this.sky.frustumCulled = false;
+    // The haze over the ground goes on into the foot of the sky, so that the land does not end in a hard line.
+    const { uniforms, fragmentShader } = this.sky.material;
+    Object.assign(uniforms, { foot: { value: new THREE.Color() }, footOn: { value: 1 } });
+    this.sky.material.fragmentShader = fragmentShader
+      .replace("void main()", "uniform vec3 foot; uniform float footOn;\nvoid main()")
+      .replace("gl_FragColor = vec4( texColor, 1.0 );", `texColor = exp( mix( log( max( texColor, 1e-4 ) ), log( ${FOOT("foot")} ), footOn * exp( -max( direction.y, 0.0 ) * 14.0 ) ) ); gl_FragColor = vec4( texColor, 1.0 );`);
     this.lens.position.z = 0.5;
   }
 
@@ -115,11 +126,14 @@ export class Picture {
     const only = new THREE.Scene();
     const ground = new THREE.Mesh(new THREE.CircleGeometry(600, 32).rotateX(-Math.PI / 2).translate(0, -6, 0), new THREE.MeshBasicMaterial({ color: 0x6b6459 }));
     u.showSunDisc.value = 0;
+    u.footOn.value = 0; // the light stays that of the whole sky
     const haze = new THREE.Mesh(new THREE.SphereGeometry(500, 24, 16), new THREE.MeshBasicMaterial({ color: day ? 0xd6d0c4 : 0x6a5a58, side: THREE.BackSide, transparent: true, opacity: 0.74, depthWrite: false }));
     only.add(this.sky, ground, haze);
     this.around?.dispose();
     this.around = maker.fromScene(only, 0, 0.1, 1000);
     u.showSunDisc.value = 1;
+    u.footOn.value = 1;
+    if (scene.fog) u.foot.value.copy(scene.fog.color);
     maker.dispose();
     scene.add(this.sky);
     scene.environment = this.around.texture;
