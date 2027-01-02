@@ -1,5 +1,6 @@
 // check.mjs [kit file] : are the kits valid, what do they cost? uses the program's own code
 export const core = await import(new URL("../../../src/index.ts", import.meta.url).href);
+const { loadOf } = await import(new URL("../../../editor/src/load.ts", import.meta.url).href);
 const { readModels } = await import(new URL("../../../src/models/index.ts", import.meta.url).href);
 import { readFileSync } from "node:fs";
 export const models = readModels(new Uint8Array(readFileSync(new URL("../../../models/local/models.glb", import.meta.url))));
@@ -8,7 +9,7 @@ const tri = new Map();
 export function cost(kit, shape, params) {
   const l = core.generate(kit, shape, { seed: 5, params }); let pieces = 0, triangles = l.stats.triangles; const missing = new Set();
   for (const p of l.parts) { const d = kit.parts[p.part], k = d.mesh + (d.options?.variant ?? 0); if (!tri.has(k)) { const m = models.has(d.mesh) ? models.build(d) : null; tri.set(k, m ? m.indices.length / 3 : 12); } if (!models.has(d.mesh)) missing.add(d.mesh); pieces += p.count; triangles += tri.get(k) * p.count; }
-  return { pieces, triangles: Math.round(triangles), surfaces: l.stats.triangles, missing: [...missing], warnings: l.warnings.map((w) => `${w.code} ${w.node} ${w.message} x${w.count}`) };
+  return { pieces, draws: loadOf(l, 0).draws, triangles: Math.round(triangles), surfaces: l.stats.triangles, missing: [...missing], warnings: l.warnings.map((w) => `${w.code} ${w.node} ${w.message} x${w.count}`) };
 }
 if (process.argv[1].endsWith("check.mjs")) {
   const { stadthaus } = await import("./stadthaus.mjs");
