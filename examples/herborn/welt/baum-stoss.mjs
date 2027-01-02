@@ -1,6 +1,6 @@
 // Trees, bushes, hedges, lanterns and benches: does any stand in a building, in the town wall or on a street, or does the crown of a tree reach into a house?
 import { core } from "./check.mjs"; import * as me from "./stadt.mjs"; import { roads } from "./umland.mjs"; import { plan } from "./plan.mjs"; import { inside } from "./haeuser.mjs";
-const THING = /^(light-(trees|bushes|hedge|lamps|street-things)|wood-row|wood-pile)$/, GROUND = /^(ground-surface|park-path|ploughed-field|post-and-rail-fence)$|lamp|tree|cafe|furniture|signpost|fountain|climber|steps|shop-front|worn|paving/;
+const THING = /^(light-(trees?|bushes|hedge|lamps|street-things)|wood-row|wood-pile)$/, GROUND = /^(ground-surface|light-meadow|light-wood|garden-rows|grave-stones|park-path|ploughed-field|post-and-rail-fence)$|lamp|tree|cafe|furniture|signpost|fountain|climber|steps|shop-front|worn|paving/;
 const kits = new Map(me.kits.map((k) => [k.id, k])), bodies = [], R = (v) => v.toFixed(1);
 const add = (name, p) => bodies.push({ name, p, b: [Math.min(...p.map((q) => q[0])), Math.max(...p.map((q) => q[0])), Math.min(...p.map((q) => q[1])), Math.max(...p.map((q) => q[1]))] });
 /** A band along a line: one rectangle for each stretch. */
@@ -12,5 +12,5 @@ const dist = (p, x, z) => { let d = 1e9; for (let i = 0; i < p.length; i++) { co
 const out = new Map(); let n = 0;
 for (const s of me.structures) if (THING.test(s.kit)) { const kit = kits.get(s.kit), l = core.generate(kit, s.shape, { seed: s.seed, params: s.params });
   for (const q of l.parts) for (let c = 0; c < q.count; c++) { n++; const x = q.positions[c * 3], z = q.positions[c * 3 + 2], sz = kit.parts[q.part].size, r = (Math.max(sz[0], sz[2]) * q.scales[c * 3]) / 2;
-    bodies.forEach((B, i) => { if (x < B.b[0] - r || x > B.b[1] + r || z < B.b[2] - r || z > B.b[3] + r) return; const wall = /mauer/.test(B.name), need = s.kit === "light-trees" ? (i < houses && !wall ? r * 0.8 : 0.5) : s.kit === "light-bushes" ? r * 0.5 : 0.2, d = dist(B.p, x, z) - need; const k = s.name + " | " + B.name; if (d < 0 && d < (out.get(k)?.[0] ?? 0)) out.set(k, [d, q.part, x, z, r]); }); } }
+    bodies.forEach((B, i) => { if (x < B.b[0] - r || x > B.b[1] + r || z < B.b[2] - r || z > B.b[3] + r) return; const wall = /mauer/.test(B.name), need = /^light-tree/.test(s.kit) ? (i < houses && !wall ? r * 0.8 : 0.5) : s.kit === "light-bushes" ? r * 0.5 : 0.2, d = dist(B.p, x, z) - need; const k = s.name + " | " + B.name; if (d < 0 && d < (out.get(k)?.[0] ?? 0)) out.set(k, [d, q.part, x, z, r]); }); } }
 console.log(`${houses} Körper, ${n} Dinge, ${out.size} Berührungen`); for (const [k, o] of [...out].sort((a, b) => a[1][0] - b[1][0]).slice(0, 70)) console.log(" ", o[0].toFixed(2), k, o[1], R(o[2]), R(o[3]), "r", R(o[4]));
