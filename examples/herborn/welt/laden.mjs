@@ -67,7 +67,7 @@ const cheek = (s) => ({ type: "group", when: "rc > 0.45", offset: [`${s} * (leng
 const entrance = group(
   part("step0", { length: "length + 0.02", height: FLOOR + 0.01, width: 0.5, offset: [0, 0, -0.10], tint: C("s") }),
   strip("slabs", ["sr * 0.66", "sg * 0.58", "sb * 0.47"], [1.3, 1.3], [["-rc - 0.12", FLOOR + 0.004], [-0.33, FLOOR + 0.004]], { when: "rc > 0.3" }),
-  strip("ladenLack", C("f"), [1, 1], [[0, "yT - 0.01"], ["-rc", "yT - 0.01"]], { when: "rc > 0.1" }),
+  strip("ladenLack", C("f"), [1, 1], [["-rc", "yT - 0.01"], [0, "yT - 0.01"]], { when: "rc > 0.1" }),
   cheek(-1), cheek(1),
   { type: "group", offset: [0, 0, "-rc"], vars: { dt: `min(2.14, yT - ${FLOOR} - 0.25) + ${FLOOR} + 0.01` }, children: [
     { type: "repeat", count: 2, step: ["length + 0.01", 0, 0], node: part("column2", { height: `yT - ${FLOOR}`, length: 0.25, width: 0.1, offset: [0, FLOOR, 0], tint }) },
@@ -158,8 +158,9 @@ const back = (name, node, every, z, more) => ({ type: "repeat", count: `max(0, f
 /** Shelves along a stretch of the back wall: layouts v by chance, never the same beside each other, a little out of line. */
 const shelves = (v) => ({ type: "repeat", count: "max(0, floor((length + 0.02) / 1.02))", step: ["length / max(1, floor((length + 0.02) / 1.02))", 0, 0], node: { type: "group", vars: { q: `(index + zz + s) % ${v.length}` }, offset: [0, FLOOR, 0], rotate: [0, "(rand(index * 3 + s) - 0.5) * 1.6", 0], children: v.map((x, k) => part("shelf" + x, { when: `q == ${k}`, height: "min(2.1, yC - 0.25)", tint: dim })) } });
 const NOOK = 1.64;
+// It faces down: what lies and faces up is drawn a little in front like paving, and then it showed through the side wall.
 // The ceiling ends a hand before the side walls of the house, else its edge shows outside as a hairline.
-const ceiling = inner("cl ? 0 : 0.1", "cr ? 0 : 0.1", strip("plaster", ["(ir + 1) * wk * 0.62", "(ig + 1) * wk * 0.58", "(ib + 1) * wk * 0.50"], [3, 3], [["-room - 0.5", "yC - 0.006"], [0.05, "yC - 0.006"]], { id: "ceiling" }));
+const ceiling = inner("cl ? 0 : 0.1", "cr ? 0 : 0.1", strip("plaster", ["(ir + 1) * wk * 0.62", "(ig + 1) * wk * 0.58", "(ib + 1) * wk * 0.50"], [3, 3], [[0.05, "yC - 0.006"], ["-room - 0.5", "yC - 0.006"]], { id: "ceiling" }));
 const behind = inner("cl ? room + 0.03 : 0.03", "cr ? room + 0.03 : 0.03", { type: "group", when: "length > 0.6", children: [
   ...[0, 1, 2, 3].map((v) => part("wall" + v, { when: `kw == ${v}`, length: "length", tile: true, height: `yC - ${FLOOR}`, offset: [0, FLOOR, "-room + 0.014"], tint: ["ir * wl * 1.05", "ig * wl * 0.97", "ib * wl * 0.84"] })),
   { type: "group", when: "gk > 0 && length > 2.2 && room > pd + 0.62", vars: { a: `(length - ${NOOK}) * (0.30 + 0.45 * rand(s * 5 + gk + 2))` }, children: [   // furniture of the trade, shelves on both sides of it

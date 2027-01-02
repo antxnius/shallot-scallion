@@ -30,7 +30,7 @@ const windowPieces = Object.fromEntries(Object.entries(windowParts).filter(([n])
 
 /** One side of one storey. `seg`: 0 front, 1 right, 2 back, 3 left. */
 const facade = { type: "group",
-  vars: { s: "seg", kd: "seg == 0 ? 2 : seg == 1 ? e1 : seg == 2 ? e2 : e3", n: "max(1, round(length / bay))", yS: "f == 0 ? 0.95 : max(0.5, min(0.95, h * 0.34))", wh: "min(windowHeight, h - yS - 0.3)", yH: "yS + wh", mid: "floor(n / 2)", rich: "mouldings == 'rich'", out: "s == 0 && (e1 == 0 || e3 == 0) ? -0.01 : 0.06", carvedCorner: "e1 == 2 && mouldings == 'rich'", pp: "length / max(1, round(length / bay))", ww: "min(windowWidth, pp - (look == 1 ? 0.24 : look == 2 ? 0.3 : 0.35))", dr: "f == 0 && s == 0 ? floor(door * (n - 0.01)) : -1" },
+  vars: { s: "seg", kd: "seg == 0 ? 2 : seg == 1 ? e1 : seg == 2 ? e2 : e3", n: "max(1, round(length / bay))", yS: "f == 0 ? 0.95 : max(0.5, min(0.95, h * 0.34))", wh: "min(windowHeight, h - yS - 0.3)", yH: "yS + wh", mid: "floor(n / 2)", rich: "mouldings == 'rich'", out: "s == 0 && (e1 == 0 || e3 == 0) ? -0.01 : 0.06", carvedCorner: "e1 == 2 && mouldings == 'rich'", pp: "length / max(1, round(length / bay))", ww: "min(windowWidth, pp - (look == 1 ? 0.24 : look == 2 ? 0.3 : 0.35))", dr: "f == 0 && s == 0 ? (look == 1 && n > 3 ? clamp(floor(door * (n - 0.01)), 1, n - 2) : floor(door * (n - 0.01))) : -1" },
   when: "kd > 0 && look != 3 && !(f == 0 && s == 0 && (ground == 'open' || ground == 'front')) && !(f == 0 && s == 1 && e1 == 2 && ground == 'open')", children: [
     // Slate and plaster: bands above and below the windows, piers between them
     { type: "group", when: "look != 1", vars: { du: "look == 2 ? 0.02 : 0" }, children: [
@@ -39,14 +39,18 @@ const facade = { type: "group",
         wall("rubbleSide", ONE, [2.5, 2.5], [[-0.05, 0.45], [0.05, 0.42], [0.07, 0], [-0.05, 0]], { when: "f == 0", caps: true }),
       ] },
       { type: "group", when: "look == 2", children: [
-        wall("slateWallSide", ONE, SL, [[0.02, "h"], [0.02, "yH"]]), wall("slateWallSide", ONE, SL, [[0.02, "yS"], [0.02, 0.34], [0.1, 0.02], [0.1, -0.02], [-0.06, -0.02]]),
+        wall("slateWallSide", ONE, SL, [[0.02, "h"], [0.02, "yH"]]), wall("slateWallSide", ONE, SL, [[0.02, "yS"], [0.02, 0.34], [0.1, 0.02], [0.1, -0.02], [-0.06, -0.02]], { when: "!whole" }), wall("slateWallSide", ONE, SL, [[0.02, "yS"], [0.02, 0.34]], { when: "whole" }),
       ] },
     ] },
     { type: "group", when: "look == 1", children: [
       beam({ length: "length", height: 0.2, offset: [0, 0, Z + 0.006] }), beam({ length: "length", height: 0.18, offset: [0, "h - 0.18", Z] }),
       beam({ length: "length", height: 0.15, offset: [0, "yS - 0.15", Z - 0.006] }), beam({ when: "h - yH > 0.3", length: "length", height: "h - yH < 0.45 ? h - yH - 0.17 : 0.14", offset: [0, "yH", Z - 0.006] }),
     ] },
-    { type: "group", when: "f > 0 && mouldings != 'none' && (s == 0 || s == 1 && e1 == 2)", children: [
+    { type: "group", when: "f > 0 && mouldings != 'none' && mouldings == 'round'", vars: { xr: "(s == 0 ? e1 : s == 1 ? e2 : s == 2 ? e3 : 2) == 0 ? -0.005 : look == 1 ? 0.04 : 0.13", xl: "(s == 0 ? e3 : s == 1 ? 2 : s == 2 ? e1 : e2) == 0 ? -0.005 : look == 1 ? 0.04 : 0.13" }, children: [
+      part("mouldPlain", { when: "look == 1", length: "length + xl + xr", tile: true, tint: k, offset: ["(xr - xl) / 2", -0.28, "(s == 0 ? jetty : s == 1 ? jx : 0) > 0.02 ? -0.07 : -0.03"] }),
+      part("mouldPlain", { when: "look != 1", length: "length + xl + xr", tile: true, tint: C("c"), height: 0.2, width: 0.22, offset: ["(xr - xl) / 2", -0.2, 0.02] }),
+    ] },
+    { type: "group", when: "f > 0 && mouldings != 'none' && mouldings != 'round' && (s == 0 || s == 1 && e1 == 2)", children: [
       part("mould", { when: "look == 1 && rich", length: "length + 2 * out", tile: true, offset: [0, -0.28, -0.07] }),
       part("mouldPlain", { when: "look == 1 && !rich", length: "length + out", tile: true, tint: k, offset: [0, -0.28, "(s == 1 ? jx : jetty) > 0.02 ? -0.07 : -0.03"] }),
       part("mouldPlain", { when: "look != 1", length: "length + out", tile: true, tint: C("c"), height: 0.2, width: 0.22, offset: [0, -0.2, 0.02] }),
@@ -55,6 +59,7 @@ const facade = { type: "group",
       post: { type: "group", when: "look == 1", children: [
         post({ when: "index > 0 && index < count - 1", height: "h - 0.36", length: 0.19, offset: [0, 0.19, Z + 0.003] }),
         part("corner", { when: "carvedCorner && s == 0 && index == count - 1", height: "h - 0.02", offset: [-0.155, 0, -0.155] }),
+        post({ when: "mouldings == 'round' && index == 0", height: "h - 0.02", length: 0.2, width: 0.2, offset: [0.102, 0, -0.102] }),
         post({ when: "index == 0 && !(carvedCorner && s == 1) || index == count - 1 && !(carvedCorner && s == 0)", height: "h - 0.36", length: 0.28, offset: ["index == 0 ? 0.13 : -0.13", 0.19, Z + 0.003] }),
       ] },
       between: { type: "group", id: "field", vars: { p: "length", ix: "index", tone: "0.93 + 0.1 * random", dd: "ix == dr",
@@ -84,7 +89,7 @@ const facade = { type: "group",
         ] },
         // Fields without a window: a wild man in the middle, long braces at the ends, plain panels between them
         part("mann", { when: "fig", length: "p - 0.17", height: "h - 0.36", tint: k, offset: [0, 0.19, -0.065] }),
-        { type: "group", when: "look == 1 && blank && !fig && (ix == 0 || ix == n - 1)", children: [
+        { type: "group", when: "look == 1 && blank && !dd && !fig && (ix == 0 || ix == n - 1)", children: [
           part("longL", { when: "half", length: "p - 0.2", height: "h - yS - 0.2", tint: k, offset: [0.03, "yS", -0.065] }), part("longR", { when: "!half", length: "p - 0.2", height: "h - yS - 0.2", tint: k, offset: [-0.03, "yS", -0.065] }),
           part("strutV", { length: "p - 0.24", height: "ph", tint: k, offset: [0, 0.195, -0.06] }),
         ] },
@@ -164,7 +169,7 @@ export const params = {
   jetty: num(0, 0.5, 0.01, 0.12, "Auskragung je Geschoss", "Jetty per storey", "m"), jettySide: yes(false, "Auskragung auch rechts", "Jetty on the right too"),
   bay: num(0.7, 3, 0.05, 0.95, "Breite eines Feldes", "Width of a field", "m"), windowWidth: num(0.5, 1.6, 0.01, 0.8, "Fensterbreite", "Window width", "m"), windowHeight: num(0.6, 2.2, 0.05, 1.25, "Fensterhöhe", "Window height", "m"),
   panels: pick("figure", "Geschlossene Felder", "Closed fields", [["windows", "keine", "none"], ["ends", "an den Ecken", "at the corners"], ["figure", "Ecken und Mann-Figur", "Corners and figure"]]), plasterTo: num(0, 6, 1, 0, "Putz bis Obergeschoss", "Plaster up to upper storey (0 = none)"),
-  ornament: pick("struts", "Zierwerk unter den Fenstern", "Ornament below windows", [["none", "schlicht", "plain"], ["struts", "Streben", "Struts"], ["crosses", "Kreuze", "Crosses"], ["rich", "reich", "Rich"]]), mouldings: pick("plain", "Gesimse", "Mouldings", [["none", "keine", "none"], ["plain", "einfarbig", "plain"], ["rich", "bunt geschnitzt", "carved and coloured"]]),
+  ornament: pick("struts", "Zierwerk unter den Fenstern", "Ornament below windows", [["none", "schlicht", "plain"], ["struts", "Streben", "Struts"], ["crosses", "Kreuze", "Crosses"], ["rich", "reich", "Rich"]]), mouldings: pick("plain", "Gesimse", "Mouldings", [["none", "keine", "none"], ["plain", "einfarbig", "plain"], ["round", "einfarbig, ringsum", "plain, on all sides"], ["rich", "bunt geschnitzt", "carved and coloured"]]),
   side1: side(1, "plain"), side2: side(2, "plain"), side3: side(3, "plain"),
   wood: pick("oxblood", "Farbe des Holzes", "Timber colour", [["oxblood", "Ochsenblut", "Oxblood"], ["red", "Rot", "Red"], ["brown", "Braun", "Brown"], ["black", "Schwarzbraun", "Black brown"], ["grey", "Grau", "Grey"], ["ochre", "Ocker", "Ochre"]]),
   wall: pick("white", "Farbe des Putzes", "Plaster colour", [["white", "Weiß", "White"], ["cream", "Creme", "Cream"], ["yellow", "Gelb", "Yellow"], ["ochre", "Ocker", "Ochre"], ["rose", "Altrosa", "Rose"], ["green", "Graugrün", "Grey green"], ["blue", "Graublau", "Grey blue"], ["grey", "Grau", "Grey"], ["sand", "Sand", "Sand"]]),
@@ -189,7 +194,7 @@ export const altstadthaus = {
   root: { type: "group", vars: { length0: "length / 2", jx: "jettySide ? jetty : 0", L: "length + jx * (floors - 1)", D: "width + jetty * (floors - 1)", roofAxis: "roof == 'front'", mans: "roof == 'mansard'", span: "mans ? min(L, D) : roofAxis ? L : D", tp: "tan(pitch)", rs: "mans ? min(mansardHeight, max(2.5, height - groundHeight - 2.35 * (floors - 1))) : span / 2 * tp", ev: "max(2.2, height - rs)", a: "span / 2", ends: "panels != 'windows'", figures: "panels == 'figure'",
     g: "floors == 1 ? ev : min(groundHeight, ev * 0.6)", fh: "(ev - g) / max(1, floors - 1)", lg: "ground == 'timber' ? 1 : ground == 'slate' ? 2 : 0", look0: "style == 'timber' ? 1 : style == 'slate' ? 2 : style == 'open' ? 3 : 0", lt: "floors == 1 ? lg : slateFrom > 0 && floors - 1 >= slateFrom ? 2 : look0", gl: "gable == 'same' ? lt : gable == 'timber' ? 1 : gable == 'slate' ? 2 : 0",
     ...Object.fromEntries([1, 2, 3].map((i) => ["e" + i, `side${i} == 'windows' || side${i} == 'simple' ? 2 : side${i} == 'plain' ? 1 : 0`])), ...colour("k", "wood", WOOD2), ...colour("w", "wall", WALL2), ...colour("c", "trim", TRIM2) }, children: [
-    { type: "repeat", id: "storeys", count: "floors", node: { type: "group", vars: { f: "index", h: "f == 0 ? g : fh", look: "f == 0 ? lg : f <= plasterTo ? 0 : slateFrom > 0 && f >= slateFrom ? 2 : look0", lf: "length + f * jx", df: "width + f * jetty" }, offset: ["f * jx / 2", "f == 0 ? 0 : g + (f - 1) * fh", "f * jetty / 2"], children: [
+    { type: "repeat", id: "storeys", count: "floors", node: { type: "group", vars: { f: "index", h: "f == 0 ? g : fh", look: "f == 0 ? lg : f <= plasterTo ? 0 : slateFrom > 0 && f >= slateFrom ? 2 : look0", whole: "mouldings == 'round' && f > 0 && look == 2 && e1 > 0 && e2 > 0 && e3 > 0", lf: "length + f * jx", df: "width + f * jetty" }, offset: ["f * jx / 2", "f == 0 ? 0 : g + (f - 1) * fh", "f * jetty / 2"], children: [
       { type: "along", spacing: 1000, height: "h", width: "df", between: { type: "along", on: "left", spacing: 1000, height: "h", width: "lf", between: { type: "group", offset: [0, 0, "0 - (length0)"], children: [] } } },
     ] } },
   ] },
@@ -200,10 +205,15 @@ storey.children = [{ type: "along", spacing: 1000, height: "h", width: "df", bet
   { type: "strip", when: "f > 0 && jetty > 0.01", on: "right", material: "plasterSide", color: k, uv: PL, ...SKIN, profile: [[0.02, 0.01], ["0 - jetty - 0.05", 0.01]] }, { type: "strip", when: "f > 0 && jx > 0.01", on: "back", material: "plasterSide", color: k, uv: PL, ...SKIN, profile: [[0.02, 0.01], ["0 - jx - 0.05", 0.01]] },
   // A dark core: whoever looks through a crack between two walls sees a dark house, not the sky behind it.
   { type: "strip", on: "outline", when: "df > 2.4 && lf > 2.4 && look != 3 && !(f == 0 && (ground == 'open' || ground == 'front'))", material: "plasterSide", color: [0.05, 0.05, 0.05], uv: PL, ...SKIN, profile: [["-min(1, min(df, lf) * 0.3)", "h + 0.02"], ["-min(1, min(df, lf) * 0.3)", "f == 0 ? 0 : -0.3"]] },
+  // Slate on all four sides: its foot runs around the house in one piece, and a board closes every corner.
+  { type: "strip", on: "outline", when: "whole", material: "slateWallSide", color: ONE, uv: SL, ...SKIN, profile: [[0.02, 0.34], [0.1, 0.02], [0.1, -0.02], [-0.06, -0.02]] },
+  { type: "along", on: "outline", when: "whole", spacing: 1000, height: "h", between: part("edgeBoard", { height: "h - 0.3", length: 0.09, width: 0.09, offset: ["length / 2 - 0.012", 0.3, -0.012], tint: [0.27, 0.28, 0.3] }) },
   { type: "along", on: "outline", spacing: 1000, height: "h", between: group({ ...facade, vars: { seg: "(segment + 3) % 4", ...facade.vars } }, { type: "group", when: "(segment == 2 && e1 == 0) || (segment == 3 && e2 == 0) || (segment == 0 && e3 == 0)", children: [ // a wall towards a neighbour: plain, but in the colour of the house and with its plinth, for where a gap stays
       wall("plasterSide", C("w").map((q) => `look == 3 ? 0.54 : 0.94 * ${q}`), PL, [["f == 0 && look != 1 ? 0 : -0.03", "h"], ["f == 0 && look != 1 ? 0 : -0.03", 0]], { when: "look != 2" }), wall("slateWallSide", ONE, SL, [["f == 0 ? 0 : -0.03", "h"], ["f == 0 ? 0 : -0.03", 0]], { when: "look == 2" }), wall("rubbleSide", ONE, [2.5, 2.5], [[0, 0.45], [0.03, 0.42], [0.04, 0]], { when: "f == 0 && look == 0" })] },
     // Boards at both corners of the front: slate and shop fronts stand out a little, without them one looks through behind them
-    { type: "group", when: "segment == 1 && (f == 0 ? ground == 'front' || ground == 'open' && e1 != 2 : look == 2)", vars: { cw: "f == 0 ? 0.34 : 0.19", cz: "f == 0 ? 0 : 0.01" }, children: ["0.03 - length / 2", "length / 2 - 0.03"].map((x, i) => ({ type: "group", children: [0, 1].map((dark) => part("edgeBoard", { when: `f ${dark ? ">" : "=="} 0`, height: "h", length: 0.06, width: "cw", offset: [x, 0, "cz"], tint: dark ? [0.27, 0.28, 0.3] : C("w") })) })) }) },
+    { type: "group", when: "segment == 1 && (f == 0 ? ground == 'front' || ground == 'open' && e1 != 2 : look == 2 && !whole)", vars: { cw: "f == 0 ? 0.34 : 0.19", cz: "f == 0 ? 0 : 0.01" }, children: ["0.03 - length / 2", "length / 2 - 0.03"].map((x, i) => ({ type: "group", children: [0, 1].map((dark) => part("edgeBoard", { when: `f ${dark ? ">" : "=="} 0`, height: "h", length: 0.06, width: "cw", offset: [x, 0, "cz"], tint: dark ? [0.27, 0.28, 0.3] : C("w") })) })) },
+    // The stone foot goes on around the two boards of a shop front.
+    ...[["length - 0.09", -0.045], [-0.045, "length - 0.09"]].map((margin) => ({ type: "along", when: "segment == 1 && f == 0 && ground == 'front' && lg == 0", spacing: 1000, margin, width: 0.42, height: 0.45, between: wall("rubbleSide", ONE, [2.5, 2.5], [[-0.02, 0.45], [0.01, 0.42], [0.02, 0]], { on: "outline" }) })) ) },
 ] } } }];
 altstadthaus.root.children.push({ type: "group", vars: { bk: "mans && e2 == 0 ? 0.47 : 0", oe: "overhang < 0.05 ? 0.02 : min(0.45, overhang + 0.1)", og: "overhang", oP: "roofAxis && e1 == 0 ? 0.02 : oe", oN: "(roofAxis ? e3 : e2) == 0 ? 0.02 : oe", gP: "!roofAxis && e3 == 0 ? 0 : og", gN: "(roofAxis ? e2 : e1) == 0 ? 0 : og" }, offset: ["(floors - 1) * jx / 2", 0, "(floors - 1) * jetty / 2"], children: [
   { type: "group", when: "!mans", children: [
