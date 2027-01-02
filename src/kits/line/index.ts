@@ -13,7 +13,8 @@ import { plankFence } from "./plank-fence.ts";
 import { postAndRailFence } from "./post-and-rail-fence.ts";
 import { rampart } from "./rampart.ts";
 import { ropeLine } from "./rope-line.ts";
+import { townRoad } from "./town-road.ts";
 import { streamBank } from "./stream-bank.ts";
 import { wattleFence } from "./wattle-fence.ts";
 
-export const lineKits: readonly Kit[] = [dirtPath, cobbledStreet, corduroyRoad, wattleFence, postAndRailFence, plankFence, palisade, hedge, dryStoneWall, rampart, footbridge, streamBank, ropeLine];
+export const lineKits: readonly Kit[] = [townRoad, dirtPath, cobbledStreet, corduroyRoad, wattleFence, postAndRailFence, plankFence, palisade, hedge, dryStoneWall, rampart, footbridge, streamBank, ropeLine];

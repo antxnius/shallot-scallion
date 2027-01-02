@@ -5,7 +5,7 @@ import { Checker } from "./check.ts";
 import type { Result } from "./check.ts";
 import { atan2Deg } from "./dmath.ts";
 import { MAX_COORDINATE, resolveLimits } from "./limits.ts";
-import type { AreaShape, FaceOpening, FaceShape, Limits, LineOpening, LineShape, Shape, SpotShape, Vec3 } from "./types.ts";
+import type { AreaShape, FaceOpening, FaceShape, Limits, LineJoin, LineOpening, LineShape, RoadArm, Shape, SpotShape, Vec3 } from "./types.ts";
 
 /** Round to whole centimetres, the precision used for generation and transport. */
 export function toCentimetres(v: number): number {
@@ -17,6 +17,13 @@ export function toAngle(degrees: number): number {
   const c = Math.round((degrees - 360 * Math.floor(degrees / 360)) * 100);
   return (c >= 36000 ? c - 36000 : c) / 100;
 }
+
+/** Places and directions of junctions are finer, or a seam would be seen between two roads. */
+const fine = (v: number, digits: number): number => Math.round(v * digits) / digits || 0;
+/** Most roads that meet in one junction. */
+export const MAX_ARMS = 8;
+const MAX_BEND = 500;
+const MAX_ROAD = 100;
 
 const SHAPES = ["line", "face", "area", "spot"] as const;
 
@@ -31,6 +38,20 @@ export function validateShape(value: unknown, options?: Partial<Limits>): Result
   const cm = (v: unknown, path: string, min: number, max: number): number => toCentimetres(c.number(v, path, min, max));
   const point = (v: unknown, path: string): Vec3 => c.vector(v, path, 3, -MAX_COORDINATE, MAX_COORDINATE).map(toCentimetres) as Vec3;
   const points = (v: unknown, path: string, min: number, max: number): Vec3[] => (c.list(v, path, min, max) ?? []).map((p, i) => point(p, `${path}[${i}]`));
+  // The direction is only rounded here. Made to length 1 and rounded again it would change with every check.
+  const arm = (value: unknown, path: string): RoadArm | null => {
+    const g = c.fields(value, path, ["at", "dir", "width", "left", "right"]);
+    if (!g) return null;
+    const dir = c.vector(g.dir, `${path}.dir`, 2, -1, 1).map((v) => fine(v, 100000)) as [number, number];
+    if (Math.abs(dir[0]) + Math.abs(dir[1]) < 0.5) c.fail(`${path}.dir`, "must have the length 1");
+    return {
+      at: c.vector(g.at, `${path}.at`, 3, -MAX_COORDINATE, MAX_COORDINATE).map((v) => fine(v, 10000)) as Vec3,
+      dir,
+      width: cm(g.width, `${path}.width`, 0.1, MAX_ROAD),
+      left: cm(g.left, `${path}.left`, 0, MAX_ROAD),
+      right: cm(g.right, `${path}.right`, 0, MAX_ROAD),
+    };
+  };
   const extent = (pts: Vec3[], path: string): void => {
     for (let axis = 0; axis < 3; axis++) {
       let lo = Infinity;
@@ -48,7 +69,7 @@ export function validateShape(value: unknown, options?: Partial<Limits>): Result
   if (c.errors.length) return c.result(null as never);
 
   if (type === "line") {
-    const f = c.fields(value, "", ["type", "points", "closed", "smooth", "openings"]);
+    const f = c.fields(value, "", ["type", "points", "closed", "smooth", "bends", "openings", "joins", "stretch", "room"]);
     if (!f) return c.result(null as never);
     const shape: LineShape = { type, points: points(f.points, "points", 2, limits.maxPoints) };
     extent(shape.points, "points");
@@ -69,6 +90,36 @@ export function validateShape(value: unknown, options?: Partial<Limits>): Result
         ];
       });
       if (openings.length) shape.openings = openings;
+    }
+    if (f.bends !== undefined) {
+      if (shape.smooth) c.fail("bends", "not possible together with smooth");
+      const list = c.list(f.bends, "bends", shape.points.length, shape.points.length) ?? [];
+      shape.bends = Array.from(list, (v, i) => cm(v, `bends[${i}]`, 0, MAX_BEND));
+    }
+    if (f.stretch !== undefined) {
+      const [a, b] = c.vector(f.stretch, "stretch", 2, 0, MAX_ROAD).map((v) => fine(v, 10000));
+      if (a || b) shape.stretch = [a, b];
+    }
+    if (f.room !== undefined) {
+      const room = Array.from(c.list(f.room, "room", 0, limits.maxOpenings) ?? [], (o, i): [number, number, number] => {
+        const [at, left, right] = c.vector(o, `room[${i}]`, 3, 0, MAX_COORDINATE * 10);
+        return [fine(at, 10000), toCentimetres(Math.min(left, MAX_ROAD)), toCentimetres(Math.min(right, MAX_ROAD))];
+      });
+      if (room.some((r, i) => i > 0 && !(r[0] >= room[i - 1][0]))) c.fail("room", "must be sorted by distance");
+      if (room.length) shape.room = room;
+    }
+    if (f.joins !== undefined) {
+      const joins = Array.from(c.list(f.joins, "joins", 0, limits.maxOpenings) ?? [], (o, i): LineJoin | null => {
+        const path = `joins[${i}]`;
+        const g = c.fields(o, path, ["from", "to", "arms", "tight"]);
+        if (!g) return null;
+        const at = (v: unknown, name: string): number => fine(c.number(v, `${path}.${name}`, 0, MAX_COORDINATE * 10), 10000);
+        const join: LineJoin = { from: at(g.from, "from"), to: at(g.to, "to") };
+        if (g.arms !== undefined) join.arms = Array.from(c.list(g.arms, `${path}.arms`, 2, MAX_ARMS) ?? [], (v, k) => arm(v, `${path}.arms[${k}]`)).filter((a) => a !== null);
+        if (g.tight !== undefined && c.bool(g.tight, `${path}.tight`)) join.tight = true;
+        return join;
+      }).filter((j) => j !== null);
+      if (joins.length) shape.joins = joins;
     }
     return c.result(shape);
   }

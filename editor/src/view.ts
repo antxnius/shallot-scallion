@@ -4,8 +4,8 @@
 // The 3D view: ground, light, camera and the structures of the project.
 
 import * as THREE from "three";
-import { ScallionError, generate, pickPart } from "../../src/index.ts";
-import type { FaceShape, Kit, Layout, Shape, SpotShape, Terrain, Vec3 } from "../../src/index.ts";
+import { ScallionError, generate, pickPart, validateShape } from "../../src/index.ts";
+import type { FaceShape, Kit, Layout, LineShape, Shape, SpotShape, Terrain, Vec3 } from "../../src/index.ts";
 import { usesHeights } from "../../src/project/index.ts";
 import { forgetMeshes, trianglesOf, mirror, mirrorFrom, NOTHING, ownPicture } from "./assets.ts";
 import { Glide, GLIDE, nearestTurn } from "./camera.ts";
@@ -13,6 +13,7 @@ import type { Pose } from "./camera.ts";
 import { isSoftware, Pace, rendererName } from "./graphics.ts";
 import { addLoad, isFull, loadOf, noLoad } from "./load.ts";
 import type { Load } from "./load.ts";
+import { RoadNet, curveOf, isRoad } from "./roads.ts";
 import { findKit, ready } from "./project.ts";
 import type { Item, Project } from "./project.ts";
 import { style } from "./look.ts";
@@ -50,6 +51,8 @@ export type Built = {
   kit: Kit;
   terrain: string;
   base: number | undefined;
+  /** A road with its junctions. */
+  road: LineShape | undefined;
   layout: Layout;
   load: Load;
 };
@@ -58,9 +61,9 @@ export type Built = {
 export type Failure = { why: "shape" | "kit" | "many" | "held"; detail: string };
 
 /** What a structure is built from. */
-type Source = Pick<Built, "item" | "kit" | "terrain" | "base">;
+type Source = Pick<Built, "item" | "kit" | "terrain" | "base" | "road">;
 
-const sameSource = (a: Source, b: Source): boolean => a.base === b.base && a.kit === b.kit && a.terrain === b.terrain && a.item.shape === b.item.shape && a.item.params === b.item.params && a.item.seed === b.item.seed;
+const sameSource = (a: Source, b: Source): boolean => a.road === b.road && a.base === b.base && a.kit === b.kit && a.terrain === b.terrain && a.item.shape === b.item.shape && a.item.params === b.item.params && a.item.seed === b.item.seed;
 
 export type Handle = {
   position: THREE.Vector3;
@@ -123,6 +126,9 @@ export class View {
   private draft: { layout: Layout; kit: Kit } | null = null;
   private terrainKind = "";
   private houses = new Map<Shape, number>();
+  private readonly net = new RoadNet();
+  /** Roads that are shown with a junction they do not have yet. */
+  private readonly lent = new Set<string>();
   private project: Project | null = null;
   private queue: Source[] = [];
   private order = new Map<string, number>();
@@ -456,13 +462,14 @@ export class View {
     for (const map of [this.failed, this.tried]) for (const id of [...map.keys()]) if (!this.order.has(id)) map.delete(id);
     for (const id of this.held) if (!this.order.has(id)) this.held.delete(id);
 
+    const roads = this.net.update(project, this.terrain);
     for (const item of project.items) {
       const kit = findKit(project, item.kit);
       if (!kit) {
         this.failed.set(item.id, { why: "kit", detail: item.kit });
         continue;
       }
-      const source: Source = { item, kit, terrain: project.terrain, base: this.houses.get(item.shape) };
+      const source: Source = { item, kit, terrain: project.terrain, base: this.houses.get(item.shape), road: roads.get(item.id) };
       const old = this.built.get(item.id);
       const tried = this.tried.get(item.id);
       if (old && sameSource(old, source)) {
@@ -492,14 +499,14 @@ export class View {
     const few = !this.progress && this.queue.length <= FEW;
     do {
       const source = this.queue.shift()!;
-      const { item, kit, base } = source;
+      const { item, kit, base, road } = source;
       const old = this.built.get(item.id);
       if (isFull(this.load) && !old) {
         this.failed.set(item.id, { why: "many", detail: "" });
         continue;
       }
       try {
-        const layout = generate(ready(kit), onGround(item.shape, this.terrain, base, usesHeights(kit)), { seed: item.seed, params: item.params, terrain: this.terrain });
+        const layout = generate(ready(kit), road ?? onGround(item.shape, this.terrain, base, usesHeights(kit)), { seed: item.seed, params: item.params, terrain: this.terrain });
         if (old) addLoad(this.load, old.load, -1);
         const built: Built = { ...source, layout, load: loadOf(layout, trianglesOf(layout, kit)) };
         this.built.set(item.id, built);
@@ -508,6 +515,7 @@ export class View {
         if (old && few) this.live.set(item.id, performance.now());
         else this.live.delete(item.id);
         if (!item.hidden) this.scenery.set(item.id, layout, kit, this.order.get(item.id) ?? 0, this.live.has(item.id));
+        this.lent.delete(item.id);
         this.arrange(built);
         this.failed.delete(item.id);
         this.held.delete(item.id);
@@ -597,6 +605,7 @@ export class View {
       addLoad(this.load, b.load);
       if (!b.item.hidden) this.scenery.set(id, b.layout, b.kit, this.order.get(id) ?? 0, false);
     }
+    this.lent.clear();
     if (this.draft) {
       this.scenery.remove(DRAFT);
       this.scenery.set(DRAFT, this.draft.layout, this.draft.kit, LAST, true);
@@ -617,13 +626,50 @@ export class View {
     if (any) this.onSettled();
   }
 
+  layoutOf(id: string): Layout | null {
+    return this.built.get(id)?.layout ?? null;
+  }
+
+  /** Whether the start and the end of a road belong to a junction, so that their own look does not show. */
+  joinedEnds(id: string): [boolean, boolean] {
+    const b = this.built.get(id);
+    const joins = b?.road?.joins ?? [];
+    const c = b?.road && curveOf(b.road);
+    const [before, after] = b?.road?.stretch ?? [0, 0];
+    return c && !c.closed ? [joins.some((j) => j.from <= 0.001), joins.some((j) => j.to >= c.total + before + after - 0.001)] : [false, false];
+  }
+
+  /** The neighbours of a road that is being drawn already show the junction. */
+  private lend(changed: ReadonlyMap<string, LineShape>): void {
+    for (const id of [...this.lent]) {
+      if (changed.has(id)) continue;
+      this.lent.delete(id);
+      const b = this.built.get(id);
+      if (b && !b.item.hidden) this.scenery.set(id, b.layout, b.kit, this.order.get(id) ?? 0, false);
+    }
+    for (const [id, shape] of changed) {
+      const b = this.built.get(id);
+      if (!b || b.item.hidden) continue;
+      const layout = generate(ready(b.kit), shape, { seed: b.item.seed, params: b.item.params, terrain: this.terrain });
+      this.scenery.set(id, layout, b.kit, this.order.get(id) ?? 0, true);
+      this.lent.add(id);
+    }
+  }
+
   /** Show something that is not yet part of the project. Returns the layout, or null if nothing can be built. */
   showDraft(kit: Kit | null, shape?: Shape, options: { seed?: number; params?: Item["params"] } = {}): Layout | null {
     const old = this.draft;
     this.draft = null;
+    let changed: ReadonlyMap<string, LineShape> = new Map();
     if (kit && shape) {
       try {
-        const layout = generate(ready(kit), onGround(shape, this.terrain, undefined, usesHeights(kit)), { ...options, terrain: this.terrain });
+        let place = onGround(shape, this.terrain, undefined, usesHeights(kit));
+        if (isRoad(kit) && this.project && validateShape(shape).ok) {
+          const net = this.net.with(this.project, { id: DRAFT, kit, params: options.params ?? {}, shape }, this.terrain);
+          place = net.draft;
+          changed = net.changed;
+        }
+        const layout = generate(ready(kit), place, { ...options, terrain: this.terrain });
         // Together with everything else, so that its surfaces already lie where they will stay.
         this.scenery.set(DRAFT, layout, kit, LAST, true);
         this.draft = { layout, kit };
@@ -632,6 +678,7 @@ export class View {
       }
     }
     if (old && !this.draft) this.scenery.remove(DRAFT);
+    this.lend(changed);
     if (old || this.draft) this.redraw(true);
     return this.draft?.layout ?? null;
   }
@@ -981,6 +1028,11 @@ export class View {
       this.range = range;
       this.placeCamera();
     } else this.glide.aim({ x: to.x, z: to.z, range }, GLIDE.view);
+  }
+
+  /** Show at least this much, from further away. */
+  widen(range: number): void {
+    if (this.glide.goal.range < range) this.glide.aim({ range }, GLIDE.view);
   }
 
   /** Stop where the camera is. */

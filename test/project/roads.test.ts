@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.1
+// Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Collection, createPlacement, generatePlacement, prepareKit, toShareCode, fromShareCode } from "../../src/core/index.ts";
+import type { Layout, LineShape, Params, Placement } from "../../src/core/index.ts";
+import { builtinKits } from "../../src/kits/index.ts";
+import { townRoad } from "../../src/kits/line/town-road.ts";
+import { hills, joinRoads, loadProject, readProject, writeProject } from "../../src/project/index.ts";
+
+const kit = prepareKit(townRoad);
+const road = (points: [number, number][], params: Params = {}, bends?: number[], more: Partial<LineShape> = {}): Placement =>
+  createPlacement(kit, { type: "line", points: points.map(([x, z]) => [x, 0, z]), bends: bends ?? points.map(() => 0), ...more }, { params });
+const join = (...list: Placement[]): Placement[] => joinRoads(list, [kit]);
+const joinsOf = (p: Placement) => (p.shape as LineShape).joins ?? [];
+/** Number of roads at every junction. */
+const arms = (list: readonly Placement[]): number[] => list.flatMap((p) => joinsOf(p).flatMap((j) => (j.arms ? [j.arms.length] : [])));
+const tight = (list: readonly Placement[]): number => list.flatMap((p) => joinsOf(p).filter((j) => j.tight)).length;
+const at = (angle: number, l = 40): [number, number] => [Math.round(l * Math.cos((angle * Math.PI) / 180) * 100) / 100, Math.round(l * Math.sin((angle * Math.PI) / 180) * 100) / 100];
+
+/** Places of a fine grid that lie under more than one upward triangle. */
+function layers(list: readonly Layout[]): { covered: number; twice: number } {
+  const cells = new Map<string, number>();
+  for (const l of list) {
+    for (const m of l.meshes) {
+      if (m.material === "plaster") continue;
+      const p = (i: number): [number, number] => [m.positions[m.indices[i] * 3], m.positions[m.indices[i] * 3 + 2]];
+      for (let i = 0; i < m.indices.length; i += 3) {
+        const [a, b, c] = [p(i), p(i + 1), p(i + 2)];
+        const area = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
+        if (Math.abs(area) < 1e-4 || [0, 1, 2].some((k) => m.colors[m.indices[i + k] * 4 + 3] < 1)) continue;
+        assert.ok(area > 0, `${m.material} faces down at ${a}`);
+        const side = (s: [number, number], e: [number, number], x: number, z: number): number => ((e[1] - s[1]) * (x - s[0]) - (e[0] - s[0]) * (z - s[1])) / area;
+        for (let x = Math.ceil((Math.min(a[0], b[0], c[0]) - 0.137) * 4) / 4 + 0.137; x < Math.max(a[0], b[0], c[0]); x += 0.25) {
+          for (let z = Math.ceil((Math.min(a[1], b[1], c[1]) - 0.173) * 4) / 4 + 0.173; z < Math.max(a[1], b[1], c[1]); z += 0.25) {
+            if (side(a, b, x, z) > 1e-3 && side(b, c, x, z) > 1e-3 && side(c, a, x, z) > 1e-3) {
+              const key = `${Math.round(x * 4 - 0.548)},${Math.round(z * 4 - 0.692)}`;
+              cells.set(key, (cells.get(key) ?? 0) + 1);
+            }
+          }
+        }
+      }
+    }
+  }
+  return { covered: cells.size, twice: [...cells.values()].filter((n) => n > 1).length };
+}
+
+test("crossings, side roads, forks and corners at every usual angle", () => {
+  for (let a = 20; a <= 160; a += 10) {
+    const [x, z] = at(a);
+    const cases: [string, number, Placement[]][] = [
+      ["crossing", 4, join(road([[-40, 0], [40, 0]]), road([[-x, -z], [x, z]], { width: 4, surface: "setts" }))],
+      ["side road", 3, join(road([[-40, 0], [40, 0]]), road([[0, 0], [x, z]], { pavement: "left" }))],
+      ["corner", 2, join(road([[40, 0], [0, 0]]), road([[0, 0], [x, z]]))],
+    ];
+    for (const [name, count, list] of cases) {
+      assert.deepEqual(arms(list), [count], `${name} ${a}`);
+      assert.equal(tight(list), 0, `${name} ${a}`);
+      const layouts = list.map((p) => generatePlacement(kit, p));
+      for (const l of layouts) assert.deepEqual(l.warnings, [], `${name} ${a}`);
+      const { covered, twice } = layers(layouts);
+      assert.ok(covered > 2000 && twice <= 2, `${name} ${a}: ${twice} of ${covered} places covered twice`);
+    }
+  }
+});
+
+test("five and eight roads at one point, roundabouts, loops", () => {
+  const star = (n: number): Placement[] => join(...Array.from({ length: n }, (_, i) => road([[0, 0], at((360 / n) * i + 3)])));
+  assert.deepEqual(arms(star(5)), [5]);
+  assert.deepEqual(arms(star(8)), [8]);
+  for (const r of [9, 15]) {
+    const ring = road([[-r, -r], [r, -r], [r, r], [-r, r]], {}, [r, r, r, r], { closed: true });
+    const list = join(ring, road([[r, 0], [r + 30, 0]]), road([[-r, 0], [-r - 30, 0]]), road([[0, r], [0, r + 30]]));
+    assert.deepEqual(arms(list), [3, 3, 3]);
+    assert.equal(tight(list), 0);
+    assert.ok(layers(list.map((p) => generatePlacement(kit, p))).twice <= 4);
+  }
+  // A road that ends on itself, and one that crosses itself.
+  assert.deepEqual(arms(join(road([[0, 0], [40, 0], [40, 30], [10, 30], [10, 1]], {}, [0, 8, 8, 8, 0]))), [3]);
+  assert.deepEqual(arms(join(road([[0, 0], [40, 30], [40, 0], [0, 30]], {}, [0, 10, 10, 0]))), [4]);
+});
+
+test("the road that goes through builds the junction, wherever it is in the list, and of several the widest", () => {
+  const [a, b] = [road([[-30, 0], [30, 0]]), road([[0, 0], [0, 30]])];
+  assert.ok(joinsOf(join(a, b)[0])[0].arms);
+  assert.ok(joinsOf(join(b, a)[1])[0].arms);
+  const builder = (...list: Placement[]): number => join(...list).findIndex((p) => joinsOf(p).some((j) => j.arms));
+  // A side road does not cut it into pieces, however wide it is.
+  const wide = road([[0, 0], [0, 30]], { width: 8 });
+  assert.equal(builder(a, wide), 0);
+  // The same where the street is made of two roads.
+  assert.notEqual(builder(wide, road([[-30, 0], [0, 0]]), road([[0, 0], [30, 2]])), 0);
+  assert.equal(builder(a, road([[0, -30], [0, 30]], { width: 8 })), 1);
+});
+
+test("neighbouring side roads share the room or become one junction", () => {
+  const main = road([[-40, 0], [40, 0]]);
+  for (let gap = 0.5; gap < 25; gap += 1.1) {
+    const list = join(main, road([[0, 0], [0, 30]]), road([[gap, 0], [gap, -30]]));
+    assert.equal(tight(list), 0, `${gap} m`);
+    assert.equal(arms(list).reduce((s, n) => s + n, 0), arms(list).length === 1 ? 4 : 6, `${gap} m`);
+    assert.ok(layers(list.map((p) => generatePlacement(kit, p))).twice <= 4, `${gap} m`);
+  }
+});
+
+test("an end anywhere on the other road joins it, one beside it does not", () => {
+  const main = road([[-40, 0], [40, 0]]);
+  for (const z of [-4, -2, 0, 3, 4.4]) assert.deepEqual(arms(join(main, road([[0, z], [0, 30]]))), [3], String(z));
+  for (const z of [4.6, 7]) assert.deepEqual(arms(join(main, road([[0, z], [0, 30]]))), [], String(z));
+  // A short piece behind the crossing is kept and made long enough.
+  const stub = join(main, road([[0, -5], [0, 30]]));
+  assert.deepEqual(arms(stub), [4]);
+});
+
+test("roads on top of each other: one gives way, nothing lies there twice", () => {
+  const cases = [
+    join(road([[0, 0], [40, 0]]), road([[0, 0], [40, 0]])),
+    join(road([[0, 0], [40, 0]]), road([[0, 3], [40, 3]])),
+    join(road([[-40, 0], [40, 0]]), road([[-40, -3], [40, 3]])),
+  ];
+  for (const list of cases) {
+    assert.ok(tight(list) > 0);
+    const layouts = list.map((p) => generatePlacement(kit, p));
+    assert.ok(layouts.some((l) => l.warnings.some((w) => w.code === "road-tight")));
+    assert.ok(layers(layouts).twice <= 4);
+  }
+  // Side by side, each with its full width, both stay whole.
+  assert.equal(tight(join(road([[0, 0], [40, 0]]), road([[0, 8.5], [40, 8.5]]))), 0);
+});
+
+test("a bridge above a road has no junction with it", () => {
+  const high = createPlacement(kit, { type: "line", points: [[0, 6, -20], [0, 6, 20]], bends: [0, 0] });
+  assert.deepEqual(arms(join(road([[-20, 0], [20, 0]]), high)), []);
+});
+
+test("joining again gives the same, and old junctions disappear", () => {
+  const list = join(road([[-30, 0], [30, 0]]), road([[0, -30], [0, 30]], { surface: "earth" }));
+  assert.deepEqual(join(...list), list);
+  const [alone] = join(list[0]);
+  assert.equal((alone.shape as LineShape).joins, undefined);
+  for (const p of list) assert.deepEqual(fromShareCode(toShareCode(p)), { ok: true, value: p });
+});
+
+test("roads meet at the same points on hills", () => {
+  const list = join(road([[-30, 0], [30, 0]]), road([[2, 0], [9, 30]], { width: 4 }));
+  const [a, b] = list.map((p) => generatePlacement(kit, p, { terrain: hills }));
+  const points = (l: Layout): string[] => {
+    const m = l.meshes.find((x) => x.material === "asphalt")!;
+    return Array.from({ length: m.positions.length / 3 }, (_, i) => [0, 1, 2].map((k) => (Math.round(m.positions[i * 3 + k] * 200) / 200).toFixed(2)).join());
+  };
+  const shared = new Set(points(a).filter((p) => points(b).includes(p)));
+  // Six across a road of 4 m.
+  assert.ok(shared.size >= 6, `${shared.size} shared points`);
+});
+
+test("project, collection and share code give the same roads, and files hold no junctions", () => {
+  const structures = [
+    { kit: "town-road", shape: { type: "line", points: [[0, 0, 0], [40, 0, 0]], bends: [0, 0] } },
+    { kit: "town-road", params: { surface: "setts" }, shape: { type: "line", points: [[20, 0, 0], [20, 0, 20], [40, 0, 30]], bends: [0, 9, 0] } },
+    { kit: "wattle-fence", shape: { type: "line", points: [[0, 0, 9], [9, 0, 9]] } },
+  ];
+  const { placements, kits, terrain, problems, project } = loadProject({ format: "scallion-project", structures }, builtinKits);
+  assert.deepEqual(problems, []);
+  assert.deepEqual(arms(placements.map((p) => p.placement)), [3]);
+  const collection = new Collection({ kits, terrain });
+  for (const { id, placement } of placements) collection.set(id, placement);
+  for (const { layout } of collection.update().added) assert.deepEqual(layout.warnings, []);
+  const text = JSON.stringify(writeProject(project, builtinKits));
+  assert.ok(text.includes('"bends"') && !text.includes('"joins"') && !text.includes('"stretch"'));
+  // Junctions in a file are not believed.
+  const faked = structures.map((s, i) => (i ? s : { ...s, shape: { ...s.shape, joins: [{ from: 5, to: 30, tight: true }], stretch: [9, 9] } }));
+  assert.deepEqual(readProject({ format: "scallion-project", structures: faked }, builtinKits).project.structures[0].shape, project.structures[0].shape);
+});
+
+test("many roads and nonsense end in time", () => {
+  const grid = Array.from({ length: 40 }, (_, i) => (i % 2 ? road([[i * 20, -20], [i * 20, 800]]) : road([[-20, i * 20], [800, i * 20]])));
+  let start = performance.now();
+  const joined = join(...grid);
+  assert.equal(arms(joined).length, 400);
+  assert.ok(performance.now() - start < 20000);
+  const knot = Array.from({ length: 60 }, (_, i) => road(Array.from({ length: 60 }, (_, k): [number, number] => [((i * 7919 + k * 104729) % 997) / 10, ((i * 6101 + k * 7907) % 991) / 10])));
+  start = performance.now();
+  join(...knot);
+  assert.ok(performance.now() - start < 20000);
+});
+
+test("on hills roads meet where they cross, whatever the heights of their points", () => {
+  const [a, b] = [road([[-30, 0], [30, 0]], {}, undefined, { points: [[-30, 9, 0], [30, 0, 0]] }), road([[0, -30], [0, 30]])];
+  const joins = (list: Placement[]): number => list.filter((p) => p.shape.type === "line" && p.shape.joins).length;
+  assert.equal(joins(joinRoads([a, b], [kit])), 0);
+  assert.equal(joins(joinRoads([a, b], [kit], { height: (x) => x / 5 })), 2);
+});
+
+test("a side road close to a crossing keeps its own junction", () => {
+  const list = join(road([[-40, 0], [40, 0]]), road([[0, 30], [0, -30]], { width: 4.5 }), road([[22, 28], [10, 0]], { width: 4 }));
+  const joins = list.map((p) => (p.shape as LineShape).joins ?? []);
+  assert.deepEqual(joins.map((j) => j.length), [2, 1, 1]);
+  assert.ok(joins.flat().every((j) => !j.tight));
+});
+
+const soft = (points: [number, number][], params: Params = {}, more: Partial<LineShape> = {}): Placement => road(points, params, points.map(() => 12), more);
+const build = (list: readonly Placement[]): Layout[] => list.map((p) => generatePlacement(kit, p));
+/** Metres of a road that are left out. */
+const lost = (p: Placement): number => joinsOf(p).reduce((sum, j) => sum + (j.tight ? j.to - j.from : 0), 0);
+/** Every place on the middle of a road is covered, apart from where it gives way. */
+function covered(list: readonly Placement[], index: number, points: [number, number][]): void {
+  const all = build(list);
+  for (const [x, z] of points) {
+    const hit = all.some((l) =>
+      l.meshes.some((m) => {
+        for (let i = 0; i < m.indices.length; i += 3) {
+          const [a, b, c] = [0, 1, 2].map((k): [number, number] => [m.positions[m.indices[i + k] * 3], m.positions[m.indices[i + k] * 3 + 2]]);
+          const area = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
+          const side = (s: [number, number], e: [number, number]): number => ((e[1] - s[1]) * (x - s[0]) - (e[0] - s[0]) * (z - s[1])) / area;
+          if (Math.abs(area) > 1e-5 && side(a, b) > -1e-3 && side(b, c) > -1e-3 && side(c, a) > -1e-3) return true;
+        }
+        return false;
+      }),
+    );
+    assert.ok(hit, `road ${index} is missing at ${x}, ${z}`);
+  }
+}
+
+test("roads side by side share the pavement instead of giving way", () => {
+  for (const d of [6, 7, 8, 9]) {
+    const list = join(road([[-30, 0], [30, 0]]), road([[-25, d], [25, d]]));
+    assert.equal(tight(list), 0, `${d} m`);
+    assert.ok(list.every((p) => d > 8.5 || (p.shape as LineShape).room), `${d} m`);
+    assert.ok(layers(build(list)).twice <= 6, `${d} m`);
+  }
+  const sides = join(road([[-30, 0], [30, 0]]), road([[-4, 0], [-4, 30]]), road([[4, 0], [4, 30]]));
+  assert.equal(tight(sides), 0);
+  assert.deepEqual(arms(sides), [4]);
+  // The carriageways themselves do not fit beside each other.
+  assert.ok(tight(join(road([[-30, 0], [30, 0]]), road([[-25, 4], [25, 4]]))) > 0);
+});
+
+test("flat angles join, and roads hardly get longer than drawn", () => {
+  for (const a of [8, 10, 12, 15]) {
+    const list = join(road([[-40, 0], [70, 0]]), road([[0, 0], at(a, 70)]));
+    assert.deepEqual(arms(list), [3], `${a} degrees`);
+    assert.equal(tight(list), 0, `${a} degrees`);
+  }
+  for (const a of [140, 150, 160, 164]) {
+    const list = join(road([[-10, 0], [0, 0]]), road([[0, 0], at(a, 10)]));
+    for (const p of list) assert.ok(Math.max(...((p.shape as LineShape).stretch ?? [0])) <= 2.5, `${a} degrees`);
+  }
+});
+
+test("a road beside itself", () => {
+  // Back onto itself at a flat angle.
+  const self = join(soft([[-30, -10], [0, -10], [15, 10], [-15, -8]]));
+  assert.deepEqual(arms(self), [3]);
+  assert.ok(layers(build(self)).twice <= 4);
+  for (const gap of [6, 7]) {
+    const turn = join(soft([[-20, 0], [0, 0], [0, gap], [-20, gap]]));
+    assert.equal(tight(turn), 0, `${gap} m`);
+    assert.ok(layers(build(turn)).twice <= 4, `${gap} m`);
+  }
+  // No room for both halves: one of them stays, and a notice says so.
+  for (const points of [[[-20, 0], [0, 0], [0, 5], [-20, 5]], [[0, 0], [40, 0], [0, 2]], [[-15, -10], [10, -10], [-15, -10]]] as [number, number][][]) {
+    const list = join(soft(points));
+    const layouts = build(list);
+    assert.ok(layouts[0].warnings.some((w) => w.code === "road-tight"));
+    assert.ok(layers(layouts).twice <= 4);
+    assert.ok(lost(list[0]) < 45);
+    covered(list, 0, [[points[0][0] + 8, points[0][1]]]);
+  }
+  // Closed rings without any room in the middle are still built.
+  for (const points of [[[-3, -3], [3, -3], [3, 3], [-3, 3]], [[-15, -10], [10, -10], [-15, -10]]] as [number, number][][]) assert.ok(build(join(soft(points, {}, { closed: true })))[0].meshes.length > 0);
+});
+
+test("side roads that cross each other close to a narrow main road do not float", () => {
+  const cases: [number, [number, number], number, [number, number]][] = [[0, [10.26, 28.19], 14, [-5.28, 22.98]], [0, [6.84, 18.79], 10, [3.16, 18.79]], [0, [19.28, 22.98], 10, [-0.26, 28.19]]];
+  for (const width of [4, 5.5]) {
+    for (const [a, p, b, q] of cases) {
+      const list = join(road([[-50, 0], [60, 0]], { width }), road([[a, 0], p]), road([[b, 0], q]));
+      const layouts = build(list);
+      const main = joinsOf(list[0]);
+      assert.equal(main.length, 1);
+      // At least one of them reaches the main road whole. If the other one gives way, it says so.
+      const whole = list.slice(1).filter((r) => lost(r) === 0).length;
+      assert.ok(whole >= 1);
+      assert.equal(layouts.slice(1).some((l) => l.warnings.some((w) => w.code === "road-tight")), whole === 1);
+      assert.ok(layers(layouts).twice <= 6);
+    }
+  }
+});
+
+test("in a big town roads still give way to each other", () => {
+  const n = 12;
+  const town = Array.from({ length: n }, (_, i) => [road([[i * 50, -20], [i * 50, n * 50]]), road([[-20, i * 50], [n * 50, i * 50]])]).flat();
+  const list = join(...town, road([[-500, 0], [-460, 0]]), road([[-500, 3], [-460, 3]]));
+  assert.equal(arms(list).length, n * n);
+  assert.equal(tight(list), 1);
+});
+
+test("more side roads than a road can have junctions leave no holes", () => {
+  const main = road([[-900, 0], [900, 0]]);
+  const list = join(main, ...Array.from({ length: 80 }, (_, i) => road([[-880 + i * 22, -15], [-880 + i * 22, 15]])));
+  assert.ok(joinsOf(list[0]).length <= 64);
+  covered(list, 0, Array.from({ length: 81 }, (_, i): [number, number] => [-890 + i * 22, 0.4]));
+  assert.ok(layers(build(list.slice(-20))).twice <= 4);
+});
+
+test("a turning place without room says so, and that no road is missing", () => {
+  const codes = (list: Placement[]): string[] => build(list).flatMap((l) => l.warnings.map((w) => w.code));
+  for (const l of [3, 5]) assert.deepEqual(codes(join(road([[-l, 0], [l, 0]], { start: "turn", end: "turn" }))), ["road-turn"]);
+  for (const l of [9, 10, 11, 12, 13, 14]) assert.deepEqual(codes(join(road([[-35, 0], [35, 0]]), road([[0, 0], [0, l]], { end: "turn" }))), ["road-turn"], `${l} m`);
+  assert.deepEqual(codes(join(road([[-35, 0], [35, 0]]), road([[0, 0], [0, 16]], { end: "turn" }))), []);
+  // On its own road there is no more room than on another one.
+  for (const d of [9, 10, 11, 12]) {
+    const list = join(road([[0, 0], [30, 0], [30, d], [-20, d]], { start: "turn" }, [6, 6, 6, 6]));
+    assert.equal(codes(list).includes("road-turn"), d < 12, `${d} m`);
+    assert.ok(layers(build(list)).twice <= 2, `${d} m`);
+  }
+});
+
+test("a sharp turn keeps its tip at every angle", () => {
+  for (const pavement of ["auto", "none"]) {
+    for (const l of [30, 45]) {
+      for (let a = 14; a <= 70; a += 4) {
+        const radius = Math.round(50 / (1 / Math.sin((a * Math.PI) / 360) - 1)) / 10;
+        const list = join(road([[l, 0], [0, 0], at(a, l)], { pavement }, [0, Math.min(12, Math.max(0.1, radius)), 0]));
+        assert.equal(tight(list), 0, `${a} degrees, ${l} m`);
+        assert.ok(layers(build(list)).twice <= 4, `${a} degrees, ${l} m`);
+      }
+    }
+  }
+});
+
+/** Streets right through a town in all directions, a little bent. */
+function town(seed: number, n: number, size: number, x = 0): Placement[] {
+  let state = seed;
+  const rnd = (): number => (state = (Math.imul(state, 1103515245) + 12345) >>> 0) / 4294967296;
+  const cm = (v: number): number => Math.round(v * 100) / 100;
+  return Array.from({ length: n }, () => {
+    const [a, off] = [rnd() * Math.PI, (rnd() - 0.5) * size * 0.8];
+    const [dx, dz] = [Math.cos(a), Math.sin(a)];
+    return soft([-1, -0.33, 0.33, 1].map((t): [number, number] => {
+      const o = off + (rnd() - 0.5) * 20;
+      return [cm(x + size / 2 + (dx * t * size) / 2 - dz * o), cm(size / 2 + (dz * t * size) / 2 + dx * o)];
+    }));
+  });
+}
+
+test("irregular towns are joined completely", () => {
+  for (const [seed, n, size] of [[1, 12, 300], [2, 16, 300], [3, 16, 300]]) {
+    const layouts = build(join(...town(seed, n, size)));
+    assert.ok(!layouts.some((l) => l.warnings.some((w) => w.code === "road-many")), `${n} roads`);
+    const { covered: all, twice } = layers(layouts);
+    assert.ok(twice <= all / 5000, `${n} roads: ${twice} of ${all} places covered twice`);
+  }
+});
+
+test("a part with too many roads does not spoil the others, and says so", () => {
+  const grid = Array.from({ length: 4 }, (_, i) => [road([[980, i * 40], [1140, i * 40]]), road([[1000 + i * 40, -20], [1000 + i * 40, 140]])]).flat();
+  const alone = join(...grid);
+  assert.equal(arms(alone).length, 16);
+  const list = join(...town(4, 60, 500), ...grid);
+  assert.deepEqual(list.slice(60), alone);
+  assert.ok(build(list.slice(0, 60)).some((l) => l.warnings.some((w) => w.code === "road-many")));
+});
+
+test("side roads close to each other on both sides all join", () => {
+  for (const gap of [5, 6, 7, 8]) {
+    for (const n of [3, 4, 6]) {
+      const list = join(road([[-70, 0], [70, 0]]), ...Array.from({ length: n }, (_, i) => road([[i * gap - 30, 0], [i * gap - 30, i % 2 ? 25 : -25]])));
+      assert.equal(tight(list), 0, `${n} roads every ${gap} m`);
+      assert.ok(layers(build(list)).twice < 0.5, `${n} roads every ${gap} m: twice`);
+    }
+  }
+  assert.equal(tight(join(road([[-40, 0], [40, 0]]), road([[0, 0], [2, 20]]), road([[6, 0], [10, -20]]), road([[14, 0], [30, 20]]), road([[24, 0], [24, -20]]))), 0);
+});
+
+test("a road that lies on another one for a part keeps its free part", () => {
+  for (const third of [[[6, 14], [4, -14]], [[7, 14], [7, -10]]] as [number, number][][]) {
+    const list = join(road([[-14, 0], [14, 0]]), road([[4, -14], [4, 0]]), road(third));
+    const length = Math.abs(third[0][1] - third[1][1]);
+    assert.ok(lost(list[2]) > 0 && lost(list[2]) < length * 0.6, `${lost(list[2])} of ${length} m missing`);
+    assert.ok(arms(list).includes(4), "the free part joins the crossing");
+    assert.ok(layers(build(list)).twice < 0.5);
+  }
+});

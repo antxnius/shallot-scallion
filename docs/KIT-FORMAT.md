@@ -109,6 +109,13 @@ the layout gets a `stretch` warning.
 `at` is the **middle** of the opening, measured horizontally from the start. On a closed line an opening may
 lie across the start. Kinds: `gate`, `gap`.
 
+Instead of `smooth` a line may have `bends`, one radius in metres for every point, 0 for a sharp corner:
+```json
+{ "type": "line", "points": [[0, 0, 0], [20, 0, 0], [20, 0, 15]], "bends": [0, 8, 0] }
+```
+It then consists of straight pieces and arcs without a kink. Arcs get smaller where there is too little room.
+Roads also carry `joins`, `stretch` and `room`, which `joinRoads()` works out from all roads; never write them by hand.
+
 ```json
 { "type": "face", "origin": [0, 0, 0], "angle": 0, "length": 6, "height": 2.6,
   "openings": [{ "x": 1, "y": 0, "width": 1, "height": 2, "kind": "door" }] }
@@ -137,9 +144,9 @@ The root node receives the shape. Every node works in one of three spaces:
 
 | Space | Where | Possible nodes |
 |---|---|---|
-| line | root of a `line` kit | all except `grid`, `fill`, `roof` |
-| area | root of an `area` kit | all (`grid` is always a floor) |
-| box | root of `face` and `spot` kits, and everything inside `along`, `grid`, `scatter`, `roof` | all |
+| line | root of a `line` kit | all except `grid`, `fill`, `roof`; `road` only here |
+| area | root of an `area` kit | all except `road` (`grid` is always a floor) |
+| box | root of `face` and `spot` kits, and everything inside `along`, `grid`, `scatter`, `roof` | all except `road` |
 
 A box has a position, a rotation and the sizes `length` (X), `height` (Y), `width` (Z). `group`, `choice`,
 `repeat` and `stack` pass their space on. In line and area space only a `part` may use `rotate`, `scale`
@@ -364,6 +371,31 @@ One surface over an area or the bottom of a box, holes included.
 small values are expensive on large areas. `thickness`: side walls downwards. `angle`: texture direction.
 `ground` as above. A fill has no collider.
 
+## road
+
+A road with kerbs, pavements, junctions and ends. Only in `line` kits, once, as root or directly in the root
+group (which then may have no `when`, `offset` and the like).
+
+```json
+{ "type": "road", "width": 5, "left": 1.5, "right": 1.5,
+  "surfaces": [{ "material": "asphalt", "uv": [3, 3] }],
+  "pavement": { "material": "paving", "uv": [2, 2] }, "kerb": { "material": "stone" },
+  "line": { "material": "plaster" }, "start": "'straight'", "end": "'round'" }
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `width` | required | Carriageway, 0.5 to 50 m. |
+| `left`, `right` | 0 | Pavements with their kerbs, seen in the direction of the line. Below 0.4 m there is none. |
+| `surfaces` | required | The first one whose `when` is not 0 is used. `fringe`: soft edge of this width where there is no pavement. |
+| `pavement`, `kerb` | required | `material`, `color`, `uv`, `cost` as in `strip`. |
+| `line` | | Dashes along the middle, also with `when`. |
+| `start`, `end` | straight | Text `'straight'`, `'round'` or `'turn'` (turning place). Not used where the road joins another one. |
+
+`width`, `left`, `right`, `start`, `end`, `when` and `fringe` may only use parameters: other roads have to know how
+wide a road is without building it. Roads of all kits join each other. `scatter` on the same line leaves out junctions,
+round ends and turning places.
+
 ## roof
 
 Over a box or a rectangular area. The ridge runs along X.
@@ -400,6 +432,9 @@ Over a box or a rectangular area. The ridge runs along X.
 | `opening-close` | Too little room beside an opening: most framed walls need 0.3 m, the stone wall 0.4 m. On lines the distance to the ends, corners and other openings follows from the parts of the kit; the message names it. |
 | `degenerate-shape` | Nothing to build on, e.g. two equal points. |
 | `self-crossing`, `sharp-corner`, `not-rectangular` | The shape is unsuitable; the result may look odd. |
+| `road-tight` | Two roads meet at too sharp an angle or lie too close together; this one stops in front of the other. |
+| `road-turn` | No room for the turning place, the road has a simpler end. |
+| `road-many` | Too many roads for one file, some of them were not joined. |
 | `spacing`, `density-reduced` | A value was too extreme and was changed. |
 | `expression` | An expression had no usable result; 0 was used. |
 | `param-adjusted` | A parameter was unknown, of the wrong type or out of range. |

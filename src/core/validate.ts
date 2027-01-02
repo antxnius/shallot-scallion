@@ -7,7 +7,7 @@ import { ExpressionError, parseExpression, variablesOf } from "./expression.ts";
 import type { Ast } from "./expression.ts";
 import { hashString, hex8 } from "./hash.ts";
 import { HARD_LIMITS, KIT_LIMITS } from "./limits.ts";
-import type { Kit, Limits, LineSource, Node, NodeType, Param, PartDef, ShapeType, Tolerance } from "./types.ts";
+import type { Kit, Limits, LineSource, Node, NodeType, Param, PartDef, RoadNode, ShapeType, Tolerance } from "./types.ts";
 
 /** Variables that exist in every expression, besides the parameters of the kit. */
 export const LOCALS = [
@@ -48,6 +48,8 @@ export interface PreparedKit {
   readonly nodeHashes: readonly number[];
   /** Ids that some scatter node wants to avoid. */
   readonly marked: ReadonlySet<string>;
+  /** The node that builds a road, if there is one. Such kits join each other. */
+  readonly road: RoadNode | null;
 }
 
 type Space = "line" | "area" | "box";
@@ -68,6 +70,7 @@ const FIELDS: Record<NodeType, readonly string[]> = {
   strip: [...LOOK, "on", "width", "profile", "step", "wobble", "soft", "smooth", "caps", "drape", "openings", "ground", "arch", "collider", "walkable"],
   fill: [...LOOK, "detail", "soft", "thickness", "angle", "ground"],
   roof: ["style", "pitch", "base", "overhang", "ridgeAxis", "surface", "slope", "gable", "ridge", "collider", "walkable"],
+  road: ["width", "left", "right", "surfaces", "pavement", "kerb", "line", "start", "end"],
 };
 const NODE_TYPES = Object.keys(FIELDS) as NodeType[];
 const SOURCES: Record<Space, readonly LineSource[]> = {
@@ -85,6 +88,7 @@ class KitReader extends Checker {
   readonly nodeIndex = new Map<Node, number>();
   readonly usedIds = new Set<string>();
   readonly avoided: { path: string; id: string }[] = [];
+  road: { node: RoadNode; path: string } | null = null;
   parts: ReadonlySet<string> = new Set();
   params: ReadonlySet<string> = new Set();
   nodeCount = 0;
@@ -234,7 +238,7 @@ class KitReader extends Checker {
       return null;
     }
     const type = wanted as NodeType;
-    const f = this.fields(value, path, [...BASE, ...FIELDS[type]]);
+    const f = this.fields(value, path, [...(type === "road" ? ["type", "id"] : BASE), ...FIELDS[type]]);
     if (!f) return null;
     const out: Out = { type };
     const node = out as unknown as Node;
@@ -471,6 +475,32 @@ class KitReader extends Checker {
         }
         for (const key of ["slope", "gable", "ridge"]) child(key, "box");
         break;
+      case "road": {
+        if (space !== "line") this.fail(path, "road needs a line");
+        else if (!/^root(\.children\[\d+\])?$/.test(path)) this.fail(path, "road must be the root or a direct child of the root group");
+        if (this.road) this.fail(path, "a kit can have only one road");
+        // Other roads have to know its size before it is built.
+        const own = new Set(this.params);
+        need("width");
+        need("surfaces");
+        need("pavement");
+        need("kerb");
+        for (const key of ["width", "left", "right", "start", "end"]) if (has(key)) out[key] = this.num(f[key], at(key), own);
+        const part = (from: unknown, p: string, more: readonly string[]): Out => {
+          const g = this.fields(from, p, [...LOOK, ...more]);
+          const s: Out = {};
+          if (!g) return s;
+          look(g, s, p);
+          for (const key of more) if (g[key] !== undefined) s[key] = this.num(g[key], `${p}.${key}`, own);
+          return s;
+        };
+        if (has("surfaces")) out.surfaces = (this.list(f.surfaces, at("surfaces"), 1, 16) ?? []).map((s, i) => part(s, at(`surfaces[${i}]`), ["when", "fringe"]));
+        if (has("pavement")) out.pavement = part(f.pavement, at("pavement"), []);
+        if (has("kerb")) out.kerb = part(f.kerb, at("kerb"), []);
+        if (has("line")) out.line = part(f.line, at("line"), ["when"]);
+        this.road = { node: node as RoadNode, path };
+        break;
+      }
     }
     return node;
   }
@@ -543,6 +573,9 @@ function read(value: unknown): { reader: KitReader; kit: Kit } {
   const space = kit.shape === "line" || kit.shape === "area" ? kit.shape : "box";
   const root = c.node(f.root, "root", space, scope, 1);
   if (root) kit.root = root;
+  if (c.road && root && root.type !== "road") {
+    for (const key of ["when", "chance", "vars", "offset", "tint", "jitter"]) if ((root as unknown as Out)[key] !== undefined) c.fail(`root.${key}`, "not possible around a road");
+  }
   for (const a of c.avoided) if (!c.usedIds.has(a.id)) c.fail(a.path, `no node has the id "${a.id}"`);
   if (f.limits !== undefined) {
     const keys = Object.keys(HARD_LIMITS) as (keyof Limits)[];
@@ -576,6 +609,7 @@ export function prepareKit(value: unknown): PreparedKit {
     nodeIndex: reader.nodeIndex,
     nodeHashes: reader.nodeIds.map((id) => hashString(id)),
     marked: new Set(reader.avoided.map((a) => a.id)),
+    road: reader.road?.node ?? null,
   });
   prepared.add(out);
   return out;

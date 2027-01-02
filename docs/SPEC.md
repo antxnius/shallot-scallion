@@ -52,7 +52,7 @@ The light and the colours in src/preview/render.ts are copies of those in editor
 
 ## Core model
 Shape = 
-  { type:"line",  points:[x,y,z][], closed?, smooth? }
+  { type:"line",  points:[x,y,z][], closed?, smooth? | bends?: radius per point }
   { type:"face",  origin, direction/angle, length, height, openings?: {x,y,width,height,kind:"door"|"window"|"gap"}[] }
   { type:"area",  points:[x,y,z][], holes? }
   { type:"spot",  position, angle, size:[x,y,z] }
@@ -65,7 +65,7 @@ Node types (all have optional id, when, chance, offset, rotate, scale, jitter):
   spacing with fit "adjust"|"fixed"), grid (rows/columns on a face, honours openings), scatter
   (deterministic min-distance, density, edge falloff, avoid zones), stack, strip (ribbon mesh along a
   line with cross profile, edge wobble, tiling UVs in metres, soft vertex-alpha edge), fill
-  (triangulated polygon with holes), roof (gable, hip, shed over a rectangular footprint).
+  (triangulated polygon with holes), road (carriageway, kerbs, pavements, junctions, ends), roof (gable, hip, shed over a rectangular footprint).
 Numbers in nodes may be expressions over params and local variables (index, count, length, height,
 t, random): e.g. "height * 0.5". Own small parser with limits.
 
@@ -94,6 +94,29 @@ src/export/order.ts and used by the editor, the preview picture, GLB and both ad
 The height is the average of the upward-facing vertices above the ground, in whole millimetres; `bottomToTop` sorts by it
 and keeps the order of the file for equal heights. Opaque surfaces are drawn before see-through ones, so at exactly the
 same height a see-through one always wins.
+
+## Roads
+A road is a line with `bends` and a kit with a `road` node. Roads join each other without being told to:
+- `joinRoads()` (src/project/roads.ts) looks at all roads at once, finds crossings and open ends that touch another
+  road, and gives each road the stretches that belong to junctions (`joins`), plus a little more length (`stretch`) if
+  it would end inside one. The road that goes through builds the junction in its own surface, of several the widest.
+- After that every road is built alone again, so Collection, network and share code stay as they are. Junctions are
+  derived: a project file never holds them, and joinRoads() always starts afresh. Call it again after every change,
+  with the terrain of the Collection. Without one the drawn heights count and a road may pass above another.
+- The core builds from these numbers only (road.ts: shapes seen from above, used by both sides; road-mesh.ts: surfaces).
+  Roads and junctions share the points where they meet, so there are no gaps on hills.
+- Roads side by side share the room between their carriageways: their pavements get narrower there (`room`, widths
+  along the road), and so do those of junctions at flat angles. A junction makes a road at most 2.5 m longer.
+- Junctions without room for both become one. If that cannot be built, as many of them as possible are, one by one.
+  Between two side roads on the same side the edge runs in along the road they leave and out again. Of a crossing where
+  one arm lies on another road, the other three are built.
+- Where carriageways would lie on each other the weaker road is left out (`road-tight`): the narrower one, then the one
+  that could not be joined, then the later one; of one road its later part. Pieces under 10 m that hang on nothing go too,
+  but a road never disappears as long as 3 m of it have room.
+- A turning place without room becomes a round end (`road-turn`), also where it would lie on its own road.
+- Shapes with `bends`, `joins`, `stretch` or `room` use format 2 of the share code, all others still format 1.
+- Work is counted and limited like everywhere else. Every group of roads that touch gets its own share, small groups
+  first, so one messy part does not spoil the rest. What is beyond the limit stays without junctions (`road-many`).
 
 ## The project file
 One reader for the editor, the command line and games: src/project. Only `"format": "scallion-project"` and
@@ -139,6 +162,8 @@ and builds for the browser do not contain them.
   camera for every picture, like the walk, stops the gliding first.
 - A roof over a closed rectangle of four walls takes its size, direction and height from them (roof.ts). The innermost house pointed at counts;
   plain ground in a yard with houses in it is no house.
+- Roads (editor/src/roads.ts): RoadNet joins all visible ones after each change, also with the one being drawn. Ends dock to
+  the middle or the end of another road, and follow() takes side roads along in the same undo step.
 - Fewer pixels only while something moves and only if it helps (graphics.ts).
 
 ## Built-in kits (about 24)

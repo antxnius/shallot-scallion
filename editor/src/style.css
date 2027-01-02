@@ -1565,6 +1565,17 @@ body[data-drop]::after {
     min-height: 46px;
   }
 
+  /* Large enough for a finger. */
+  .chip,
+  .value input,
+  select {
+    min-height: 42px;
+  }
+
+  input[type="range"] {
+    height: 40px;
+  }
+
   .messages,
   .workshop > .toasts {
     top: 4rem;

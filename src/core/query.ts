@@ -140,6 +140,7 @@ export function cost(layout: Layout, kit?: Kit | PreparedKit): Cost {
     const node = nodes[m.node];
     if (node?.type === "strip" || node?.type === "fill") add(node.cost, m.area);
     else if (node?.type === "roof") add(node.surface?.cost, m.area);
+    else if (node?.type === "road") add([node.pavement, node.kerb, ...node.surfaces, ...(node.line ? [node.line] : [])].find((s) => s.material === m.material)?.cost, m.area);
   }
   for (const table of [out.surfaces, out.resources]) for (const key of Object.keys(table)) table[key] = roundCost(table[key]);
   return out;

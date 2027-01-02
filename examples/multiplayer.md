@@ -94,6 +94,23 @@ function onBuilt({ id, data }) {
 A player who joins later gets the list of all `{ id, data }` and does the same. Save games hold this list
 too. With hundreds of structures, call `update()` after every few of them to keep the picture moving.
 
+## Roads
+
+Roads join where they meet, so one new road can change its neighbours. The server works that out for all roads at
+once and sends the placements that changed:
+
+```ts
+import { joinRoads } from "@antxnius/scallion/project";
+
+const joined = joinRoads(roads, kits, terrain); // after every road that is added, changed or removed
+joined.forEach((placement, i) => {
+  if (JSON.stringify(placement.shape) !== JSON.stringify(roads[i].shape)) collection.set(ids[i], placement);
+});
+```
+
+`roads` are all placements in an order that stays the same. Junctions they already have are ignored and worked out
+again. `placeProject()` and `loadProject()` have joined the roads of a file already.
+
 ## What has to be equal everywhere
 
 | | If not |

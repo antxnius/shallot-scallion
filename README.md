@@ -29,7 +29,7 @@ so far all kits look medieval.
 
 ## What is in it
 
-- 28 kits: paths, roads, fences, palisade, hedge, dry stone wall, rampart, footbridge, stream, timber-frame, plank, barn
+- 29 kits: paths, roads with pavements that join by themselves, fences, palisade, hedge, dry stone wall, rampart, footbridge, stream, timber-frame, plank, barn
   and stone walls, paving, floor, field, meadow, woodland, rubble, market stall, wood pile, shelf, clutter and a gable
   roof. Nobody has checked them against history.
 - A longer fence gets more parts. Parts are only stretched as far as the kit allows, and you get a warning if something

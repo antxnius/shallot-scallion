@@ -14,8 +14,10 @@ import type { Scope, Value } from "./expression.ts";
 import { mix, random01, randomSigned } from "./hash.ts";
 import { resolveLimits } from "./limits.ts";
 import { resolveParams } from "./params.ts";
-import { cleanLoop, cutInterval, distanceToLoops, insideLoops, intersectIntervals, loopArea, rowIntervals, triangulate } from "./polygon.ts";
+import { cleanLoop, cutInterval, distanceToLoops, insideLoops, intersectIntervals, loopArea, refine, rowIntervals, triangulate } from "./polygon.ts";
 import type { Loop, PolyPoint, Triangulation } from "./polygon.ts";
+import { endStyle, roadCurve, roadLine, roadSize, roadValue } from "./road-kit.ts";
+import { buildRoad } from "./road-mesh.ts";
 import { validateShape } from "./shape.ts";
 import type {
   AlongNode,
@@ -32,7 +34,9 @@ import type {
   Num,
   Params,
   PartNode,
+  LineShape,
   RepeatNode,
+  RoadNode,
   RoofNode,
   ScatterNode,
   Shape,
@@ -107,6 +111,8 @@ interface Opening {
   seam?: boolean;
   /** Not on the line at all. Reported once, not by every node. */
   outside?: boolean;
+  /** A junction or a built end of a road. Nothing is said about it. */
+  quiet?: boolean;
 }
 
 /** A line to follow, in the coordinates of a frame. */
@@ -201,6 +207,8 @@ class Generator implements Scope {
   curve: Curve | null = null;
   lineOpenings: Opening[] = [];
   area: AreaData | null = null;
+  /** The drawn road, if the kit makes one. */
+  road: LineShape | null = null;
   readonly marks = new Map<string, Vec3[]>();
   /** What stands beside each opening, by its place in the list of the shape. */
   private readonly beside = new Map<number, Beside>();
@@ -323,6 +331,7 @@ class Generator implements Scope {
     const id = this.kit.nodeIndex.get(node);
     if (id === undefined || !this.out.step(id)) return;
     const c: Context = { ...parent, node: id, key: mix(parent.key, this.kit.nodeHashes[id]) };
+    if (node.type === "road") return this.buildRoad(node, c);
     if (node.vars) {
       const vars = new Map(parent.vars ?? []);
       this.out.charge(id, vars.size * 5);
@@ -573,12 +582,15 @@ class Generator implements Scope {
   /** Clip openings to the line and remove overlaps. */
   openingsOf(line: LineRef, from: number, to: number, node: number): Opening[] {
     const out: Opening[] = [];
+    // Junctions and ends of a road come first and may overlap each other.
+    const quiet = line.openings.filter((o) => o.quiet);
     for (const o of [...line.openings].sort((p, q) => p.a - q.a || p.b - q.b)) {
       const last = out[out.length - 1];
       const a = Math.max(from, o.a, last ? last.b : from);
       if (last && !line.world && last.b - o.a > ROUNDING) this.trimmed.add(last.id).add(o.id);
       const b = Math.min(to, o.b);
       if (b - a >= 0.05) out.push({ ...o, a, b });
+      else if (quiet.length) continue;
       // Beside the drawn line the inside of a corner is shorter, so that nothing is left of it there.
       else if (line.world && !o.outside && !o.seam && o.b - o.a < 0.05) this.out.warn("skipped-part", node, () => `openings[${o.id}] (${o.kind}) is too close to a corner, this side of it has no opening`, String(o.id));
       else if (!o.outside && (!o.seam || o.b - o.a >= 0.05)) this.out.warn("skipped-part", node, () => "an opening lies outside the line or behind another one");
@@ -1250,6 +1262,7 @@ class Generator implements Scope {
         const key = keyOf(i, k);
         const [u, v] = spot(i, k, key);
         if (!insideLoops(loops, u, v)) continue;
+        if (this.road && line?.openings.some((o) => u > o.a && u < o.b)) continue;
         let edge = distanceToLoops(loops, u, v);
         for (const a of circles) edge = Math.min(edge, hypot2(u - a[0], v - a[1]) - a[2]);
         if (edge < margin || edge < 0) continue;
@@ -1540,6 +1553,48 @@ class Generator implements Scope {
     this.out.mesh(mesh, node.material, c.node);
   }
 
+  // --- road ------------------------------------------------------------------------------------
+
+  buildRoad(node: RoadNode, c: Context): void {
+    const shape = this.road;
+    const size = shape && roadSize(this.kit, this.params);
+    const line = size && roadLine(shape, size);
+    if (!line) return;
+    const params = (v: Num): Value => roadValue(this.kit, this.params, v);
+    const on = (when: Num | undefined): boolean => when === undefined || (params(when) !== 0 && params(when) !== "");
+    const surface = node.surfaces.find((s) => on(s.when)) ?? node.surfaces[node.surfaces.length - 1];
+    const look = (s: SurfaceLook): SurfaceLook & { color: Vec3; uv: [number, number] } => ({ ...s, ...this.look(s, c) });
+    if (!this.out.charge(c.node, line.curve.points.length * 20)) return;
+    buildRoad({
+      out: this.out,
+      node: c.node,
+      key: c.key,
+      line,
+      ...size,
+      surface: { ...look(surface), fringe: clamp(surface.fringe === undefined ? 0 : this.num(surface.fringe, c), 0, 2) },
+      pavement: look(node.pavement),
+      kerb: look(node.kerb),
+      dashes: node.line && on(node.line.when) ? look(node.line) : null,
+      start: endStyle(this.kit, this.params, "start"),
+      end: endStyle(this.kit, this.params, "end"),
+      joins: shape.joins ?? [],
+      room: shape.room ?? [],
+      gaps: this.roadGaps,
+      ground: this.terrain ? (x, z) => this.groundAt(x, z) : null,
+    }).forEach(([a, b]) => this.leaveOut(a, b));
+  }
+
+  /** Openings of a road: it stops and goes on behind them. */
+  readonly roadGaps: [number, number][] = [];
+
+  /** Keep other nodes of the kit out of a stretch of the road. */
+  private leaveOut(a: number, b: number): void {
+    const total = this.curve!.total;
+    const part = (from: number, to: number): void => void (to > from && this.lineOpenings.push({ a: from, b: to, y0: 0, y1: Infinity, kind: "gap", id: -1, quiet: true }));
+    part(Math.max(0, a), Math.min(total, b));
+    if (b > total) part(0, Math.min(a, b - total));
+  }
+
   // --- roof ----------------------------------------------------------------------------------
 
   roof(node: RoofNode, start: Context): void {
@@ -1685,51 +1740,6 @@ class Generator implements Scope {
   }
 }
 
-/** Halve long edges until none is longer than `size`. Returns null if that needs too many points. */
-function refine(input: PolyPoint[], triangles: number[], size: number, maxPoints: number, charge: (points: number) => boolean): { points: PolyPoint[]; indices: number[] } | null {
-  const points = input.slice();
-  const indices: number[] = [];
-  const middle = new Map<number, number>();
-  const todo: number[] = [];
-  for (let i = triangles.length - 3; i >= 0; i -= 3) todo.push(triangles[i], triangles[i + 1], triangles[i + 2]);
-  while (todo.length) {
-    const c = todo.pop()!;
-    const b = todo.pop()!;
-    const a = todo.pop()!;
-    const tri = [a, b, c];
-    let longest = -1;
-    let most = size + 1e-9;
-    for (let k = 0; k < 3; k++) {
-      const p = points[tri[k]];
-      const q = points[tri[(k + 1) % 3]];
-      const d = hypot2(p[0] - q[0], p[1] - q[1]);
-      if (d > most) {
-        most = d;
-        longest = k;
-      }
-    }
-    if (longest < 0) {
-      indices.push(a, b, c);
-      continue;
-    }
-    const p = tri[longest];
-    const q = tri[(longest + 1) % 3];
-    const o = tri[(longest + 2) % 3];
-    // Both triangles at an edge find the same middle point, so no gaps appear.
-    const key = Math.min(p, q) * 4194304 + Math.max(p, q);
-    let m = middle.get(key);
-    if (m === undefined) {
-      if (points.length >= maxPoints || (points.length % 256 === 0 && !charge(256))) return null;
-      const u = points[p];
-      const v = points[q];
-      m = points.push([(u[0] + v[0]) / 2, (u[1] + v[1]) / 2, (u[2] + v[2]) / 2]) - 1;
-      middle.set(key, m);
-    }
-    todo.push(p, m, o, m, q, o);
-  }
-  return { points, indices };
-}
-
 function sizeFromParams(params: Params, name: string, fallback: number): number {
   const v = Object.hasOwn(params, name) ? params[name] : undefined;
   return typeof v === "number" ? v : fallback;
@@ -1765,9 +1775,16 @@ function setUp(g: Generator, shape: Shape, seed: number): Context | null {
     edge: 0,
   };
   if (shape.type === "line") {
-    const curve = buildCurve(shape.points, shape.closed === true, shape.smooth === true);
+    const isRoad = g.kit.road !== null;
+    const curve = isRoad ? roadCurve(shape) : buildCurve(shape.points, shape.closed === true, shape.smooth === true, shape.bends);
     if (!curve || curve.total < 0.05) return null;
     g.curve = curve;
+    if (isRoad) {
+      g.road = shape;
+      for (const o of shape.openings ?? []) {
+        g.roadGaps.push([Math.max(0, o.at - o.width / 2), Math.min(curve.total, o.at + o.width / 2)]);
+      }
+    } else
     g.lineOpenings = (shape.openings ?? []).flatMap((o, id): Opening[] => {
       const a = o.at - o.width / 2;
       const b = o.at + o.width / 2;

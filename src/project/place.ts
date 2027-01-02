@@ -7,6 +7,7 @@ import type { PreparedKit } from "../core/validate.ts";
 import { createPlacement } from "../core/wire.ts";
 import { readProject, titleOf } from "./file.ts";
 import { houseGround, onGround, terrainOf, usesHeights } from "./ground.ts";
+import { joinRoads } from "./roads.ts";
 import { kitTable, ready } from "./kits.ts";
 import type { AnyKit } from "./kits.ts";
 import type { ProjectData, ProjectProblem } from "./types.ts";
@@ -69,7 +70,10 @@ export function placeProject(project: ProjectData, kits: Iterable<AnyKit>, optio
       problems.push({ kind: table.has(s.kit) ? "bad-ground" : "unknown-kit", path: `structures[${index}]`, message: `${title} was left out: ${reason}`, title, reason, leftOut: true, structure: index, errors: e.errors });
     }
   });
-  return { kits: [...table.values()].map(ready), terrain, placements, problems };
+  const all = [...table.values()].map(ready);
+  const joined = joinRoads(placements.map((p) => p.placement), all, terrain);
+  placements.forEach((p, i) => (p.placement = joined[i]));
+  return { kits: all, terrain, placements, problems };
 }
 
 /**

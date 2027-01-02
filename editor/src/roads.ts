@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: LicenseRef-MITNC-1.1
+// Rights-Reserved: TDM reserved under EU 2019/790 Art. 4(3), subject to LICENSE
+
+// Drawing and shaping roads, without a page: bends, places to dock to, and side roads that come along.
+
+import { buildCurve } from "../../src/core/curve.ts";
+import type { Curve } from "../../src/core/curve.ts";
+import { roadSize } from "../../src/core/road-kit.ts";
+import type { RoadSize } from "../../src/core/road-kit.ts";
+import { defaultParams } from "../../src/index.ts";
+import type { Kit, LineShape, Params, Shape, Vec3 } from "../../src/index.ts";
+import { joinShapes, onGround } from "../../src/project/index.ts";
+import type { Terrain } from "../../src/index.ts";
+import { findKit, ready } from "./project.ts";
+import type { Item, Project } from "./project.ts";
+
+/** Radius of a new bend, in metres. Smaller ones are made where there is no room. */
+export const NEW_BEND = 12;
+/** An end this much beside the other road is still joined; see JOIN_MARGIN in src/project/roads.ts. */
+const MARGIN = 0.25;
+const MAX_RADIUS = 60;
+/** A new bend does not run further past its point than this, or a sharp turn would end far from where it was drawn. */
+const PAST = 5;
+
+const cm = (v: number): number => Math.round(v * 100) / 100 || 0;
+const far = (ax: number, az: number, bx: number, bz: number): number => Math.hypot(ax - bx, az - bz);
+
+export const isRoad = (kit: Kit | undefined): boolean => !!kit && ready(kit).road !== null;
+
+export const curveOf = (s: LineShape): Curve | null => buildCurve(s.points, s.closed === true, s.smooth === true, s.bends);
+
+function sizeOf(project: Project, item: Item): RoadSize | null {
+  const kit = findKit(project, item.kit);
+  return kit && item.shape.type === "line" ? roadSize(ready(kit), { ...defaultParams(ready(kit).kit), ...item.params }) : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Points and bends
+
+/** The radius a bend gets by itself: large, but smaller the sharper the road turns there. */
+export function autoBend(points: readonly Vec3[], closed: boolean, i: number): number {
+  const n = points.length;
+  if (!closed && (i === 0 || i === n - 1)) return NEW_BEND;
+  const [a, p, b] = [points[(i + n - 1) % n], points[i], points[(i + 1) % n]];
+  const [ux, uz, vx, vz] = [p[0] - a[0], p[2] - a[2], b[0] - p[0], b[2] - p[2]];
+  const turn = Math.abs(Math.atan2(ux * vz - uz * vx, ux * vx + uz * vz));
+  const past = 1 / Math.max(1e-3, Math.cos(turn / 2)) - 1;
+  return past * NEW_BEND <= PAST + 0.05 ? NEW_BEND : Math.max(0.1, Math.round((PAST / past) * 10) / 10);
+}
+
+const autos = (s: LineShape): boolean[] => (s.bends ?? []).map((r, i) => r === autoBend(s.points, s.closed === true, i));
+
+/** Give the marked bends the radius that fits the line as it is now. */
+function withAutos(s: LineShape, marks: readonly boolean[]): LineShape {
+  return s.bends && marks.includes(true) ? { ...s, bends: s.bends.map((r, i) => (marks[i] ? autoBend(s.points, s.closed === true, i) : r)) } : s;
+}
+
+/** A road after its points were moved: bends that nobody has set keep fitting. */
+export function retune(old: Shape, next: Shape): Shape {
+  if (old.type !== "line" || next.type !== "line" || !old.bends || !next.bends || old.points.length !== next.points.length || (old.points === next.points && old.closed === next.closed)) return next;
+  const was = old.bends;
+  return withAutos(next, autos(old).map((auto, i) => auto && next.bends![i] === was[i]));
+}
+
+export const roadShape = (points: Vec3[], closed = false): LineShape => ({ type: "line", points, bends: points.map((_, i) => autoBend(points, closed, i)), ...(closed ? { closed: true } : {}) });
+
+/** A new point in the list, with a radius if the line has any. */
+export function withPoint(s: LineShape, index: number, p: Vec3): LineShape {
+  const put = <T>(list: readonly T[], v: T): T[] => [...list.slice(0, index), v, ...list.slice(index)];
+  return withAutos({ ...s, points: put(s.points, p), ...(s.bends ? { bends: put(s.bends, NEW_BEND) } : {}) }, put(autos(s), true));
+}
+
+export function withoutPoint(s: LineShape, index: number): LineShape {
+  const cut = <T>(list: readonly T[]): T[] => list.filter((_, i) => i !== index);
+  return withAutos({ ...s, points: cut(s.points), ...(s.bends ? { bends: cut(s.bends) } : {}) }, cut(autos(s)));
+}
+
+/** Where a new point between two others goes: in the middle of what runs straight there, so always on the road. */
+export function between(s: Shape, index: number): Vec3 {
+  const points = "points" in s ? s.points : [];
+  const next = (index + 1) % points.length;
+  const [a, b] = [points[index], points[next]];
+  const bends = s.type === "line" && s.bends ? curveOf(s)?.bends : undefined;
+  const tangent = (point: number): number => bends?.find((x) => x.point === point)?.tangent ?? 0;
+  const l = far(a[0], a[2], b[0], b[2]);
+  const t = l > 0 ? Math.max(0, Math.min(1, (l + tangent(index) - tangent(next)) / (2 * l))) : 0.5;
+  return [cm(a[0] + (b[0] - a[0]) * t), cm(a[1] + (b[1] - a[1]) * t), cm(a[2] + (b[2] - a[2]) * t)];
+}
+
+export function withBend(s: LineShape, index: number | "all", radius: number): LineShape {
+  const old = s.bends ?? s.points.map(() => 0);
+  return { ...s, bends: old.map((r, i) => (index === "all" || i === index ? radius : r)) };
+}
+
+/** What a bend really looks like, and how large it could be. Null if the line does not turn there. */
+export function bendAt(s: LineShape, index: number): { radius: number; most: number } | null {
+  const b = curveOf(s)?.bends?.find((x) => x.point === index);
+  // The neighbours may leave less room than there is now, but never less than is used.
+  return b && Math.abs(b.turn) >= 0.6 ? { radius: b.radius, most: Math.min(MAX_RADIUS, Math.max(b.most, b.radius)) } : null;
+}
+
+/** The first and last point of an open road. */
+export function endOf(s: Shape, index: number): "start" | "end" | null {
+  if (s.type !== "line" || s.closed) return null;
+  return index === 0 ? "start" : index === s.points.length - 1 ? "end" : null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Docking
+
+function nearest(c: Curve, x: number, z: number): { x: number; z: number; away: number; right: boolean; at: number } {
+  let best = { x, z, away: Infinity, right: false, at: 0 };
+  for (let i = 0; i < c.dirs.length; i++) {
+    const [a, b] = [c.points[i], c.points[i + 1]];
+    const [dx, dz] = c.dirs[i];
+    const l = c.at[i + 1] - c.at[i];
+    const t = Math.max(0, Math.min(l, (x - a[0]) * dx + (z - a[2]) * dz));
+    const [px, pz] = l > 0 ? [a[0] + ((b[0] - a[0]) * t) / l, a[2] + ((b[2] - a[2]) * t) / l] : [a[0], a[2]];
+    const away = far(x, z, px, pz);
+    if (away < best.away) best = { x: px, z: pz, away, right: dx * (z - pz) - dz * (x - px) > 0, at: c.at[i] + t };
+  }
+  return best;
+}
+
+/**
+ * Where an end docks: the open end or the middle of a road under it. `wanted` is the same place on the
+ * grid, so that the end slides along the other road in even steps.
+ */
+export function dock(project: Project, p: Vec3, wanted: Vec3, reach: number, except: string | null): { x: number; z: number } | null {
+  let best: { x: number; z: number } | null = null;
+  let score = Infinity;
+  for (const item of project.items) {
+    if (item.hidden || item.id === except || item.shape.type !== "line") continue;
+    const size = sizeOf(project, item);
+    const c = size && curveOf(item.shape);
+    if (!c) continue;
+    const n = nearest(c, p[0], p[2]);
+    const side = Math.max(reach, size.half + (n.right ? size.right : size.left));
+    if (n.away > side || n.away >= score) continue;
+    score = n.away;
+    best = nearest(c, wanted[0], wanted[2]);
+    if (c.closed) continue;
+    for (const e of [c.points[0], c.points[c.points.length - 1]]) if (far(p[0], p[2], e[0], e[2]) < Math.max(reach, size.half)) best = { x: e[0], z: e[2] };
+  }
+  return best && { x: cm(best.x), z: cm(best.z) };
+}
+
+/**
+ * Where an end docks to its own road. `rest` are the points without that end, `first` if it is the start.
+ * The piece next to it does not count, a road cannot turn around that tightly.
+ */
+export function dockSelf(kit: Kit, params: Params, rest: Vec3[], first: boolean, p: Vec3, wanted: Vec3, reach: number): { x: number; z: number } | null {
+  const size = rest.length > 1 ? roadSize(ready(kit), { ...defaultParams(ready(kit).kit), ...params }) : null;
+  const c = size && curveOf(roadShape(rest));
+  if (!c) return null;
+  const clear = (size.half * 2 + size.left + size.right) * 1.5;
+  const open = (n: { at: number }): boolean => (first ? n.at : c.total - n.at) > clear;
+  const n = nearest(c, p[0], p[2]);
+  if (n.away > Math.max(reach, size.half) || !open(n)) return null;
+  const to = nearest(c, wanted[0], wanted[2]);
+  const at = open(to) && to.away < size.half + 1 ? to : n;
+  return { x: cm(at.x), z: cm(at.z) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Side roads come along
+
+/** How far the drawn line has moved beside a place. */
+function shift(a: LineShape, b: LineShape, x: number, z: number): [number, number] {
+  if (a.points.length !== b.points.length) return [0, 0];
+  const n = a.points.length;
+  let best: [number, number] = [0, 0];
+  let near = Infinity;
+  for (let i = 0; i < (a.closed ? n : n - 1); i++) {
+    const [p, q, r, s] = [a.points[i], a.points[(i + 1) % n], b.points[i], b.points[(i + 1) % n]];
+    const l = (q[0] - p[0]) ** 2 + (q[2] - p[2]) ** 2;
+    const t = l > 0 ? Math.max(0, Math.min(1, ((x - p[0]) * (q[0] - p[0]) + (z - p[2]) * (q[2] - p[2])) / l)) : 0;
+    const [px, pz] = [p[0] + (q[0] - p[0]) * t, p[2] + (q[2] - p[2]) * t];
+    const d = far(x, z, px, pz);
+    if (d >= near) continue;
+    near = d;
+    best = [r[0] + (s[0] - r[0]) * t - px, r[2] + (s[2] - r[2]) * t - pz];
+  }
+  return best;
+}
+
+/**
+ * All shapes after one road got a new one: ends of other roads that lay on it stay on it, and those
+ * on these roads too. `before` is the project from before the change. `map` says where a turned or
+ * mirrored road has its places now.
+ */
+export function follow(before: Project, id: string, next: Shape, map?: (x: number, z: number) => [number, number]): Map<string, Shape> {
+  const out = new Map<string, Shape>([[id, next]]);
+  const todo = [id];
+  for (let one = todo.shift(); one !== undefined; one = todo.shift()) {
+    const item = before.items.find((i) => i.id === one);
+    const now = out.get(one)!;
+    const size = item && sizeOf(before, item);
+    if (!size || item.shape.type !== "line" || now.type !== "line") continue;
+    const [a, b] = [curveOf(item.shape), curveOf(now)];
+    if (!a || !b) continue;
+    for (const other of before.items) {
+      if (other.hidden || out.has(other.id) || other.shape.type !== "line" || other.shape.closed || !sizeOf(before, other)) continue;
+      const { points } = other.shape;
+      const moved = points.slice();
+      for (const k of [0, points.length - 1]) {
+        const [x, y, z] = points[k];
+        const n = nearest(a, x, z);
+        if (n.away > size.half + (n.right ? size.right : size.left) + MARGIN) continue;
+        if (map && one === id) {
+          const [mx, mz] = map(x, z);
+          moved[k] = [cm(mx), y, cm(mz)];
+          continue;
+        }
+        const [dx, dz] = shift(item.shape, now, n.x, n.z);
+        const m = nearest(b, n.x + dx, n.z + dz);
+        if (far(m.x, m.z, n.x, n.z) < 0.005) continue;
+        moved[k] = [cm(x + m.x - n.x), y, cm(z + m.z - n.z)];
+      }
+      if (moved.every((p, i) => p === points[i])) continue;
+      out.set(other.id, retune(other.shape, { ...other.shape, points: moved }));
+      todo.push(other.id);
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Settings
+
+/** Settings for the next road: the same as the last one, but with plain ends. */
+export function nextParams(kit: Kit, last: Params | null): Params {
+  const base = defaultParams(ready(kit).kit);
+  return last ? { ...base, ...Object.fromEntries(Object.entries(last).filter(([k]) => Object.hasOwn(base, k) && k !== "start" && k !== "end")) } : base;
+}
+
+/** The same road drawn the other way round. */
+export const swapEnds = (p: Params): Params => ("start" in p && "end" in p ? { ...p, start: p.end, end: p.start } : p);
+
+/** Settings that do nothing for now. */
+export function idle(kit: Kit, params: Params, name: string): boolean {
+  if (kit.id !== "town-road") return false;
+  const { surface, pavement } = params;
+  if (name === "line") return surface !== "asphalt";
+  return name === "pavementWidth" && (pavement === "none" || (pavement === "auto" && surface === "earth"));
+}
+
+const SURFACES: Record<string, string> = { "dirt-path": "earth", "cobbled-street": "setts", "corduroy-road": "earth" };
+export const canBecomeRoad = (kit: Kit): boolean => Object.hasOwn(SURFACES, kit.id);
+
+/** An old path as a road, which can be shaped and joined. */
+export function asRoad(item: Item, road: Kit): Item {
+  const s = item.shape as LineShape;
+  const width = Number(item.params.width ?? 3);
+  return {
+    ...item,
+    kit: road.id,
+    params: { ...defaultParams(ready(road).kit), surface: SURFACES[item.kit], width: Math.max(2, Math.min(12, Math.round(width * 10) / 10)), pavement: "none" },
+    shape: { ...roadShape(s.points, s.closed), ...(s.smooth ? {} : { bends: s.points.map(() => 0) }) },
+  };
+}
+
+/** Metres to the side for a copy, so that it lies beside the road. */
+export function besideRoad(project: Project, item: Item): [number, number] {
+  const size = sizeOf(project, item);
+  const s = item.shape;
+  if (!size || s.type !== "line") return [1, 1];
+  const wide = Math.ceil(size.half * 2 + size.left + size.right + 1);
+  const xs = s.points.map((p) => p[0]);
+  const zs = s.points.map((p) => p[2]);
+  const [w, d] = [Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)];
+  // Across the direction it mostly runs in. A bent road needs more room to get past itself.
+  return w >= d ? [0, Math.ceil(wide + Math.min(d, 20) * 0.3)] : [Math.ceil(wide + Math.min(w, 20) * 0.3), 0];
+}
+
+// ---------------------------------------------------------------------------------------------
+// Junctions for the picture
+
+type Entry = { id: string; kit: Kit; params: Params; shape: Shape };
+
+/** Shapes of all visible roads with their junctions, as placeProject() makes them. Kept until a road changes. */
+export class RoadNet {
+  private known: Entry[] = [];
+  private terrain: Terrain | null = null;
+  private shapes = new Map<string, LineShape>();
+
+  private entries(project: Project): Entry[] {
+    return project.items.flatMap((item) => {
+      const kit = item.hidden ? undefined : findKit(project, item.kit);
+      return kit && isRoad(kit) && item.shape.type === "line" ? [{ id: item.id, kit, params: item.params, shape: item.shape }] : [];
+    });
+  }
+
+  private join(list: readonly Entry[], terrain: Terrain): Map<string, LineShape> {
+    const shapes = joinShapes(list.map((e) => ({ kit: ready(e.kit), params: e.params, shape: onGround(e.shape, terrain, undefined, false) })), terrain);
+    return new Map(list.map((e, i) => [e.id, shapes[i] as LineShape]));
+  }
+
+  update(project: Project, terrain: Terrain): ReadonlyMap<string, LineShape> {
+    const list = this.entries(project);
+    const same = terrain === this.terrain && list.length === this.known.length && list.every((e, i) => {
+      const k = this.known[i];
+      return e.id === k.id && e.kit === k.kit && e.params === k.params && e.shape === k.shape;
+    });
+    if (!same) {
+      const old = this.shapes;
+      this.shapes = this.join(list, terrain);
+      // The same object for the same road, so that it is not built again.
+      for (const [id, s] of this.shapes) {
+        const o = old.get(id);
+        if (o && terrain === this.terrain && JSON.stringify(o) === JSON.stringify(s)) this.shapes.set(id, o);
+      }
+      this.known = list;
+      this.terrain = terrain;
+    }
+    return this.shapes;
+  }
+
+  /** With one more road that is being drawn. */
+  with(project: Project, draft: Entry, terrain: Terrain): { draft: LineShape; changed: Map<string, LineShape> } {
+    const now = this.update(project, terrain);
+    const all = this.join([...this.known, draft], terrain);
+    const changed = new Map([...all].filter(([id, s]) => id !== draft.id && JSON.stringify(s) !== JSON.stringify(now.get(id))));
+    return { draft: all.get(draft.id)!, changed };
+  }
+}

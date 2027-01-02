@@ -7,7 +7,7 @@
 //   | shape | params | checksum (4 bytes)
 //
 // Lengths are whole centimetres, points are stored as differences. Numbers are LEB128 varints,
-// signed ones zigzag encoded. The decoder treats every byte as hostile.
+// signed ones zigzag encoded. Junctions of roads are finer: tenths of a millimetre. The decoder treats every byte as hostile.
 
 import { ScallionError, isSafeId, unwrap } from "./check.ts";
 import type { Problem, Result } from "./check.ts";
@@ -15,12 +15,14 @@ import { checkSeed, checkShapeType, generate } from "./generate.ts";
 import { hex8, mix } from "./hash.ts";
 import { KIT_LIMITS, resolveLimits } from "./limits.ts";
 import { resolveParams, roundParam } from "./params.ts";
-import { validateShape } from "./shape.ts";
-import type { GenerateOptions, Kit, Layout, Limits, Params, Placement, Shape, Vec3 } from "./types.ts";
+import { MAX_ARMS, validateShape } from "./shape.ts";
+import type { GenerateOptions, Kit, Layout, Limits, LineJoin, Params, Placement, RoadArm, Shape, Vec3 } from "./types.ts";
 import { prepareKit } from "./validate.ts";
 import type { PreparedKit } from "./validate.ts";
 
+/** Written format. Roads with bends or junctions need the second one, everything else stays as it was. */
 export const WIRE_FORMAT = 1;
+const WIRE_ROADS = 2;
 /** Largest accepted message in bytes. */
 export const MAX_WIRE_BYTES = 16384;
 
@@ -49,6 +51,10 @@ class Writer {
 
   cm(v: number): void {
     this.int(Math.round(v * 100));
+  }
+
+  fine(v: number, digits: number): void {
+    this.int(Math.round(v * digits));
   }
 
   text(s: string): void {
@@ -149,17 +155,47 @@ function checksum(bytes: ArrayLike<number>, length: number): number {
   return mix(h, length);
 }
 
+const isRoad = (s: Shape): boolean => s.type === "line" && Boolean(s.bends || s.joins || s.stretch || s.room);
+
 function writeShape(w: Writer, s: Shape): void {
   w.uint(SHAPES.indexOf(s.type));
   switch (s.type) {
     case "line":
-      w.uint((s.closed ? 1 : 0) + (s.smooth ? 2 : 0));
+      w.uint((s.closed ? 1 : 0) + (s.smooth ? 2 : 0) + (s.bends ? 4 : 0) + (s.joins ? 8 : 0) + (s.stretch ? 16 : 0) + (s.room ? 32 : 0));
       w.points(s.points);
       w.uint(s.openings?.length ?? 0);
       for (const o of s.openings ?? []) {
         w.cm(o.at);
         w.cm(o.width);
         w.uint(LINE_KINDS.indexOf(o.kind));
+      }
+      for (const r of s.bends ?? []) w.cm(r);
+      if (s.stretch) for (const v of s.stretch) w.fine(v, 10000);
+      if (s.room) {
+        w.uint(s.room.length);
+        let last = 0;
+        for (const [at, left, right] of s.room) {
+          const v = Math.round(at * 10000);
+          w.uint(v - last);
+          last = v;
+          w.cm(left);
+          w.cm(right);
+        }
+      }
+      if (s.joins) w.uint(s.joins.length);
+      for (const j of s.joins ?? []) {
+        w.uint((j.tight ? 1 : 0) + 2 * (j.arms?.length ?? 0));
+        w.fine(j.from, 10000);
+        w.fine(j.to, 10000);
+        // Measured from the first arm, which makes the numbers short.
+        let last = [0, 0, 0];
+        for (const a of j.arms ?? []) {
+          const at = a.at.map((v) => Math.round(v * 10000));
+          at.forEach((v, i) => w.int(v - last[i]));
+          last = at;
+          for (const v of a.dir) w.fine(v, 100000);
+          for (const v of [a.width, a.left, a.right]) w.cm(v);
+        }
       }
       break;
     case "face":
@@ -187,7 +223,7 @@ function writeShape(w: Writer, s: Shape): void {
   }
 }
 
-function readShape(r: Reader, limits: Limits): Shape {
+function readShape(r: Reader, limits: Limits, format: number): Shape {
   const type = r.pick(SHAPES);
   const single = (): Vec3 => {
     const p = r.points(1);
@@ -195,12 +231,36 @@ function readShape(r: Reader, limits: Limits): Shape {
     return p[0];
   };
   if (type === "line") {
-    const flags = r.uint(3);
+    const flags = r.uint(format === WIRE_ROADS ? 63 : 3);
     const shape: Shape = { type, points: r.points(limits.maxPoints) };
     if (flags & 1) shape.closed = true;
     if (flags & 2) shape.smooth = true;
     const n = r.count(limits.maxOpenings, 3);
     if (n) shape.openings = Array.from({ length: n }, () => ({ at: r.cm(), width: r.cm(), kind: r.pick(LINE_KINDS) }));
+    if (flags & 4) shape.bends = shape.points.map(() => r.cm());
+    if (flags & 16) shape.stretch = [r.int() / 10000, r.int() / 10000];
+    if (flags & 32) {
+      let at = 0;
+      shape.room = Array.from({ length: r.count(limits.maxOpenings, 3) }, (): [number, number, number] => {
+        at += r.uint();
+        return [at / 10000, r.cm(), r.cm()];
+      });
+    }
+    if (flags & 8) {
+      shape.joins = Array.from({ length: r.count(limits.maxOpenings, 3) }, (): LineJoin => {
+        const head = r.uint(2 * MAX_ARMS + 1);
+        const join: LineJoin = { from: r.int() / 10000, to: r.int() / 10000 };
+        if (head & 1) join.tight = true;
+        const last = [0, 0, 0];
+        if (head > 1) {
+          join.arms = Array.from({ length: head >> 1 }, (): RoadArm => {
+            for (let i = 0; i < 3; i++) last[i] += r.int();
+            return { at: [last[0] / 10000, last[1] / 10000, last[2] / 10000], dir: [r.int() / 100000, r.int() / 100000], width: r.cm(), left: r.cm(), right: r.cm() };
+          });
+        }
+        return join;
+      });
+    }
     return shape;
   }
   if (type === "face") {
@@ -278,7 +338,7 @@ export function validatePlacement(value: unknown, limits?: Partial<Limits>): Res
 export function encodePlacement(placement: Placement, limits?: Partial<Limits>): Uint8Array {
   const p = unwrap("invalid placement", validatePlacement(placement, limits));
   const w = new Writer();
-  w.bytes.push(MAGIC, WIRE_FORMAT);
+  w.bytes.push(MAGIC, isRoad(p.shape) ? WIRE_ROADS : WIRE_FORMAT);
   w.text(p.kit);
   for (const n of p.kitVersion.split(".")) w.uint(Number(n));
   w.word(Number.parseInt(p.kitHash, 16));
@@ -310,7 +370,7 @@ export function decodePlacement(bytes: Uint8Array, options?: Partial<Limits>): R
   if (bytes.length < 12) return fail("the data is too short");
   if (bytes.length > MAX_WIRE_BYTES) return fail(`larger than ${MAX_WIRE_BYTES} bytes`);
   if (bytes[0] !== MAGIC) return fail("this is not a placement");
-  if (bytes[1] !== WIRE_FORMAT) return fail(`format ${bytes[1]} is not supported`);
+  if (bytes[1] !== WIRE_FORMAT && bytes[1] !== WIRE_ROADS) return fail(`format ${bytes[1]} is not supported`);
   const end = bytes.length - 4;
   if (new Reader(bytes.subarray(end)).word() !== checksum(bytes, end)) return fail("the checksum does not match, the data is damaged");
   try {
@@ -320,7 +380,7 @@ export function decodePlacement(bytes: Uint8Array, options?: Partial<Limits>): R
     const kitVersion = [r.uint(999999), r.uint(999999), r.uint(999999)].join(".");
     const kitHash = hex8(r.word());
     const seed = r.uint(4294967295);
-    const shape = readShape(r, resolveLimits(options));
+    const shape = readShape(r, resolveLimits(options), bytes[1]);
     const params: Params = {};
     const n = r.count(KIT_LIMITS.maxParams, 3);
     for (let i = 0; i < n; i++) {

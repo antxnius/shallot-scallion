@@ -27,7 +27,8 @@ test("every example in KIT-FORMAT.md is valid and builds something", () => {
       const node = block as Node;
       const trees: Node = { type: "group", id: "trees", children: [] };
       const kit: Kit = { id: "example", version: "1.0.0", name: { en: "Example" }, shape: "spot", parts, root: { type: "group", children: [trees, node] } };
-      const shape: Shape = { type: "spot", position: [0, 0, 0], size: [6, 2, 4] };
+      const shape: Shape = node.type === "road" ? straightLine(30) : { type: "spot", position: [0, 0, 0], size: [6, 2, 4] };
+      kit.shape = shape.type;
       const l = generate(kit, shape);
       assert.ok(l.stats.instances + l.meshes.length > 0, node.type);
       assert.deepEqual(l.warnings, [], node.type);
@@ -36,7 +37,7 @@ test("every example in KIT-FORMAT.md is valid and builds something", () => {
       assert.ok(validateKit(kit).ok);
     }
   }
-  assert.equal(nodes, 11);
+  assert.equal(nodes, 12);
 });
 
 test("KIT-FORMAT.md names every variable", () => {
