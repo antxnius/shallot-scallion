@@ -8,11 +8,11 @@ import { sampleCurve } from "../../src/core/curve.ts";
 import { defaultParams } from "../../src/index.ts";
 import type { AreaShape, FaceOpening, FaceShape, Kit, Layout, LineOpening, LineShape, Params, Shape, SpotShape, Vec3 } from "../../src/index.ts";
 import { wheelZoom } from "./camera.ts";
-import { t } from "./i18n.ts";
+import { setTouch, t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { findKit, makeItem, MAX_ITEMS, newSeed, ready } from "./project.ts";
 import type { Item, Project } from "./project.ts";
-import { between, curveOf, dock, dockSelf, endOf, follow, isRoad, nextParams, retune, roadShape, withPoint, withoutPoint } from "./roads.ts";
+import { aroundHere, between, carried, curveOf, dock, dockSelf, endOf, follow, isRoad, nextParams, retune, roadShape, withPoint, withoutPoint } from "./roads.ts";
 import { findHouses, houseOver, houseSeen, isRoof, roofFor, roofParams } from "./roof.ts";
 import type { House } from "./roof.ts";
 import { angleOf, distance, insideArea, measureOf, moveShape, nearestOn, rectangle, roomBeside, sampleShape, turnPlace, turnShape, wallBetween } from "./shapes.ts";
@@ -33,9 +33,10 @@ export type Mode =
 /** The layout with the panels below the view, and devices without keys. */
 const small = matchMedia("(max-width: 899px)");
 const touch = matchMedia("(hover: none) and (pointer: coarse)");
+setTouch(() => touch.matches);
 
 /** A road that is not shown as it was drawn. */
-const troubleOf = (layout: Layout | null): Key | null => (layout?.warnings.some((w) => w.code === "road-tight") ? "w_road" : layout?.warnings.some((w) => w.code === "sharp-corner") ? "w_corner" : null);
+const troubleOf = (layout: Layout | null): Key | null => (layout?.warnings.some((w) => w.code === "road-tight") ? "w_road" : layout?.warnings.some((w) => w.code === "sharp-corner") ? "w_corner" : layout?.warnings.some((w) => w.code === "road-turn") ? "w_turn" : null);
 
 const SELECT: Mode = { type: "select" };
 const BLUE = 0x9fd0ea;
@@ -84,6 +85,8 @@ export class Tools {
   private free = false;
   /** The pointer is on another road, which the one being drawn will join. */
   private docked = false;
+  /** After a step back the picture ends at the last point, not at the pointer, until that moves. */
+  private resting = false;
   /** Points taken back while drawing, the last one first to return. */
   private undone: Vec3[] = [];
   /** What is wrong with the road being drawn. */
@@ -131,6 +134,7 @@ export class Tools {
     this.measure = null;
     this.house = null;
     this.undone = [];
+    this.resting = false;
     this.trouble = null;
     this.view.showDraft(null);
     this.view.setMarker(null);
@@ -199,6 +203,7 @@ export class Tools {
     if (this.mode.type !== "draw" || !this.mode.points.length) return;
     this.undone.push(this.mode.points.at(-1)!);
     this.mode = { ...this.mode, points: this.mode.points.slice(0, -1) };
+    this.resting = true;
     this.preview();
     store.notify();
   }
@@ -227,6 +232,7 @@ export class Tools {
     const p = m.type === "draw" ? this.undone.pop() : undefined;
     if (p && m.type === "draw") {
       this.mode = { ...m, points: [...m.points, p] };
+      this.resting = true;
       this.preview();
       store.notify();
     } else if (!this.drawing) store.redo();
@@ -289,7 +295,8 @@ export class Tools {
       return;
     }
     const shape = sampleShape(m.kit, Math.round(x * 2) / 2, Math.round(z * 2) / 2);
-    this.add(shape.type === "spot" ? { ...shape, angle: m.angle } : shape);
+    const [dx, dz] = shape.type === "line" && isRoad(m.kit) ? aroundHere(store.project, m.kit.id, m.params, shape) : [0, 0];
+    this.add(shape.type === "spot" ? { ...shape, angle: m.angle } : moveShape(shape, dx, dz));
     this.select();
   }
 
@@ -350,7 +357,7 @@ export class Tools {
   }
 
   /** Bring a place on the ground to the nearest end, angle or grid point. Alt switches this off. */
-  private snap(p: Vec3, from: Vec3 | null, except: string | null = null, own: Vec3[] = [], road: "end" | "middle" | null = null, self: ((even: Vec3, reach: number) => { x: number; z: number } | null) | null = null): Vec3 {
+  private snap(p: Vec3, from: Vec3 | null, except: string | null = null, own: Vec3[] = [], road: "end" | "middle" | null = null, self: ((even: Vec3, reach: number) => { x: number; z: number } | null) | null = null, still: ReadonlySet<string> = new Set()): Vec3 {
     const { snap } = store.settings;
     this.view.setMarker(null);
     this.docked = false;
@@ -383,7 +390,7 @@ export class Tools {
       }
     }
     const even = this.even(p, from);
-    const to = road === "end" && snap.ends ? (dock(store.project, p, even, reach, except) ?? self?.(even, reach) ?? null) : null;
+    const to = road === "end" && snap.ends ? (dock(store.project, p, even, reach, still) ?? self?.(even, reach) ?? null) : null;
     if (!to) return even;
     this.docked = true;
     this.view.setMarker(to.x, to.z);
@@ -597,8 +604,10 @@ export class Tools {
     const from = m.kit.shape === "line" || m.kit.shape === "face" || m.how === "polygon" ? (m.points.at(-1) ?? null) : null;
     const before = this.cursor;
     this.cursor = ground ? this.snap(ground, from, null, isRoad(m.kit) ? [...m.points.slice(0, 1), ...m.points.slice(-1)] : m.points.slice(0, m.kit.shape === "face" ? 0 : 1), isRoad(m.kit) ? "end" : null, ground && ((even, reach) => dockSelf(m.kit, m.params, m.points, false, ground, even, reach))) : null;
+    const rested = this.resting;
+    this.resting = false;
     // On the grid the pointer often moves without anything changing.
-    if (!before || !this.cursor || before[0] !== this.cursor[0] || before[2] !== this.cursor[2]) this.preview();
+    if (rested || !before || !this.cursor || before[0] !== this.cursor[0] || before[2] !== this.cursor[2]) this.preview();
   }
 
   private isSame(a: Vec3 | undefined | null, b: Vec3 | null): boolean {
@@ -663,7 +672,7 @@ export class Tools {
   private preview(): void {
     const m = this.mode;
     if (m.type !== "draw") return;
-    const at = this.cursor;
+    const at = this.resting && m.points.length ? null : this.cursor;
     const points = at && !this.isSame(m.points.at(-1), at) ? [...m.points, at] : m.points;
     let shape: Shape | null = null;
     let path = points;
@@ -933,9 +942,10 @@ export class Tools {
       const road = shape.type === "line" && isRoad(findKit(store.project, p.item.kit)) ? shape : null;
       if (road && snap.ends && !road.closed) {
         // Bring one of the ends onto another road.
+        const along = carried(p.before ?? store.project, p.item, null);
         for (const q of [road.points[0], road.points[road.points.length - 1]]) {
           const there: Vec3 = [q[0] + dx, 0, q[2] + dz];
-          const to = end ? null : dock(store.project, there, this.even(there, null), 0.1, p.item.id);
+          const to = end ? null : dock(store.project, there, this.even(there, null), 0.1, along);
           if (!to) continue;
           end = true;
           [dx, dz] = [to.x - q[0], to.z - q[2]];
@@ -1035,7 +1045,7 @@ export class Tools {
       const from = index > 0 ? points[index - 1] : loop ? points[points.length - 1] : (points[1] ?? null);
       const kit = findKit(store.project, item.kit);
       const end = endOf(shape, index);
-      const to = this.snap(ground, from, item.id, [], isRoad(kit) ? (end ? "end" : "middle") : null, (even, reach) => dockSelf(kit!, item.params, points.filter((_, i) => i !== index), end === "start", ground, even, reach));
+      const to = this.snap(ground, from, item.id, [], isRoad(kit) ? (end ? "end" : "middle") : null, (even, reach) => dockSelf(kit!, item.params, points.filter((_, i) => i !== index), end === "start", ground, even, reach), end ? carried(p.before ?? store.project, item, index) : undefined);
       to[1] = points[index][1];
       const moved = points.map((q, i) => (i === index ? to : q));
       set(retune(shape, { ...shape, points: moved } as LineShape | AreaShape), { kind: "point", index });
@@ -1124,9 +1134,9 @@ export class Tools {
     if (!store.project.items.length) return t(small.matches ? "hintEmptySmall" : "hintEmpty");
     if (!store.item) return t("hintSelect");
     const road = isRoad(findKit(store.project, store.item.kit));
-    if (road && store.focus?.kind === "point") return t(endOf(store.item.shape, store.focus.index) ? (touch.matches ? "hintRoadEndTouch" : "hintRoadEnd") : small.matches ? "hintRoadPointSmall" : "hintRoadPoint");
     const trouble = road ? troubleOf(this.view.layoutOf(store.item.id)) : null;
-    if (trouble && store.focus?.kind !== "point") return t(trouble);
+    if (trouble) return t(trouble);
+    if (road && store.focus?.kind === "point") return t(endOf(store.item.shape, store.focus.index) ? (touch.matches ? "hintRoadEndTouch" : "hintRoadEnd") : small.matches ? "hintRoadPointSmall" : "hintRoadPoint");
     if (road && !store.focus) return t("hintRoadSelected");
     return t(store.focus?.kind === "point" ? (touch.matches ? "hintPointTouch" : "hintPoint") : store.focus?.kind === "opening" ? (small.matches ? "hintOpeningSmall" : "hintOpening") : store.item.shape.type === "face" ? "hintSelectedWall" : store.item.shape.type === "spot" ? "hintSelectedSpot" : "hintSelected");
   }

@@ -392,11 +392,17 @@ export class Inspector {
     const bend = bendAt(line(), index);
     if (!bend) return [h("p", { class: "hint", text: t("noBend") })];
     const set = (v: number): void => changeShape((s) => (s.type === "line" ? withBend(s, index, v) : s), "bend");
-    const slider = f.range({ label: t("radius"), unit: "m", min: 1, max: Math.max(2, Math.floor(bend.most * 2) / 2), step: 0.5, get: () => Math.round((bendAt(line(), index)?.radius ?? 0) * 2) / 2, set, hint: t("radiusHint") });
+    const slider = f.range({ label: t("radius"), unit: "m", min: 0.5, max: Math.max(2, Math.floor(bend.most * 2) / 2), step: 0.5, get: () => Math.max(0.5, Math.round((bendAt(line(), index)?.radius ?? 0) * 2) / 2), set, hint: t("radiusHint") });
     const sync = (): void => void (slider.hidden = wanted() === 0);
     sync();
     f.syncs.push(sync);
-    return [f.choice(t("corner"), [{ value: "round", label: t("round") }, { value: "sharp", label: t("sharp") }], () => (wanted() > 0 ? "round" : "sharp"), (v) => set(v === "sharp" ? 0 : wanted() || autoBend(line().points, line().closed === true, index))), slider];
+    // The button is a step of its own, what the slider does right after it does not belong to it.
+    const choose = (v: number): void => {
+      store.seal();
+      set(v);
+      store.seal();
+    };
+    return [f.choice(t("corner"), [{ value: "round", label: t("round") }, { value: "sharp", label: t("sharp") }], () => (wanted() > 0 ? "round" : "sharp"), (v) => choose(v === "sharp" ? 0 : wanted() || autoBend(line().points, line().closed === true, index))), slider];
   }
 
   /** The chosen point, if any. */

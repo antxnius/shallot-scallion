@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { terrainOf } from "../../src/project/index.ts";
 import type { LineShape, Params, Vec3 } from "../../src/index.ts";
-import { asRoad, bendAt, besideRoad, between, curveOf, dock, dockSelf, endOf, follow, idle, isRoad, NEW_BEND, nextParams, retune, RoadNet, roadShape, swapEnds, withBend, withPoint, withoutPoint } from "../src/roads.ts";
+import { aroundHere, asRoad, bendAt, besideRoad, between, carried, curveOf, dock, dockSelf, endOf, follow, idle, isRoad, NEW_BEND, nextParams, retune, RoadNet, roadShape, swapEnds, withBend, withPoint, withoutPoint } from "../src/roads.ts";
 import { emptyProject, findKit, fromFragment, makeItem, toFragment } from "../src/project.ts";
 import type { Item, Project } from "../src/project.ts";
 import { mirrorPlace, mirrorShape, reverseShape, sampleShape, turnPlace, turnShape } from "../src/shapes.ts";
@@ -46,12 +46,12 @@ test("a bend tells how large it is and could be", () => {
 
 test("an end docks to the middle or the end of another road, not to its corners", () => {
   const p = project(road(line([0, 0], [40, 0], [40, 40])));
-  assert.deepEqual(dock(p, [20, 0, 3], [20, 0, 3], 0.5, null), { x: 20, z: 0 });
-  assert.deepEqual(dock(p, [0.5, 0, 1], [0.5, 0, 1], 0.5, null), { x: 0, z: 0 });
-  const corner = dock(p, [38, 0, 2], [38, 0, 2], 0.5, null)!;
+  assert.deepEqual(dock(p, [20, 0, 3], [20, 0, 3], 0.5, new Set()), { x: 20, z: 0 });
+  assert.deepEqual(dock(p, [0.5, 0, 1], [0.5, 0, 1], 0.5, new Set()), { x: 0, z: 0 });
+  const corner = dock(p, [38, 0, 2], [38, 0, 2], 0.5, new Set())!;
   assert.ok(corner.x < 39 && corner.z > 0);
-  assert.equal(dock(p, [20, 0, 6], [20, 0, 6], 0.5, null), null);
-  assert.equal(dock(p, [20, 0, 1], [20, 0, 1], 0.5, p.items[0].id), null);
+  assert.equal(dock(p, [20, 0, 6], [20, 0, 6], 0.5, new Set()), null);
+  assert.equal(dock(p, [20, 0, 1], [20, 0, 1], 0.5, new Set([p.items[0].id])), null);
 });
 
 test("side roads come along when a road is shaped, and their side roads too", () => {
@@ -146,4 +146,33 @@ test("side roads come along when a road is turned or mirrored", () => {
   assert.deepEqual((turned.get(side.id) as LineShape).points[0].map((v) => v || 0), [0, 0, -10]);
   const mirrored = follow(p, main.id, mirrorShape(main.shape), mirrorPlace(main.shape));
   assert.deepEqual((mirrored.get(side.id) as LineShape).points, [[-10, 0, 0], [10, 0, 30]]);
+});
+
+test("the end of a junction made of ends moves freely, and the others come along", () => {
+  const [a, b, c] = [road(line([0, 0], [30, 0])), road(line([0, 0], [-20, 20])), road(line([0, 0], [-20, -20]))];
+  const p = project(a, b, c, road(line([-10, 10], [-10, 40])));
+  const along = carried(p, a, 0);
+  assert.deepEqual([...along].sort(), [a.id, b.id, c.id].sort());
+  for (const x of [0.5, 1, 1.5, 2, 3]) assert.equal(dock(p, [x, 0, 0], [x, 0, 0], 0.5, along), null, `${x} m`);
+  assert.equal(carried(p, a, 1).size, 1);
+  // The whole road takes the side roads of its side roads along too.
+  assert.equal(carried(p, a, null).size, 4);
+});
+
+test("a copy and a sample look for a place beside the roads that are there", () => {
+  const main = road(line([0, 0], [40, 0]));
+  const first = besideRoad(project(main), main);
+  const beside = (x: number, z: number): Item => ({ ...main, id: `${x}/${z}`, shape: line([x, z], [40 + x, z]) });
+  const second = besideRoad(project(main, beside(...first)), main);
+  assert.notDeepEqual(second, first);
+  assert.ok(Math.abs(second[1]) >= Math.abs(first[1]));
+  let p = project();
+  for (let i = 0; i < 6; i++) {
+    const shape = sampleShape(kit) as LineShape;
+    const [x, z] = aroundHere(p, kit.id, nextParams(kit, null), shape);
+    if (!i) assert.deepEqual([x, z], [0, 0]);
+    p = project(...p.items, road({ ...shape, points: shape.points.map((q): Vec3 => [q[0] + x, 0, q[2] + z]) }));
+  }
+  const shapes = [...new RoadNet().update(p, flat).values()];
+  assert.equal(shapes.filter((s) => s.joins?.length).length, 0, "none of them touches another one");
 });

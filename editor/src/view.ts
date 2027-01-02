@@ -325,6 +325,15 @@ export class View {
     this.redraw(true);
   }
 
+  /** The haze hides the edge of the ground. From further away it begins behind what is looked at. */
+  private clear(): void {
+    const { fog } = this.scene;
+    if (!(fog instanceof THREE.Fog)) return;
+    const day = this.light === "day";
+    fog.far = Math.max(day ? 150 : 110, Math.hypot(this.camera.position.y, 150));
+    fog.near = Math.min(Math.max(day ? 45 : 24, this.range * 1.2), fog.far - 30);
+  }
+
   /**
    * The shadow picture covers the surroundings of the place looked at. It is only made again when a
    * structure changes or the camera has gone on a good way. It then moves by whole points, so that
@@ -867,6 +876,7 @@ export class View {
       this.target.set(to[0], 0.6, to[2]);
     }
     this.camera.updateMatrixWorld();
+    this.clear();
     this.redraw();
   }
 
