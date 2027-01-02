@@ -62,7 +62,7 @@ def heart(m, mid, rx, rz, tone, n=7, low=-.75):
         m.face([rows[0][i] for i in (0, 2, 1)], [w.uv(0, 0), w.uv(.3, 0), w.uv(.1, .2)], tuple(c * .4 for c in tone), 0, [V((0, 0, -1))] * 3)
 
 
-def crown(m, rng, mid, rx, rz, count, size, pictures, low=-.80, lumps=.14, shape=lambda h: 1.0, tint=(1, 1, 1), hang=0.0, dark=.50):
+def crown(m, rng, mid, rx, rz, count, size, pictures, low=-.80, lumps=.14, shape=lambda h: 1.0, tint=(1, 1, 1), hang=0.0, dark=.50, loose=7):
     """Twigs on the skin of an egg, in three depths, turned to the light. shape: width of the egg by height (-1 to 1)."""
     gold = math.pi * (3 - math.sqrt(5))
     phase = [rng.uniform(0, TAU) for _ in range(4)]
@@ -82,7 +82,7 @@ def crown(m, rng, mid, rx, rz, count, size, pictures, low=-.80, lumps=.14, shape
             rise = unit(out.cross(flat) * (1 if out.cross(flat).z > 0 else -1))
             grow = unit(rise * (math.cos(turn) - hang) + flat * math.sin(turn) + out * rng.uniform(.15, .55))
             face = unit(out + scatter_dir(rng) * .62 + UP * .25)
-            if i % 7 == 0:                          # a few short twigs grow straight out: more of them look like spikes
+            if loose and i % loose == 0:                          # a few short twigs grow straight out: more of them look like spikes
                 s *= .7
                 grow = unit(out + UP * rng.uniform(.0, .5) + scatter_dir(rng) * .35)
                 face = unit(rise * .8 + scatter_dir(rng) * .7 + out * .25)
@@ -99,7 +99,7 @@ def crown(m, rng, mid, rx, rz, count, size, pictures, low=-.80, lumps=.14, shape
             leafy(m, p - grow * s * .5, grow, face, s, pic, tuple(min(1, light * x * y) for x, y in zip(hue, tint)), lambda q, n_=n_: n_, flip=i % 2 == 0, width=1.0 if pic in (LIME, HAZEL) else 1.35)
 
 
-def limbs(m, rng, start, mid, rx, rz, n, r, tone=(.70, .70, .62)):
+def limbs(m, rng, start, mid, rx, rz, n, r, tone=(.72, .74, .66)):
     for i in range(n):
         a = (i + rng.uniform(.2, .8)) / n * TAU
         foot = V((0, 0, start + i * .22))
@@ -113,15 +113,14 @@ def limbs(m, rng, start, mid, rx, rz, n, r, tone=(.70, .70, .62)):
             w = u.cross(d)
             rows.append([p + u * q * math.cos(k / 3 * TAU) + w * q * math.sin(k / 3 * TAU) for k in range(3)])
         with m.part(f"limb.{i}"):
-            m.loft(rows, "barkFine", 60, smooth=70, tone=lambda i, j: tone)
+            m.loft(rows, "bark", 60, smooth=70, tone=lambda i, j: tone)
 
 
 STREET = [[6.0, 8.4, 6.0], [6.6, 9.8, 6.6], [3.4, 6.4, 3.4], [4.6, 11.5, 4.6], [5.6, 6.2, 5.6], [8.6, 12.4, 8.6]]
 
 
-@model("stTree", "Baum, leicht", "Light tree", "plant", STREET, axis="y", variants=6, collider="none", material="sheet-cut", tris=(150, 320))
-def street_tree(m, v):
-    """0 lime of a street, 1 maple, broad, 2 young tree, 3 slim hornbeam or poplar, 4 low tree of a garden, 5 old chestnut of a park."""
+def town_tree(m, v, fine=False):
+    """A tree of a street or garden. fine: smaller and more twigs, for trees one walks past."""
     rng = random.Random(90 + v)
     m.reach, m.shade = .8, .15
     W, H, _ = STREET[v]
@@ -131,13 +130,26 @@ def street_tree(m, v):
     mid = V((0, 0, clear + rz * .98))
     with m.part("trunk"):
         tube(m, [(r * 1.55, 0, 0, 0), (r * 1.08, .32, 0, 0), (r * .8, clear, .04, .02), (r * .25, clear + rz * 1.1, 0, 0)], 6, "bark", lambda i, j: (.74, .76, .68) if i else (.50, .55, .45), 60)
-    limbs(m, rng, clear * .86, mid, rx, rz, (3, 3, 2, 0, 3, 3)[v], r * .42)
+    limbs(m, rng, clear * .86, mid, rx, rz, (3, 3, 2, 0, 3, 3)[v] + (fine and v != 3), r * .42)
     tint = ((.96, 1, .90), (.98, 1, .86), (1, 1, .86), (.84, .92, .84), (1.0, 1, .82), (.80, .92, .76))[v]
     heart(m, mid + V((0, 0, rz * .08)), rx * (.28 if v == 3 else .36), rz * (.38 if v == 3 else .42), tuple(a * b for a, b in zip((.15, .22, .07), tint)), 6)
     shape = (lambda h: 1.0 - .18 * max(0, h), lambda h: 1.0 - .10 * max(0, h), lambda h: 1.0 - .25 * max(0, h), lambda h: 1.0 - .32 * max(0, h) + .0 * h, lambda h: 1.0, lambda h: 1.0 - .08 * max(0, h))[v]
     pics = (((.75, LIME), (.25, OVAL)), ((.6, HAZEL), (.4, LIME)), ((.3, OVAL), (.7, LIME)), ((.6, LIME), (.4, BIRCH)), ((.5, OVAL), (.5, HAZEL)), ((.7, HAZEL), (.3, LIME)))[v]
-    crown(m, rng, mid, rx, rz, (98, 98, 70, 96, 92, 100)[v], (1.95, 2.15, 1.16, 1.75, 1.72, 2.8)[v], pics, shape=shape, tint=tint, lumps=(.15, .20, .14, .08, .20, .18)[v], low=-.78)
+    many, size = (98, 98, 70, 96, 92, 100)[v], (1.95, 2.15, 1.16, 1.75, 1.72, 2.8)[v]
+    crown(m, rng, mid, rx, rz, round(many * 2.4) if fine else many, size * .6 if fine else size, pics, shape=shape, tint=tint, lumps=(.15, .20, .14, .08, .20, .18)[v], low=-.78, loose=0)
     into(m, STREET[v])
+
+
+@model("stTree", "Baum, leicht", "Light tree", "plant", STREET, axis="y", variants=6, collider="none", material="sheet-cut", tris=(150, 320))
+def street_tree(m, v):
+    """0 lime of a street, 1 maple, broad, 2 young tree, 3 slim hornbeam or poplar, 4 low tree of a garden, 5 old chestnut of a park."""
+    town_tree(m, v)
+
+
+@model("stStadtbaum", "Baum mit feinem Laub", "Tree with fine leaves", "plant", STREET, axis="y", variants=6, collider="none", material="sheet-cut", tris=(300, 760))
+def fine_tree(m, v):
+    """The same six trees with smaller leaves, for streets and yards where one stands below them."""
+    town_tree(m, v, True)
 
 
 FIRS = [[5.4, 12.0, 5.4]]
@@ -179,7 +191,7 @@ def street_fir(m, v):
 FOREST = [[9.0, 13.5, 9.0], [7.6, 16.0, 7.6], [8.4, 10.0, 8.4], [5.6, 7.0, 5.6]]
 
 
-@model("stWaldbaum", "Waldbaum, sehr leicht", "Forest tree, very light", "plant", FOREST, axis="y", variants=4, collider="none", material="sheet-cut", tris=(70, 150))
+@model("stWaldbaum", "Waldbaum, sehr leicht", "Forest tree, very light", "plant", FOREST, axis="y", variants=4, collider="none", material="sheet-cut", tris=(70, 180))
 def forest_tree(m, v):
     """For woods with thousands of trees: a trunk and a full crown of large sprays. 0 broad, 1 tall, 2 low crown that closes the view, 3 undergrowth."""
     rng = random.Random(700 + v)
@@ -192,9 +204,9 @@ def forest_tree(m, v):
     with m.part("trunk"):
         tube(m, [(r * 1.4, 0, 0, 0), (r * .85, clear * .5 + .3, .05, 0), (r * .5, clear + rz * .8, 0, 0)], 5, "bark", (.66, .66, .58), 60)
     tint = ((.94, 1, .80), (.86, .97, .80), (1, 1, .82), (.92, 1, .76))[v]
-    heart(m, mid + V((0, 0, rz * .02)), rx * .40, rz * .46, tuple(a * b for a, b in zip((.16, .23, .07), tint)), 5)
+    heart(m, mid + V((0, 0, rz * .06)), rx * .36, rz * .42, tuple(a * b for a, b in zip((.25, .36, .115), tint)), 5, -.95)
     pics = (((.6, LIME), (.4, HAZEL)), ((.5, OVAL), (.5, LIME)), ((.6, HAZEL), (.4, OVAL)), ((.6, HAZEL), (.4, BIRCH)))[v]
-    crown(m, rng, mid, rx, rz, (42, 42, 40, 32)[v], (4.2, 4.0, 3.9, 2.7)[v], pics, shape=lambda h: 1.0 - .14 * max(0, h), tint=tint, lumps=.16, low=-.86, dark=.56)
+    crown(m, rng, mid, rx, rz, (58, 56, 54, 36)[v], (3.3, 3.2, 3.1, 2.4)[v], pics, shape=lambda h: 1.0 - .14 * max(0, h), tint=tint, lumps=.16, low=-.86, dark=.56, loose=0)
     into(m, FOREST[v])
 
 
@@ -206,12 +218,18 @@ def far_crowns(m, v):
     for i, (x, y) in enumerate(((-5.2, -4.6), (5.4, -5.0), (-4.6, 5.4), (5.0, 4.8))):
         h = 12 * (1 if i == 1 else rng.uniform(.80, .94))
         if v == 1 and i == 1:
+            # A closed green cone with boughs on it: without the body single storeys would float in the sky.
+            w = m.window("lichen", 40, .3)
+            foot, tip = ring(1.75, 1.2, 5, x, y), V((x, y, h * .97))
             with m.part("fir"):
-                for k in range(4):
-                    for j in range(3):
-                        a, t = (j + .5 * (k % 2)) / 3 * TAU, k / 3
+                for q in range(5):
+                    tri = (foot[q], foot[(q + 1) % 5], tip)
+                    m.face(list(tri), [w.uv(0, 0), w.uv(.5, 0), w.uv(.25, .25)], [(.11, .17, .10), (.11, .17, .10), (.24, .34, .20)], 0, [unit(V((p.x - x, p.y - y, .8))) for p in tri])
+                for k in range(5):
+                    for j in range(4 if k < 3 else 3):
+                        a, t = (j + .5 * (k % 2)) / (4 if k < 3 else 3) * TAU, k / 4
                         out = V((math.cos(a), math.sin(a), 0))
-                        leafy(m, V((x, y, 4.2 + (h - 4.4) * t)), unit(out + UP * -.9), unit(UP * .7 + out), 4.6 - 2.6 * t, BOUGH, tuple(c * (.50 + .30 * t) for c in (.70, .88, .76)), lambda q, o=out: unit(o + UP * .8), flip=j == 1, width=2.3)
+                        leafy(m, V((x, y, 3.4 + (h - 3.9) * t)), unit(out + UP * (-.9 - .35 * t)), unit(UP * .7 + out), 4.3 - 2.9 * t, BOUGH, tuple(c * (.50 + .30 * t) for c in (.70, .88, .76)), lambda q, o=out: unit(o + UP * .8), flip=j == 1, width=2.3 if t < .8 else 1.6)
             continue
         rx, rz = rng.uniform(4.9, 5.6), h * .40
         mid = V((x, y, h - rz))
@@ -222,8 +240,8 @@ def far_crowns(m, v):
             for q in range(3):
                 one, two = belt[q], belt[(q + 1) % 3]
                 for tri in ((one, two, mid + V((0, 0, rz * .55))), (two, one, mid - V((0, 0, rz * .6)))):
-                    m.face(list(tri), [w.uv(0, 0), w.uv(.5, 0), w.uv(.25, .25)], (.10, .15, .045), 0, [unit((p - mid) + V((0, 0, rz * .2))) for p in tri])
-        crown(m, rng, mid, rx, rz, 11, 4.9, ((.6, LIME), (.4, HAZEL)), shape=lambda h: 1.0 - .12 * max(0, h), tint=tint, lumps=.10, low=-.25, dark=.50)
+                    m.face(list(tri), [w.uv(0, 0), w.uv(.5, 0), w.uv(.25, .25)], (.19, .28, .09), 0, [unit((p - mid) + V((0, 0, rz * .2))) for p in tri])
+        crown(m, rng, mid, rx, rz, 11, 4.9, ((.6, LIME), (.4, HAZEL)), shape=lambda h: 1.0 - .12 * max(0, h), tint=tint, lumps=.10, low=-.25, dark=.50, loose=0)
     low = m.bounds()[0][2]
     for f in m.faces:
         f.points = [p - V((0, 0, low)) for p in f.points]
@@ -671,3 +689,58 @@ def arch_front(m, v):
             quad(m, [(a, -D, za), (b, -D, zb), (c, -D, zc), (d, -D, zd)], k, "stone", (1, 0, 0), 60)
             quad(m, [(a, 0, za), (b, 0, zb), (b, -D, zb), (a, -D, za)], .22, "stone", (1, 0, 0), 60)
             quad(m, [(d, -D, zd), (c, -D, zc), (c, 0, zc), (d, 0, zd)], k * 1.1, "stone", (1, 0, 0), 60)
+
+
+# ---- wood and timber ---------------------------------------------------------------------------------
+
+@model("stStamm", "Langer Stamm", "Long log", "timber", [[5.0, .36, .36]] * 2, axis="x", variants=2, collider="none", tris=(60, 130))
+def long_log(m, v):
+    """One trunk in one piece for the heaps of a timber yard: thinner to one end, a little bent, both ends sawn."""
+    m.ground = False
+    m.reach, m.shade = .3, .3
+    rng, n = random.Random(510 + v), 9
+    lump = [rng.uniform(.95, 1.05) for _ in range(n)]
+    rings = []
+    for i, x in enumerate((-2.5, -1.3, .1, 1.4, 2.5)):
+        r = .18 - .010 * i
+        rings.append([V((x, math.cos((k + .5) / n * TAU) * r * lump[k] * rng.uniform(.98, 1.02) + .012 * math.sin(x * .9 + v), math.sin((k + .5) / n * TAU) * r * lump[k] * rng.uniform(.98, 1.02) + .18)) for k in range(n)])
+    with m.part("log"):
+        m.loft(rings, "bark", 70, smooth=55, tone=(.80, .76, .70) if v else (.72, .70, .66))
+        m.cap(rings[-1], "endgrain", 90, .95, fresh=True)
+        m.cap(rings[0][::-1], "endgrain", 90, .95, fresh=True)
+    into(m, (5.0, .36, .36))
+
+
+@model("stStrebe", "Strebenpaar, leicht", "Light pair of struts", "town", [.9, .75, .12], axis="x", variants=1, tris=(16, 60))
+def light_struts(m, v):
+    """The pair of struts under a window with few faces: bent a little, with worn edges."""
+    easy(m)
+    for s in (-1, 1):
+        rows = []
+        for z, x in ((0, .130), (.25, .225), (.50, .320), (.75, .400)):
+            w = .098
+            lo, hi = max(.002, x - w), min(.45, x + w)
+            rows.append((lo * s, hi * s, z) if s > 0 else (hi * s, lo * s, z))
+        with m.part(f"strut{s}"):
+            for (a, b, z), (c, d, z2) in zip(rows, rows[1:]):
+                k = .014
+                quad(m, [(a + k, -.06, z), (b - k, -.06, z), (d - k, -.06, z2), (c + k, -.06, z2)], .90, along=(c - a, 0, z2 - z))
+                quad(m, [(a, -.046, z), (a + k, -.06, z), (c + k, -.06, z2), (c, -.046, z2)], 1.0, along=(c - a, 0, z2 - z))
+                quad(m, [(b - k, -.06, z), (b, -.046, z), (d, -.046, z2), (d - k, -.06, z2)], .82, along=(c - a, 0, z2 - z))
+                quad(m, [(a, .06, z), (a, -.046, z), (c, -.046, z2), (c, .06, z2)], .72, along=(0, 0, 1))
+                quad(m, [(b, -.046, z), (b, .06, z), (d, .06, z2), (d, -.046, z2)], .72, along=(0, 0, 1))
+
+
+@model("stBord", "Reihe flacher Platten", "Row of flat slabs", "town", [1.0, .06, .30], axis="x", variants=2, collider="none", tris=(16, 60))
+def flat_row(m, v):
+    """One metre of sawn slabs laid flush across a street, where one paving ends and the next begins: two of them with a narrow joint."""
+    easy(m)
+    cut = (-.5, (-.02, .05)[v], .5)
+    for i, (a, b) in enumerate(zip(cut, cut[1:])):
+        a, b, y, k, t = a + .004, b - .004, .15, .010, (.80, .88, .84, .78)[i + 2 * v]
+        with m.part(f"slab.{i}"):
+            quad(m, [(a + k, -y + k, .06), (b - k, -y + k, .06), (b - k, y - k, .06), (a + k, y - k, .06)], t, "stone", along=(1, 0, 0), density=90)
+            for p, q, p2, q2 in (((a, -y), (b, -y), (a + k, -y + k), (b - k, -y + k)), ((b, y), (a, y), (b - k, y - k), (a + k, y - k)), ((b, -y), (b, y), (b - k, -y + k), (b - k, y - k)), ((a, y), (a, -y), (a + k, y - k), (a + k, -y + k))):
+                quad(m, [(*p, .050), (*q, .050), (*q2, .06), (*p2, .06)], t * .9, "stone", density=90)
+                quad(m, [(*p, 0), (*q, 0), (*q, .050), (*p, .050)], t * .55, "stone", density=90)
+    into(m, (1.0, .06, .30))
