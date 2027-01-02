@@ -232,9 +232,9 @@ const T = 10.27, oct = Array.from({ length: 8 }, (_, i) => { const a = ((i * 45 
 export const structures = [
   body("Rathaus", 0, T, 18, { gateAt: 0.37, before: 0, after: 1 }),
   { kit: "bell-turret", name: "Rathaus, Dachreiter", shape: { type: "area", points: oct }, params: {} },
-  body("Rathaus, Flügel", T, T + 19.6, 17.5, { upFloors: 1, upHeight: 3.8, frieze: false, groundFront: "gate", groundLeft: "plain", gateAt: 0.28, before: 0, after: 2, windows: "light", pipe: false, lowFront: 6, upFront: 5, roof: "gable", pitch: 55, roofLeft: 4.6, dormersFront: 4, flowers: false, ivy: 0.5 }),
+  body("Rathaus, Flügel", T, T + 19.6, 17.5, { upFloors: 1, upHeight: 3.8, frieze: false, groundFront: "gate", groundLeft: "plain", gateAt: 0.28, before: 0, after: 2, windows: "light", pipe: false, lowFront: 6, upFront: 5, roof: "gable", pitch: 55, roofLeft: 4.6, dormersFront: 4, flowers: false }),
   body("Rathaus, Anbau", T + 19.6, T + 24.3, 17.5, { lower: "plaster", upFloors: 1, upHeight: 3.8, frieze: false, groundFront: "arcade", groundLeft: "plain", lowFront: 2, upFront: 1, windows: "light", pipe: false, roof: "gable", pitch: 55, dormersFront: 1, flowers: false }),
   body("Bahnhofstraße, Giebelhaus", T + 24.3, T + 31.7, 15, {}, "cross-gable-house"),
-  body("Bahnhofstraße, Schieferhaus", T + 31.7, T + 42.25, 16, { lower: "plaster", levels: 1, lowHeight: 3.5, upHeight: 2.85, upHeight2: 2.85, moulding: false, frieze: false, groundFront: "plain", groundLeft: "plain", windows: "light", pipe: false, before: 2, after: 2, upFront: 3, roof: "gable", pitch: 50, roofLeft: 7.4, dormersFront: 2, dormerSize: 1.5, sideWindows: "both", flowers: false }),
+  body("Bahnhofstraße, Schieferhaus", T + 31.7, T + 42.25, 16, { lower: "plaster", levels: 1, lowHeight: 3.5, upHeight: 2.85, upHeight2: 2.85, moulding: false, frieze: false, groundFront: "plain", groundLeft: "plain", windows: "light", wall: "ochre", pipe: false, before: 2, after: 2, upFront: 3, roof: "gable", pitch: 50, roofLeft: 7.4, dormersFront: 2, dormerSize: 1.5, sideWindows: "both", flowers: false }),
 ];
 export const covers = [1194], replaces = [];
