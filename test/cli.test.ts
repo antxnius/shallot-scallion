@@ -478,3 +478,18 @@ test("the package offers every part that exists", () => {
     assert.equal(target.types, target.default.replace(/\.js$/, ".d.ts"));
   }
 });
+
+test("a list of roads joins, even if some of them bring junctions along", () => {
+  const road = (...points: [number, number][]): object => ({ kit: "town-road", shape: { type: "line", points: points.map(([x, z]) => [x, 0, z]), bends: points.map(() => 0) } });
+  const out = join(dir, "roads.json");
+  const build = (list: object[]): { layout: { warnings: unknown[] }; placement: { shape: { joins?: { arms?: unknown[] }[] } } }[] => {
+    assert.equal(run("build", file("roads-in.json", list), "--out", out, "--force").code, 0);
+    return JSON.parse(readFileSync(out, "utf8")).structures;
+  };
+  const arms = (list: ReturnType<typeof build>): number[] => list.flatMap((s) => (s.placement.shape.joins ?? []).flatMap((j) => (j.arms ? [j.arms.length] : [])));
+  const two = build([road([-40, 0], [40, 0]), road([0, 0], [0, 40])]);
+  assert.deepEqual(arms(two), [3]);
+  assert.deepEqual(arms(build([...two.map((s) => s.placement), road([20, 0], [20, -40])])), [3, 3]);
+  // One alone keeps them, as its neighbours are only missing here.
+  assert.deepEqual(arms(build([two[0].placement])), [3]);
+});

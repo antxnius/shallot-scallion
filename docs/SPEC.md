@@ -107,6 +107,9 @@ A road is a line with `bends` and a kit with a `road` node. Roads join each othe
   Roads and junctions share the points where they meet, so there are no gaps on hills.
 - Roads side by side share the room between their carriageways: their pavements get narrower there (`room`, widths
   along the road), and so do those of junctions at flat angles. A junction makes a road at most 2.5 m longer.
+- Every corner of a junction begins where it needs to. Up to there the kerb follows the drawn road (`inLeft`, `inRight` of
+  an arm, `bay` along a third road between two side roads), so roundabouts stay round and winding roads keep their shape.
+- Corners without any room between them, as from many quick clicks, become one soft line (`winding()` in road-mesh.ts).
 - Junctions without room for both become one. If that cannot be built, as many of them as possible are, one by one.
   Between two side roads on the same side the edge runs in along the road they leave and out again. Of a crossing where
   one arm lies on another road, the other three are built.
