@@ -352,3 +352,31 @@ test("common mistakes in a kit are explained in German", () => {
     Reflect.deleteProperty(globalThis, "document");
   }
 });
+
+test("dragging is one undo step however long a break is, and can be dropped", () => {
+  browser();
+  const s = new Store();
+  s.open();
+  s.update(() => withShapes("one", line));
+  const before = s.project;
+  s.select(before.items[0].id);
+  const now = performance.now;
+  let clock = 0;
+  performance.now = () => (clock += 5000);
+  try {
+    const drag = (name: string): boolean => s.update((p) => ({ ...p, name }), "drag", true);
+    drag("two");
+    drag("three");
+    s.undo();
+    assert.equal(s.project, before);
+    drag("two");
+    drag("three");
+    s.drop(before, null);
+    assert.equal(s.project, before);
+    assert.equal(s.canRedo, false);
+    s.undo();
+    assert.notEqual(s.project, before);
+  } finally {
+    performance.now = now;
+  }
+});

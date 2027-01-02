@@ -59,8 +59,12 @@ const SPARE = 0.3;
 
 /** Above this angle between two roads the edge is a longer bend. */
 const SOFT = 120;
-/** It begins this far from where both edges would meet. */
+/** It begins at most this far from where both edges would meet, and has about this radius if the road hardly turns. */
 const LONG = 6;
+const WIDE = 24;
+/** Up to this many degrees a road just goes on as another one, and over this many metres its width may change in a corner. */
+const ONWARD = 30;
+const TAPER = 1.5;
 /** Pieces of each corner of a bay. */
 const BAY = 9;
 
@@ -92,6 +96,14 @@ const apart = (a: Flat, b: Flat): number => hypot2(a[0] - b[0], a[1] - b[1]);
 
 /** Radius a kerb should have where two roads with these pavements meet. */
 export const cornerRadius = (pavement: number): number => 2 + pavement;
+
+/** How far the edge may go on around a road that turns back: behind the place where its middles meet, if they do. */
+function tipOf(a: Mouth, b: Mouth): number {
+  const k = meet([a.x, a.z], [a.dx, a.dz], [b.x, b.z], [b.dx, b.dz]);
+  const halves = a.half + b.half;
+  const near = k && Math.min(...k) > 0 && Math.max(...k) < 28 && hypot2(a.x - b.x, a.z - b.z) < halves + Math.max(a.left + b.right, a.right + b.left) + 2;
+  return 1.5 * halves + 4 + (near ? Math.max(...k) : 0);
+}
 
 /** What a corner lacks if that cannot be worked out. */
 export const UNKNOWN = 0.25;
@@ -170,9 +182,10 @@ function bay(from: Flat, d: Flat, to: Flat, e: Flat, depth: number, straight: nu
 /**
  * Kerb and outer edge from the right side of `a`, past the junction, to the left side of `b`. `gap` is
  * the angle from a to b towards the right, in degrees. `level` is the part of the wanted radius that has
- * to be reached; with `build` off only `lack` is worked out.
+ * to be reached; with `build` off only `lack` is worked out. Around the outside of a road that turns back
+ * the edge goes on for at most `tip` metres, as both sides may meet very far away.
  */
-export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, level = 1, build = true, depth = 0): Corner {
+export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, level = 1, build = true, depth = 0, tip = tipOf(a, b)): Corner {
   if (a.right < 0.05 !== b.left < 0.05 && radius === undefined && !depth) {
     // Only one road has a pavement: it stays in line with its road and ends where the corner gets there.
     // Where the edge hardly turns that would be a long thin tip, so it ends rounded off.
@@ -214,17 +227,23 @@ export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, 
   const lack: [number, number] = [0, 0];
   // Roads that come closer to each other have nothing but room between them here.
   const closing = free && k !== null && Math.max(k[0], k[1]) < 0;
-  // Where a road goes on almost straight the edge is a long soft bend.
-  const tangent = radius === undefined && inner && gap > SOFT ? Math.max(wanted / Math.max(tan, 1e-9), LONG) : wanted / Math.max(tan, 1e-9);
-  if (k && o && inner && reach && !closing) {
+  // Where a road goes on almost straight the edge is a long soft bend, on the outside around the same middle.
+  const plain = wanted / Math.max(tan, 1e-9);
+  const bend = Math.min(LONG, WIDE / Math.max(tan, 1e-9)) + (inner ? 0 : (a.half + b.half) / Math.max(tan, 1e-9));
+  const soft = radius === undefined && gap > SOFT && gap < 360 - SOFT;
+  const tangent = soft ? Math.max(plain, bend) : plain;
+  // Of roads with different widths both edges would only meet far away then: the width changes on a short way instead.
+  const step = Math.max(Math.abs(a.half - b.half), Math.abs(a.half + a.right - b.half - b.left));
+  const taper = radius === undefined && Math.abs(180 - gap) < ONWARD && step > 0.02 && step > TAPER * Math.abs(d[0] * e[1] - d[1] * e[0]);
+  if (k && o && (inner || soft) && reach && !closing && !taper) {
     const t = tangent * level + 0.01;
-    for (const i of [0, 1] as const) lack[i] = Math.max(0, t - k[i], 0.02 - o[i]);
-    if (!free && lack[0] + lack[1] === 0) lack[0] = lack[1] = UNKNOWN;
+    for (const i of [0, 1] as const) lack[i] = Math.max(0, t - k[i], inner ? 0.02 - o[i] : 0);
+    if (inner && !free && lack[0] + lack[1] === 0) lack[0] = lack[1] = UNKNOWN;
   }
-  if (k && o && reach && Math.min(...k, ...o) > 0.01) {
+  if (k && o && reach && !taper && Math.min(...k, ...o) > 0.01) {
     if (!build) return { edge: { kerb: [], outer: [] }, lack };
     const most = Math.min(k[0], k[1]);
-    const t = Math.min(tangent, most);
+    const t = Math.min(gap > 270 ? Math.max(tangent, most - tip) : tangent, most);
     const [x, x2] = [back(p, d, k[0]), back(p2, d, o[0])];
     const on = (c: Flat, v: Flat, l: number): Flat => [c[0] + v[0] * l, c[1] + v[1] * l];
     const [t1, t2] = [on(x, d, t), on(x, e, t)];
@@ -257,7 +276,7 @@ export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, 
   const handle = turn < 1 ? 1 / 3 : ((2 / 3) * tanDeg(turn / 4)) / sinDeg(turn / 2);
   const long = Math.max(apart(p, q), apart(p2, q2));
   const n = clamp(Math.ceil((long * (1 + turn / 300)) / LANE), turn < 1 ? 1 : 6, 40);
-  const soft = (from: Flat, to: Flat): Flat[] => {
+  const curve = (from: Flat, to: Flat): Flat[] => {
     const h = apart(from, to) * handle;
     const [c1, c2] = [back(from, d, h), back(to, e, h)];
     return Array.from({ length: n + 1 }, (_, i): Flat => {
@@ -271,9 +290,9 @@ export function cornerBetween(a: Mouth, b: Mouth, gap: number, radius?: number, 
   const ahead = (p[0] - q[0]) * d[0] + (p[1] - q[1]) * d[1];
   const shift = Math.max(Math.abs((q[0] - p[0]) * -d[1] + (q[1] - p[1]) * d[0]), Math.abs((q2[0] - p2[0]) * -d[1] + (q2[1] - p2[1]) * d[0]));
   // Around the outside of a road that turns back any curve will do.
-  const clean = gap > 270 || (gap < 150 ? free && (!k || closing) : ahead > 0.2 && ahead >= 3 * shift * (1 - Math.min(1, turn / 30)));
+  const clean = taper ? ahead > 0.2 && ahead >= Math.max(shift * lerp(1, 2.5, level), 2 * level * Math.min(LONG, WIDE / Math.max(tan, 1e-9))) : gap > 270 || (gap < 150 ? free && (!k || closing) : ahead > 0.2 && ahead >= 3 * shift * (1 - Math.min(1, turn / 30)));
   if (!clean) for (const i of [0, 1]) lack[i] = Math.max(lack[i], UNKNOWN);
-  return { edge: build ? { kerb: soft(p, q), outer: soft(p2, q2) } : { kerb: [], outer: [] }, lack };
+  return { edge: build ? { kerb: curve(p, q), outer: curve(p2, q2) } : { kerb: [], outer: [] }, lack };
 }
 
 /** Cut a pavement off along the outer edge of its own road, seen from the mouth `a` or `b` that has it. */
@@ -318,7 +337,7 @@ function innerMouth(m: Mouth, side: 1 | -1): Mouth {
 }
 
 /** Kerb and outer edge along cross-sections, on their right (1) or left side (-1). */
-function edgeAlong(rows: Lead, half: number, side: 1 | -1): Edge {
+export function edgeAlong(rows: Lead, half: number, side: 1 | -1): Edge {
   const places = rows.map(([x, z, dx, dz, w]): [Flat, Flat] => {
     const at = { x, y: 0, z, dx, dz, half, left: 0, right: 0 };
     return [mouthPoint(at, side * half), mouthPoint(at, side * (half + w))];
@@ -349,11 +368,23 @@ const goesOn = (a: Mouth, b: Mouth): boolean => hypot2(a.x - b.x, a.z - b.z) < 2
 /** Angle from one mouth to another one that lies less than half a turn to its right. */
 const gapTo = (a: Mouth, b: Mouth): number => atan2Deg(a.dx * b.dz - a.dz * b.dx, a.dx * b.dx + a.dz * b.dz);
 
-/** The two corners of a bay: from `a` into the third road, and from there to `b`. */
-export function bayCorners(a: Mouth, b: Mouth, half: number, from: Lead[number], to: Lead[number], level: number, build: boolean): [Corner, Corner] {
+/**
+ * The two corners of a bay: from `a` into the third road, and from there to `b`. `gap` is the whole angle
+ * from a to b. Where the third road ends at one of them, the edge may run around its end to get there.
+ */
+export function bayCorners(a: Mouth, b: Mouth, gap: number, half: number, from: Lead[number], to: Lead[number], level: number, build: boolean): [Corner, Corner] {
   const into: Mouth = { x: from[0], y: 0, z: from[1], dx: from[2], dz: from[3], half, left: from[4], right: from[4] };
   const out: Mouth = { x: to[0], y: 0, z: to[1], dx: -to[2], dz: -to[3], half, left: to[4], right: to[4] };
-  return [cornerBetween(a, into, gapTo(a, into), undefined, level, build), cornerBetween(out, b, gapTo(out, b), undefined, level, build)];
+  const gaps = [gapTo(a, into), gapTo(out, b)];
+  const bend = atan2Deg(from[2] * to[3] - from[3] * to[2], from[2] * to[2] + from[3] * to[3]);
+  for (let more = Math.round((gap + 180 - bend - gaps[0] - gaps[1]) / 360); more > 0; more--) gaps[gaps[0] <= gaps[1] ? 0 : 1] += 360;
+  return [cornerBetween(a, into, gaps[0], undefined, level, build), cornerBetween(out, b, gaps[1], undefined, level, build)];
+}
+
+/** Angle from mouth `i` to the next one where the corner between them begins, behind their leads. */
+export function innerGap(mouths: readonly Mouth[], i: number, gaps: readonly number[]): number {
+  const [m, n] = [mouths[i], mouths[(i + 1) % mouths.length]];
+  return gaps[i] + turnOf(n, n.inLeft) - turnOf(m, m.inRight);
 }
 
 /** The corner from mouth `i` to the next one, along their leads. `gaps` are those of the mouths. */
@@ -361,13 +392,13 @@ export function cornerAt(mouths: readonly Mouth[], i: number, gaps: readonly num
   const k = (i + 1) % mouths.length;
   const [m, n] = [mouths[i], mouths[k]];
   const [a, b] = [innerMouth(m, 1), innerMouth(n, -1)];
-  const gap = gaps[i] + turnOf(n, n.inLeft) - turnOf(m, m.inRight);
+  const gap = innerGap(mouths, i, gaps);
   const parts: Edge[] = [];
   let lack: [number, number] = [0, 0];
   if (goesOn(a, b)) parts.push({ kerb: [mouthPoint(a, a.half)], outer: [mouthPoint(a, a.half + a.right)] });
   else if (m.bay && m.bay.length > 1) {
     const { bay, bayHalf = m.half } = m;
-    const [p, q] = bayCorners(a, b, bayHalf, bay[0], bay[bay.length - 1], level, build);
+    const [p, q] = bayCorners(a, b, gap, bayHalf, bay[0], bay[bay.length - 1], level, build);
     const along = edgeAlong(bay, bayHalf, -1);
     parts.push(p.edge, { kerb: along.kerb.slice(1, -1), outer: along.outer.slice(1, -1) }, q.edge);
     lack = [Math.max(...p.lack), Math.max(...q.lack)];
@@ -561,9 +592,64 @@ export class RoadLine {
   }
 
   /** A corner that is built in one piece lies between two places. */
-  turns(from: number, to: number): boolean {
+  turns(from: number, to: number, which: (c: Tight) => boolean = () => true): boolean {
     const [lo, hi] = [Math.min(from, to), Math.max(from, to)];
-    return this.corners.some((c) => (this.closed ? [0, this.total, -this.total] : [0]).some((k) => c.to + k > lo + 0.01 && c.from + k < hi - 0.01));
+    return this.corners.some((c) => which(c) && (this.closed ? [0, this.total, -this.total] : [0]).some((k) => c.to + k > lo + 0.01 && c.from + k < hi - 0.01));
+  }
+
+  /** The tight corner that `s` lies in, with its distances shifted to where `s` is on a closed line. */
+  cornerOf(s: number): Tight | null {
+    for (const k of this.closed ? [0, this.total, -this.total].map((v) => v + s - this.wrap(s)) : [0]) {
+      for (const c of this.corners) if (s > c.from + k - 0.02 && s < c.to + k + 0.02) return { ...c, from: c.from + k, to: c.to + k, first: c.first + k, last: c.last + k };
+    }
+    return null;
+  }
+
+  /**
+   * Cross-sections through a tight corner for one of its edges, seen in direction `way`, on the right (1)
+   * or left side (-1) of it: at a sharp corner a single one that points to its tip. `width` is that of the
+   * pavement. On the outside they fit to all others, on the inside only to those outside of the corner.
+   */
+  round(c: Tight, way: 1 | -1, side: 1 | -1, half: number, width: number): Lead {
+    const turn = c.turn * way;
+    const [one, two] = way > 0 ? [this.section(c.first - 0.01), this.section(c.last + 0.01)] : [this.section(c.last + 0.01), this.section(c.first - 0.01)];
+    const [at, end] = way > 0 ? [this.section(c.first), this.section(c.last)] : [this.section(c.last), this.section(c.first)];
+    const u: Flat = [one.dx * way, one.dz * way];
+    const v: Flat = [two.dx * way, two.dz * way];
+    const l = hypot2(u[0] - v[0], u[1] - v[1]) || 1;
+    /** Away from the middle of the bend. */
+    const out: Flat = [(u[0] - v[0]) / l, (u[1] - v[1]) / l];
+    const cos = cosDeg(Math.min(150, Math.abs(turn)) / 2);
+    const row = (k: Flat, n: Flat, w: number): Lead[number] => [k[0] - n[0] * half, k[1] - n[1] * half, n[1] * side, -n[0] * side, Math.round(w * 100) / 100];
+    const inner = turn > 0 === side > 0;
+    if (!inner && c.radius > 0) {
+      const list = way > 0 ? [c.first, ...this.between(c.first, c.last), c.last] : [c.last, ...this.between(c.last, c.first), c.first];
+      return list.map((s, i) => {
+        const p = i === 0 ? { ...at, dx: one.dx, dz: one.dz } : i === list.length - 1 ? { ...end, dx: two.dx, dz: two.dz } : this.section(s);
+        return [p.x, p.z, p.dx * way, p.dz * way, width];
+      });
+    }
+    const tangent = c.radius * tanDeg(Math.abs(turn) / 2);
+    const tip: Flat = [at.x + u[0] * tangent, at.z + u[1] * tangent];
+    const beside = (o: number): Flat => [tip[0] + (out[0] * o) / cos, tip[1] + (out[1] * o) / cos];
+    if (!inner) return [row(beside(half), out, width / cos)];
+    const radius = c.radius - half;
+    if (radius < 0.05) return [row(beside(-half), [-out[0], -out[1]], width / cos)];
+    // The kerb is still a bend, the edge behind the pavement hardly any more: just enough to keep its points in order.
+    const middle = beside(-c.radius);
+    const most = Math.max(0.1, c.radius - half - width);
+    const behind = beside(-half - width - most);
+    const n = Math.max(2, Math.ceil(Math.abs(turn) / 20));
+    return Array.from({ length: n + 1 }, (_, i) => {
+      const [co, si] = [cosDeg((turn * i) / n), sinDeg((turn * i) / n)];
+      // From the middle to where the bend begins, turned along it.
+      const [x, z] = [u[1] * side, -u[0] * side];
+      const a: Flat = [x * co - z * si, x * si + z * co];
+      const k: Flat = [middle[0] + a[0] * radius, middle[1] + a[1] * radius];
+      const o: Flat = [behind[0] + a[0] * most, behind[1] + a[1] * most];
+      const w = width > 0.05 ? apart(o, k) : 0;
+      return row(k, w > 0.05 ? [(o[0] - k[0]) / w, (o[1] - k[1]) / w] : [-a[0], -a[1]], w);
+    });
   }
 
   /** The nearest place from `s` in direction `way` that does not lie in a tight corner. */

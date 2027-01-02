@@ -92,10 +92,10 @@ export class Store {
   }
 
   /**
-   * Change the project. Changes in quick succession with the same key become one undo step.
-   * Returns false if the change was refused.
+   * Change the project. Changes in quick succession with the same key become one undo step, with `held`
+   * (something is being dragged) however long a break is. Returns false if the change was refused.
    */
-  update(change: (p: Project) => Project, key = ""): boolean {
+  update(change: (p: Project) => Project, key = "", held = false): boolean {
     const next = change(this.project);
     if (next === this.project) return true;
     const why = refuse(this.project, next);
@@ -104,7 +104,7 @@ export class Store {
       return false;
     }
     this.own = true;
-    this.advance(next, key);
+    this.advance(next, key, held);
     return true;
   }
 
@@ -120,9 +120,9 @@ export class Store {
     return kept;
   }
 
-  private advance(next: Project, key: string): void {
+  private advance(next: Project, key: string, held = false): void {
     const now = performance.now();
-    const merge = key !== "" && key === this.lastKey && now - this.lastTime < 1500 && this.past.length > 0;
+    const merge = key !== "" && key === this.lastKey && (held || now - this.lastTime < 1500) && this.past.length > 0;
     if (!merge) {
       this.past.push(this.project);
       if (this.past.length > HISTORY) this.past.shift();
@@ -139,6 +139,19 @@ export class Store {
   /** The next change starts a new undo step, even with the same key. */
   seal(): void {
     this.lastKey = "";
+  }
+
+  /** Go back to how it was before something was dragged, as if that had never happened. */
+  drop(before: Project, focus: Focus): void {
+    const at = this.past.lastIndexOf(before);
+    if (this.project === before || at < 0) return;
+    this.past.length = at;
+    this.project = before;
+    this.focus = focus;
+    this.seal();
+    this.clean();
+    this.save();
+    this.notify();
   }
 
   /** Whether the project holds work of the user. */

@@ -803,8 +803,11 @@ class Editor {
       if (ctrl && key === "s") return act(() => this.saveFile(e.shiftKey));
       if (ctrl && key === "o") return act(() => this.pickFile());
       if (typing) {
-        if (key === "Escape") target.blur();
-        return;
+        const field = target instanceof HTMLInputElement && target.type === "number" ? target : null;
+        // Enter takes what was typed and is done with the field, so that the next key is for the program again.
+        if (key === "Escape" || (key === "Enter" && field)) target.blur();
+        // A number that is already taken is a step of the project, not one of the field.
+        if (!field || field.hasAttribute("data-typed") || !ctrl || (key !== "z" && key !== "y")) return;
       }
       // A list takes letters, arrows and the keys that open and close it. All it leaves are steps back and removing.
       if (choosing && !ctrl && key !== "Delete") {

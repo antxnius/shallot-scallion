@@ -29,7 +29,8 @@ function layers(list: readonly Layout[]): { covered: number; twice: number } {
       for (let i = 0; i < m.indices.length; i += 3) {
         const [a, b, c] = [p(i), p(i + 1), p(i + 2)];
         const area = (b[1] - a[1]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[1] - a[1]);
-        if (Math.abs(area) < 1e-4 || [0, 1, 2].some((k) => m.colors[m.indices[i + k] * 4 + 3] < 1)) continue;
+        // A sliver 15 m long may turn over when its corners are rounded to what a mesh can hold.
+        if (Math.abs(area) < 1e-3 || [0, 1, 2].some((k) => m.colors[m.indices[i + k] * 4 + 3] < 1)) continue;
         assert.ok(area > 0, `${m.material} faces down at ${a}`);
         const side = (s: [number, number], e: [number, number], x: number, z: number): number => ((e[1] - s[1]) * (x - s[0]) - (e[0] - s[0]) * (z - s[1])) / area;
         for (let x = Math.ceil((Math.min(a[0], b[0], c[0]) - 0.137) * 4) / 4 + 0.137; x < Math.max(a[0], b[0], c[0]); x += 0.25) {
@@ -465,4 +466,108 @@ test("a road that turns back does not run over its own junction", () => {
   // No room for the turning place behind the last corner: the road still ends where it was drawn.
   const [end] = build(join(road([[0, 0], [0, 30], [6, 34]], { end: "turn", width: 7 })));
   assert.deepEqual(end.warnings.map((w) => w.code), ["road-turn"]);
+});
+
+/** Roads made by chance, the same every time. Side roads begin on one of the roads before them. */
+function chance(seed: number): () => number {
+  let state = seed;
+  return () => (state = (Math.imul(state, 1103515245) + 12345) >>> 0) / 4294967296;
+}
+const cm = (v: number): number => Math.round(v * 100) / 100;
+function walk(rnd: () => number, from: [number, number], count: number, turn: number): [number, number][] {
+  const points = [from];
+  let a = rnd() * 2 * Math.PI;
+  while (points.length < count) {
+    a += (rnd() - 0.5) * turn;
+    const [l, [x, z]] = [12 + rnd() * 30, points[points.length - 1]];
+    points.push([cm(x + Math.cos(a) * l), cm(z + Math.sin(a) * l)]);
+  }
+  return points;
+}
+function smallNet(seed: number): [number, number][][] {
+  const rnd = chance(seed);
+  const net: [number, number][][] = [];
+  for (let i = 0; i < 3; i++) {
+    let from: [number, number] = [cm(rnd() * 80), cm(rnd() * 80)];
+    const other = net[Math.floor(rnd() * net.length)];
+    if (other) {
+      const [k, t] = [Math.floor(rnd() * (other.length - 1)), rnd()];
+      from = [cm(other[k][0] + (other[k + 1][0] - other[k][0]) * t), cm(other[k][1] + (other[k + 1][1] - other[k][1]) * t)];
+    }
+    net.push(walk(rnd, from, 3 + Math.floor(rnd() * 2), 2));
+  }
+  return net;
+}
+const codes = (list: readonly Layout[]): string[] => list.flatMap((l) => l.warnings.map((w) => w.code));
+
+test("no road reaches far beyond the points it was drawn with", () => {
+  for (let seed = 1; seed <= 400; seed++) {
+    const rnd = chance(seed * 7919);
+    const closed = seed % 4 > 0;
+    const points = walk(rnd, [0, 0], 3 + Math.floor(rnd() * 3), 4);
+    const [l] = build(join(road(points, {}, points.map((_, i) => (i === seed % points.length ? 0 : [0.7, 3, 12][Math.floor(rnd() * 3)])), closed ? { closed: true } : {})));
+    const lines = points.slice(closed ? 0 : 1).map((p, i) => [points[closed ? (i + points.length - 1) % points.length : i], p]);
+    let far = 0;
+    for (const m of l.meshes) {
+      for (let i = 0; i < m.positions.length; i += 3) {
+        const [x, z] = [m.positions[i], m.positions[i + 2]];
+        far = Math.max(far, Math.min(...lines.map(([a, b]) => {
+          const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
+          const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)));
+          return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
+        })));
+      }
+    }
+    // A corner so sharp that its tip is long is fine, if it says so.
+    assert.ok(far < 20 || (far < 40 && l.warnings.length > 0), `seed ${seed}: ${far.toFixed(1)} m`);
+  }
+});
+
+test("three roads are never too many", () => {
+  for (let seed = 1; seed <= 250; seed++) assert.ok(!codes(build(join(...smallNet(seed * 31).map((p) => road(p, {}, p.map(() => 12)))))).includes("road-many"), `seed ${seed}`);
+});
+
+test("a road drawn the other way round gives the same notices", () => {
+  let other = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const net = smallNet(seed * 57);
+    const notices = (turned: number): string => codes(build(join(...net.map((p, i) => road(i === turned ? p.slice().reverse() : p, { pavement: "both" }, p.map(() => 12)))))).sort().join();
+    if (notices(seed % 3) !== notices(-1)) other++;
+  }
+  // Where roads only just fit, rounding may decide otherwise.
+  assert.ok(other <= 1, `${other} of 200 nets`);
+});
+
+test("roads of different widths go over into each other, at every slight bend", () => {
+  for (const [a, b] of [[7, 4], [5.5, 4], [5.5, 5], [5.5, 5.5]]) {
+    let before = 0;
+    for (let bend = 1; bend <= 20; bend++) {
+      const list = join(road([[-30, 0], [0, 0]], { width: a }), road([[0, 0], at(bend, 30)], { width: b, surface: "setts" }));
+      clean(list, `${a} to ${b} m, ${bend} degrees`);
+      // Metres of the second road that the junction covers with its own surface.
+      const now = joinsOf(list[1]).reduce((sum, j) => sum + j.to - j.from, 0);
+      assert.ok(now < 8 && now < before + 3.5, `${a} to ${b} m, ${bend} degrees: ${now.toFixed(1)} after ${before.toFixed(1)} m`);
+      before = now;
+    }
+  }
+});
+
+test("a side road opposite a corner of two roads, and one close to a sharp corner", () => {
+  for (const d of [7, 8, 10, 13]) clean(join(road([[-16, 0], [8, 0]]), road([[8, -14], [8, 0]]), road([[8 - d, 14], [8 - d, 0]])), `${d} m from the corner of two roads`);
+  for (const r of [0, 3]) {
+    for (const d of [5, 6, 8, 10]) {
+      const list = join(road([[-25, 0], [0, 0], [0, 40]], {}, [0, r, 0]), road([[16, d], [0, d]]));
+      assert.deepEqual(arms(list), [3], `${d} m from a corner with radius ${r}`);
+      clean(list, `${d} m from a corner with radius ${r}`);
+    }
+  }
+});
+
+test("the centre line goes on where two equal roads meet in a slight bend", () => {
+  const paint = (l: Layout): [number, number][] => l.meshes.filter((m) => m.material === "plaster").flatMap((m) => Array.from({ length: m.positions.length / 3 }, (_, i): [number, number] => [m.positions[i * 3], m.positions[i * 3 + 2]]));
+  for (const bend of [0, 3, 8, 15, 25]) {
+    const dots = build(join(road([[-30, 0], [0, 0]]), road([[0, 0], at(bend, 30)]))).flatMap(paint).map(([x, z]) => Math.sign(x) * Math.hypot(x, z)).sort((p, q) => p - q);
+    const gap = Math.max(...dots.slice(1).map((v, i) => v - dots[i]));
+    assert.ok(dots.length > 0 && gap < 7, `${bend} degrees: ${gap.toFixed(1)} m without a line`);
+  }
 });

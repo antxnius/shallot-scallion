@@ -59,6 +59,7 @@ type Press = {
   start?: Vec3 | null;
   /** The project when it began, and the roads that have come along since. */
   before?: Project;
+  focus?: Focus;
   along?: Set<string>;
 };
 
@@ -185,8 +186,21 @@ export class Tools {
     store.notify();
   }
 
-  /** Escape: first drop what is half drawn, then leave the tool, then the selection. */
+  /** Stop dragging and put everything back. Returns false if nothing is being dragged. */
+  private abort(): boolean {
+    const p = this.press;
+    if (!p?.moved || (p.action !== "handle" && p.action !== "move" && p.action !== "draw")) return false;
+    this.press = null;
+    this.pending = null;
+    this.view.setMarker(null);
+    if (p.before) store.drop(p.before, p.focus ?? null);
+    this.refresh();
+    return true;
+  }
+
+  /** Escape: first let go of what is being dragged, then drop what is half drawn, then leave the tool, then the selection. */
   escape(): void {
+    if (this.abort()) return;
     const m = this.mode;
     if (m.type === "draw" && m.points.length) {
       this.undone.push(...[...m.points].reverse());
@@ -222,6 +236,7 @@ export class Tools {
   }
 
   undo(): void {
+    if (this.abort()) return;
     if (this.drawing) return this.back();
     this.undone = [];
     store.undo();
@@ -451,11 +466,11 @@ export class Tools {
     } else {
       const handle = this.view.handleAt(e.clientX, e.clientY, touch ? 30 : 16);
       const item = store.item ?? undefined;
-      if (handle && item) this.press = { ...base, action: "handle", handle, item, before: store.project };
+      if (handle && item) this.press = { ...base, action: "handle", handle, item, before: store.project, focus: store.focus };
       else {
         const hit = item ? this.view.pick(e.clientX, e.clientY) : null;
         const start = this.view.groundAt(e.clientX, e.clientY);
-        this.press = item && hit === item.id && start ? { ...base, action: "move", item, start, before: store.project } : { ...base, action: "camera" };
+        this.press = item && hit === item.id && start ? { ...base, action: "move", item, start, before: store.project, focus: store.focus } : { ...base, action: "camera" };
       }
     }
   }
@@ -563,7 +578,10 @@ export class Tools {
   private cancel(e: PointerEvent): void {
     this.pointers.delete(e.pointerId);
     if (this.pointers.size < 2) this.pinch = null;
-    if (this.press?.id === e.pointerId) this.press = null;
+    if (this.press?.id === e.pointerId) {
+      if (this.press.before) store.seal();
+      this.press = null;
+    }
     this.view.stopPan();
     this.view.setMarker(null);
   }
@@ -984,7 +1002,7 @@ export class Tools {
       if (old && !shapes.has(other)) shapes.set(other, old.shape);
     }
     p.along = new Set([...shapes.keys()].filter((k) => k !== id));
-    return store.update((project) => ({ ...project, items: project.items.map((i) => (shapes.has(i.id) ? { ...i, shape: this.unlessSame(i.shape, shapes.get(i.id)!) } : i)) }), `${id}:${key}`);
+    return store.update((project) => ({ ...project, items: project.items.map((i) => (shapes.has(i.id) ? { ...i, shape: this.unlessSame(i.shape, shapes.get(i.id)!) } : i)) }), `${id}:${key}`, true);
   }
 
   /** On the grid the pointer often moves without anything changing. The old shape is not built again. */
