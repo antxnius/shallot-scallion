@@ -2,7 +2,8 @@
 
 Ein kleines Herborn als Vorführung für Scallion: Marktplatz und Altstadt nach dem echten
 Vorbild, dazu Rathaus, Hohe Schule, Kirche und Schloss hinter einer Stadtmauer. Draußen
-liegen Felder, Obstwiesen, ein Hof und ein Teich, ringsum schließt Wald die Sicht ab. Mauer
+liegen Felder, Obstwiesen, ein Hof und ein Teich, ringsum schließt Wald die Sicht ab. Die
+drei Landstraßen enden im Wald auf Lichtungen: Holzplatz, Waldhütte, Rastplatz. Mauer
 und Umland sind frei gestaltet. Noch nicht fertig und nicht Teil des Pakets.
 
 Alles steht auf flachem Boden und bleibt unter den normalen Grenzen des Programms. Linien

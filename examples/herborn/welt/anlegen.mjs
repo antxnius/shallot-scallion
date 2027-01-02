@@ -7,7 +7,7 @@ export const area = (kit, name, points, params = {}, holes) => structures.push({
 export const spot = (kit, name, [x, z], angle, size, params = {}) => structures.push({ kit, name, seed: seed++, shape: { type: "spot", position: [x, 0, z], angle, size }, params });
 export const path = (name, points, wide, lift = 0.05) => line("park-path", name, points, { wide, lift }, { smooth: true });
 export const trees = (name, points, kind, params = {}) => line("light-trees", name, points, { kind, vary: 0.2, ...params }, { smooth: true }), single = (name, points, kind, params = {}) => points.length === 1 ? spot("light-tree", name, points[0], 0, [6, 9, 6], { kind, ...params }) : line("light-trees", name, points, { kind, at: "points", vary: 0.2, ...params });
-export const bushes = (name, points, params = {}) => line("light-bushes", name, points, { kind: "mixed", ...params }, { smooth: true }), reeds = (name, points, params = {}) => bushes(name, points, { kind: "reed", ...params });
+export const bushes = (name, points, params = {}) => line("light-bushes", name, points, { kind: "mixed", ...params }, { smooth: true }), reeds = (name, points, params = {}) => bushes(name, points, { kind: "reed", ...params }), grass = (name, points, params = {}) => bushes(name, points, { kind: "grass", ...params });
 export const hedge = (name, points, high = 1.3) => line("light-hedge", name, points, { high }), stones = (name, points, high = 1.2) => line("light-hedge", name, points, { kind: "wall", high, stone: "brown" });
 export const bench = (at, angle) => spot("light-street-things", "Bank", at, angle, [1.9, 1, 0.8], { kind: "bench" });
 /** A bed or a field: its middle line, the width, what grows there. */
