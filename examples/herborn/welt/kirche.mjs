@@ -119,6 +119,9 @@ export const wall = {
     { type: "along", on: "path", ground: "shape", spacing: 1000, height: "hh", width: "thick", openings: { gate: { type: "group", vars: { gl: "length / 2" }, children: [
       through(strip("castleStone", M(), [["-gl", "spring"], ["-gl", "hh"], ["gl", "hh"], ["gl", "spring"], ...arc("gl", "spring", 10, "arch")], { caps: true })),
       bothSides("castleStone", M(0.72), [["-gl", "spring"], ["-gl", "min(hh, spring + 0.5)"], ...arc("gl", "spring + 0.42", 10, "arch").reverse().slice(1, -1), ["gl", "min(hh, spring + 0.5)"], ["gl", "spring"], ...arc("gl", "spring", 10, "arch")], "thick / 2 + 0.04", { when: "hh > spring + arch + 0.5" }),
+      // Above the ring the same courses as in the wall, and a pier on both sides where the arch meets it.
+      strip("castleStoneSide", M(), [["-half - 0.012", "spring + arch + 0.25"], ["-half - 0.012", "hh - 0.01"], ["half + 0.012", "hh - 0.01"], ["half + 0.012", "spring + arch + 0.25"]], { when: "hh > spring + arch + 0.5" }),
+      { type: "repeat", count: 2, step: ["length + 0.36", 0, 0], node: { type: "along", spacing: 1000, margin: ["length / 2 - 0.3", "length / 2 - 0.3"], between: strip("castleStoneSide", M(0.8), [["-half - 0.1", 0], ["-half - 0.1", "hh - 0.07"], ["half + 0.1", "hh - 0.07"], ["half + 0.1", 0]], { caps: true }) } },
       // The top of the wall goes on over the gate.
       strip("slateSide", [1, 1, 1], [["-half - 0.15", "hh - 0.06"], ["-half - 0.15", "hh"], [0, "hh + 0.15 + half * 0.7"], ["half + 0.15", "hh"], ["half + 0.15", "hh - 0.06"]], { when: "coping == 'slate'" }),
       strip("slabs", [0.8, 0.8, 0.8], [["-half - 0.06", "hh - 0.01"], ["-half - 0.06", "hh + 0.1"], ["half + 0.06", "hh + 0.1"], ["half + 0.06", "hh - 0.01"]], { when: "coping == 'slabs'" }),

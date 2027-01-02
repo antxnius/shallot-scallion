@@ -100,7 +100,7 @@ const gable = (tag) => ({ type: "group", vars: { gk: "roofAxis == 1 ? (index == 
   { type: "along", spacing: 1000, height: "R", width: 0.2, between: { type: "group", offset: [0, 0, "back"], children: [
     plate([["-G / 2", -0.1], [0, "R - 0.16"], ["G / 2", -0.1]], { when: "gk != 2 || lv == 0" }),
     { type: "repeat", id: "plates" + tag, when: "gk == 2", count: "lv", center: false, step: [0, 2.3, 0], node: { type: "group",
-      vars: { y0: "index * 2.3", ys: 0.72, gh: "min(windowHeight, 1.2)", yt: "ys + gh", top: "index == lv - 1 ? R - y0 - 0.16 : 2.3", np: "max(0, floor(G * (1 - (y0 + yt + 0.15) / R) / bg))", nw: "gl == 1 ? np : min(np, max(1, 4 - 2 * index))", st: "gl == 1 ? bg : bg * 1.15", gw: "min(windowWidth, bg - 0.18)", xe: "max(0, nw * st / 2 - (st - gw) / 2)" }, children: [
+      vars: { y0: "index * 2.3", ys: 0.72, gh: "min(windowHeight, 1.2)", yt: "ys + gh", top: "index == lv - 1 ? R - y0 - 0.16 : 2.3", np: "max(0, floor(G * (1 - (y0 + yt + 0.15) / R) / bg))", nw: "gl == 1 ? np : min(np, max(1, (bay > 1.8 ? 2 : 4) - (bay > 1.8 ? 1 : 2) * index))", st: "gl == 1 ? bg : bg * 1.15", gw: "min(windowWidth, bg - 0.18)", xe: "max(0, nw * st / 2 - (st - gw) / 2)" }, children: [
         plate([[`-(${at2("(index == 0 ? -0.1 : 0)")})`, "index == 0 ? -0.1 : 0"], [`-(${at2("ys")})`, "ys"], [at2("ys"), "ys"], [at2("(index == 0 ? -0.1 : 0)"), "index == 0 ? -0.1 : 0"]]),
         plate([[`-(${at2("yt")})`, "yt"], [`-max(0, ${at2("top")} - 0.04)`, "top"], [`max(0.001, ${at2("top")} - 0.04)`, "top"], [at2("yt"), "yt"]]),
         plate([[`-(${at2("ys")})`, "ys"], [`-(${at2("yt")})`, "yt"], ["-xe", "yt"], ["-xe", "ys"]]), plate([["xe", "ys"], ["xe", "yt"], [at2("yt"), "yt"], [at2("ys"), "ys"]]),
@@ -108,7 +108,7 @@ const gable = (tag) => ({ type: "group", vars: { gk: "roofAxis == 1 ? (index == 
       ] } },
   ] } },
   { type: "repeat", id: "levels" + tag, when: "gk > 0", count: "lv", center: false, step: [0, 2.3, 0], node: { type: "group",
-    vars: { y0: "index * 2.3", hw: "G / 2 * (1 - y0 / R)", ys: 0.72, gh: "min(windowHeight, 1.2)", half: "G / 2 * (1 - (y0 + ys + gh + 0.15) / R)", hs: "G / 2 * (1 - (y0 + ys) / R)", np: "max(0, floor(half * 2 / bg))", nw: "gl == 1 ? np : min(np, max(1, 4 - 2 * index))", lo: "index" }, children: [
+    vars: { y0: "index * 2.3", hw: "G / 2 * (1 - y0 / R)", ys: 0.72, gh: "min(windowHeight, 1.2)", half: "G / 2 * (1 - (y0 + ys + gh + 0.15) / R)", hs: "G / 2 * (1 - (y0 + ys) / R)", np: "max(0, floor(half * 2 / bg))", nw: "gl == 1 ? np : min(np, max(1, (bay > 1.8 ? 2 : 4) - (bay > 1.8 ? 1 : 2) * index))", lo: "index" }, children: [
       { type: "group", when: "gl == 1", children: [
         beam({ when: "hw > 0.5", length: "2 * hw - 0.25", height: 0.2, offset: [0, 0, Z + 0.006] }), beam({ when: "hs > 0.5", length: "2 * hs - 0.25", height: 0.14, offset: [0, "ys - 0.14", Z - 0.004] }), beam({ when: "half > 0.4", length: "2 * half + 0.05", height: 0.14, offset: [0, "ys + gh", Z - 0.004] }),
         { type: "repeat", count: "np + 1", step: ["bg", 0, 0], node: post({ height: "ys + gh - 0.2", length: 0.18, offset: [0, 0.2, Z] }) },
