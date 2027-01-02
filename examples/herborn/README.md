@@ -16,15 +16,20 @@ und Flächen haben wenige Punkte, damit man sie im Programm von Hand ändern kan
     `schloss.mjs`, `mauer.mjs` (Mauer, Tore, Pflaster), `gaerten.mjs` (Gärten und Höfe hinter
     den Häusern) und `umland.mjs`. `gruen.mjs` hat die Bausätze für Wald, Beete, Wiesen und
     Gräber, `anlegen.mjs` kurze Helfer zum Hinstellen.
-  - `strassen-linien.json`: alle Straßen und Wege als Mittellinie mit Breite. Gezeigt werden
-    sie vorerst mit dem Bausatz `park-path`, innerhalb der Mauer ist das Pflaster die Straße.
+  - `strassen-linien.json`: alle Straßen und Wege mit wenigen Punkten, Bögen, Breite und
+    Belag. `strassen.mjs` baut daraus Straßen mit dem Bausatz `herborn-street`, der aus der
+    mitgelieferten Straße abgeleitet ist. Kreuzungen und Einmündungen entstehen von selbst.
+    Innerhalb der Mauer liegt Pflaster, draußen Kies, auf Feldwegen Erde.
   - Prüfen: `collide.mjs stadt 0.08`, `overlap.mjs stadt 0.005`,
     `gang-ost-overlap.mjs stadt 0.03` und `baum-stoss.mjs` melden, was ineinander steht.
+    `strassen-pruefen.mjs stadt` meldet zu enge Kreuzungen, doppelte Beläge, freie Enden und
+    alles, was auf einer Straße steht.
 - `daten/`: Grundrisse, Höhen, Straßen und Adressen, zugeschnitten und vereinfacht aus
   den freien Geodaten der Hessischen Verwaltung für Bodenmanagement und Geoinformation
   (https://hvbg.hessen.de/open-data).
 - `modelle/`: Quellen der Modelle für Blender.
-- `werkzeug/`: Bilder machen, Modelle zusammenlegen, Oberflächen erzeugen. Die Werkzeuge
+- `werkzeug/`: Bilder machen, Modelle zusammenlegen, Oberflächen erzeugen.
+  `hand-strasse.mjs` zeichnet zur Probe eine Gasse mit der Maus im Programm. Die Werkzeuge
   brauchen `HERBORN_ARBEIT`, einen Arbeitsordner außerhalb des Repos. Für Bilder nennt
   `HERBORN_BILDER` den Zielordner und `HERBORN_PORT` den Port des laufenden Programms.
 
