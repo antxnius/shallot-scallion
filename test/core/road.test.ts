@@ -155,9 +155,29 @@ test("junctions with arms far away stop at once", () => {
     const p = createPlacement(kit, line([[0, 0, 0], [1900, 0, 0]], { joins: Array.from({ length: 64 }, (_, k) => ({ from: k * 29, to: k * 29 + 1, arms })) }));
     assert.ok(encodePlacement(p).length < 16384);
     const start = performance.now();
-    assert.deepEqual(codes(generate(kit, p.shape)), ["limit-steps"]);
+    const found = codes(generate(kit, p.shape));
+    assert.ok(found.length && found.every((c) => c === "limit-steps" || c === "limit-vertices"), found.join(" "));
     assert.ok(performance.now() - start < 1500, `${far} m`);
   }
+});
+
+test("a junction with few arms far away stops soon too", () => {
+  const arms = [
+    { at: [17150.5327, 0, 15176.8489] as Vec3, dir: [0.9693, -0.24588] as [number, number], width: 6.51, left: 1.5, right: 1.5 },
+    { at: [-8781.4102, 0, 8537.263] as Vec3, dir: [-0.99974, 0.02294] as [number, number], width: 2.74, left: 0, right: 1.5 },
+  ];
+  const start = performance.now();
+  generate(kit, line([[0, 0, 0], [40, 0, 0]], { joins: [{ from: 10, to: 20, arms }] }));
+  assert.ok(performance.now() - start < 1000);
+});
+
+test("a road ends at the limit for vertices and does not go on computing", () => {
+  // Hairpin after hairpin, much longer than a mesh may be.
+  const points = Array.from({ length: 200 }, (_, i): Vec3 => [i % 2 ? 900 : -900, 0, i * 7]);
+  const start = performance.now();
+  const l = generate(kit, line(points, { bends: points.map(() => 3) }));
+  assert.ok(codes(l).some((c) => c === "limit-vertices" || c === "limit-steps"), codes(l).join(" "));
+  assert.ok(performance.now() - start < 1500);
 });
 
 test("gaps leave a way through a road", () => {

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { terrainOf } from "../../src/project/index.ts";
 import type { LineShape, Params, Vec3 } from "../../src/index.ts";
-import { aroundHere, asRoad, bendAt, besideRoad, between, carried, curveOf, dock, dockSelf, endOf, follow, idle, isRoad, NEW_BEND, nextParams, retune, RoadNet, roadShape, swapEnds, withBend, withPoint, withoutPoint } from "../src/roads.ts";
+import { aroundHere, asRoad, bendAt, besideRoad, between, carried, curveOf, dock, dockSelf, endOf, follow, idle, isRoad, NEW_BEND, nextParams, pulledBack, retune, RoadNet, roadShape, swapEnds, withBend, withPoint, withoutPoint } from "../src/roads.ts";
 import { emptyProject, findKit, fromFragment, makeItem, toFragment } from "../src/project.ts";
 import type { Item, Project } from "../src/project.ts";
 import { mirrorPlace, mirrorShape, reverseShape, sampleShape, turnPlace, turnShape } from "../src/shapes.ts";
@@ -176,6 +176,46 @@ test("the end of a junction made of ends moves freely, and the others come along
   assert.equal(carried(p, a, 1).size, 1);
   // The whole road takes the side roads of its side roads along too.
   assert.equal(carried(p, a, null).size, 4);
+});
+
+test("a joined end is separated by pulling it back", () => {
+  const joins = (...items: Item[]): number => [...new RoadNet().update(project(...items), flat).values()].reduce((n, s) => n + (s.joins?.length ?? 0), 0);
+  const main = road(line([-40, 0], [40, 0]));
+  for (const other of [
+    road(line([5, 0], [5, 40])),
+    // At a sharp angle, in a bend, and with a point close to the junction.
+    road(line([5, 0], [60, 30])),
+    road(line([5, 0], [5, 12], [50, 30])),
+    road(line([5, 0], [5, 3], [5, 40])),
+    // One road after the other.
+    road(line([40, 0], [80, 10])),
+  ]) {
+    const p = project(main, other);
+    assert.ok(joins(main, other) > 0);
+    const shape = pulledBack(p, other.id, "start")!;
+    assert.equal(joins(main, { ...other, shape }), 0, JSON.stringify(shape.points));
+    assert.deepEqual(shape.points.at(-1), (other.shape as LineShape).points.at(-1));
+    assert.equal(shape.points.length, shape.bends!.length);
+    const turned = { ...other, shape: line(...(other.shape as LineShape).points.map((q): [number, number] => [q[0], q[2]]).reverse()) };
+    assert.equal(joins(main, { ...turned, shape: pulledBack(project(main, turned), other.id, "end")! }), 0);
+  }
+  // On its own road, and where nothing would be left.
+  const loop = road(line([0, 0], [60, 0], [60, 40], [30, 40], [30, 0]));
+  assert.ok(joins(loop) > 0);
+  assert.equal(joins({ ...loop, shape: pulledBack(project(loop), loop.id, "end")! }), 0);
+  assert.equal(pulledBack(project(main, road(line([0, 0], [0, 7]))), "x", "start"), null);
+  const short = road(line([0, 0], [0, 7]));
+  assert.equal(pulledBack(project(main, short), short.id, "start"), null);
+});
+
+test("a copy of a road with a turning place has room for both", () => {
+  const main = road(line([-16, 0], [0, -3], [16, 0]), { end: "turn" });
+  const [x, z] = besideRoad(project(main), main);
+  const copy = { ...main, id: "copy", shape: line([x - 16, z], [x, z - 3], [x + 16, z]) };
+  const shapes = [...new RoadNet().update(project(main, copy), flat).values()];
+  const alone = [...new RoadNet().update(project(main), flat).values()];
+  assert.equal(JSON.stringify(shapes[0].joins), JSON.stringify(alone[0].joins));
+  assert.equal(JSON.stringify(shapes[1].joins), JSON.stringify(alone[0].joins));
 });
 
 test("a copy and a sample look for a place beside the roads that are there", () => {

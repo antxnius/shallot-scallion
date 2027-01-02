@@ -178,12 +178,37 @@ class Form {
     const slider = h("input", { type: "range", min: o.min, max: o.max, step: o.step, id, "aria-describedby": o.hint ? `${id}h` : undefined });
     const field = h("input", { type: "number", min: o.min, max: o.max, step: o.step, inputmode: "decimal", "aria-label": o.unit ? `${o.label} (${o.unit})` : o.label });
     const fill = (v: number): void => slider.style.setProperty("--at", `${((Math.max(o.min, Math.min(o.max, v)) - o.min) / (o.max - o.min || 1)) * 100}%`);
-    slider.addEventListener("input", () => {
+    const take = (): void => {
       field.value = slider.value;
       fill(Number(slider.value));
       o.set(Number(slider.value));
+    };
+    // A finger on a slider often only wants to scroll. Nothing changes until it moves sideways or is lifted.
+    let finger: { x: number; y: number } | null = null;
+    slider.addEventListener("pointerdown", (e) => void (finger = e.pointerType === "touch" ? { x: e.clientX, y: e.clientY } : null));
+    slider.addEventListener("pointermove", (e) => {
+      if (!finger || Math.abs(e.clientX - finger.x) < 8 || Math.abs(e.clientX - finger.x) < Math.abs(e.clientY - finger.y)) return;
+      finger = null;
+      take();
     });
-    slider.addEventListener("change", () => store.seal());
+    slider.addEventListener("pointerup", (e) => {
+      if (!finger) return;
+      const tapped = Math.hypot(e.clientX - finger.x, e.clientY - finger.y) < 10;
+      finger = null;
+      if (tapped) take();
+      else sync();
+    });
+    slider.addEventListener("pointercancel", () => {
+      if (!finger) return;
+      finger = null;
+      sync();
+    });
+    slider.addEventListener("input", () => {
+      if (!finger) take();
+    });
+    slider.addEventListener("change", () => {
+      if (!finger) store.seal();
+    });
     // Marked while it holds something that is typed but not taken yet.
     let shown = "";
     field.addEventListener("input", () => field.toggleAttribute("data-typed", field.value !== shown));
@@ -389,15 +414,17 @@ export class Inspector {
       const p = kit.params?.[end];
       const note = h("p", { class: "hint" });
       const look = p?.type === "choice" ? f.choice(loc(p.label), p.options.map((o) => ({ value: o.value, label: loc(o.label) })), () => String(now().params[end]), (v) => store.changeItem(item.id, (i) => ({ ...i, params: { ...i.params, [end]: v } }), `param ${end}`)) : null;
+      const part = button(t("separate"), { class: "wide", onclick: () => this.tools.separate(item.id, end) }, "gap");
       const sync = (): void => {
         const state = this.view.roadEnds(item.id)[end === "start" ? 0 : 1];
         note.hidden = state === "free";
         note.textContent = t(state === "lost" ? "lostEnd" : "joinedEnd");
         if (look) look.hidden = state !== "free";
+        part.hidden = state !== "joined";
       };
       sync();
       f.syncs.push(sync);
-      return [look, note];
+      return [look, note, part];
     }
     const line = (): LineShape => now().shape as LineShape;
     const wanted = (): number => line().bends?.[index] ?? 0;

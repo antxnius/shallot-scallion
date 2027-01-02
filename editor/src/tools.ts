@@ -12,7 +12,7 @@ import { setTouch, t } from "./i18n.ts";
 import type { Key } from "./i18n.ts";
 import { findKit, makeItem, MAX_ITEMS, newSeed, ready } from "./project.ts";
 import type { Item, Project } from "./project.ts";
-import { aroundHere, between, carried, curveOf, dock, dockSelf, endOf, follow, isRoad, nextParams, retune, roadShape, withPoint, withoutPoint } from "./roads.ts";
+import { aroundHere, between, carried, curveOf, dock, dockSelf, endOf, follow, isRoad, nextParams, pulledBack, retune, roadShape, withPoint, withoutPoint } from "./roads.ts";
 import { findHouses, houseOver, houseSeen, isRoof, roofFor, roofParams } from "./roof.ts";
 import type { House } from "./roof.ts";
 import { angleOf, distance, insideArea, measureOf, moveShape, nearestOn, rectangle, roomBeside, sampleShape, turnPlace, turnShape, wallBetween } from "./shapes.ts";
@@ -75,6 +75,9 @@ export class Tools {
   /** Length or size of what is being drawn, for the hint line. */
   measure: { value: number; unit: "m" | "m²" } | null = null;
   onMessage: (key: Key, values?: Record<string, number>) => void = () => {};
+  /** A whole structure was deleted right after its last opening or hole. */
+  onGone: () => void = () => {};
+  private cleared: Project | null = null;
   onFinished: (items: number) => void = () => {};
 
   private readonly view: View;
@@ -1098,6 +1101,17 @@ export class Tools {
     }
   }
 
+  /** Pull the end of a road back until it no longer touches the one it is joined to. */
+  separate(id: string, end: "start" | "end"): void {
+    const shape = pulledBack(store.project, id, end);
+    if (!shape) return this.onMessage("separateShort");
+    // Other roads stay where they are, or they would come along and still be joined.
+    store.seal();
+    store.changeItem(id, (i) => ({ ...i, shape }));
+    store.seal();
+    store.focus = { kind: "point", index: end === "start" ? 0 : shape.points.length - 1 };
+  }
+
   /** Delete the chosen point, opening or hole, otherwise the whole structure. */
   remove(): void {
     const item = store.item;
@@ -1109,18 +1123,29 @@ export class Tools {
         this.onMessage("lastPoints");
         return;
       }
-      store.focus = null;
-      setShape(item.id, shape.type === "line" ? withoutPoint(shape, focus.index) : { ...shape, points: shape.points.filter((_, i) => i !== focus.index) });
+      const left = shape.points.length - 1;
+      if (!setShape(item.id, shape.type === "line" ? withoutPoint(shape, focus.index) : { ...shape, points: shape.points.filter((_, i) => i !== focus.index) })) return;
+      // Its neighbour is chosen next. Otherwise pressing the key again would delete everything.
+      store.focus = { kind: "point", index: Math.min(focus.index, left - 1) };
     } else if (focus?.kind === "opening" && (shape.type === "line" || shape.type === "face")) {
-      store.focus = null;
+      store.focus = this.nextOf("opening", focus.index, shape.openings!.length);
       const openings = (shape.openings as (LineOpening | FaceOpening)[]).filter((_, i) => i !== focus.index);
       store.changeItem(item.id, (i) => ({ ...i, shape: { ...shape, openings } as Shape }));
     } else if (focus?.kind === "hole" && shape.type === "area") {
-      store.focus = null;
+      store.focus = this.nextOf("hole", focus.index, shape.holes!.length);
       store.changeItem(item.id, (i) => ({ ...i, shape: { ...shape, holes: shape.holes!.filter((_, k) => k !== focus.index) } }));
     } else {
-      store.update((p) => ({ ...p, items: p.items.filter((i) => i.id !== item.id) }));
+      const unsure = store.project === this.cleared;
+      if (store.update((p) => ({ ...p, items: p.items.filter((i) => i.id !== item.id) })) && unsure) this.onGone();
     }
+  }
+
+  /** What is chosen after one of `count` parts is deleted. */
+  private nextOf(kind: "opening" | "hole", index: number, count: number): Focus {
+    if (count > 1) return { kind, index: Math.min(index, count - 2) };
+    // The next press would delete the whole structure, which may not be meant.
+    queueMicrotask(() => (this.cleared = store.project));
+    return null;
   }
 
   /** Move the chosen point, otherwise the whole structure. */
@@ -1154,7 +1179,13 @@ export class Tools {
     const road = isRoad(findKit(store.project, store.item.kit));
     const trouble = road ? (troubleOf(this.view.layoutOf(store.item.id)) ?? (this.view.harms(store.item.id) ? "w_roadOther" : null)) : null;
     if (trouble) return t(trouble);
-    if (road && store.focus?.kind === "point") return t(endOf(store.item.shape, store.focus.index) ? (touch.matches ? "hintRoadEndTouch" : "hintRoadEnd") : small.matches ? "hintRoadPointSmall" : "hintRoadPoint");
+    if (road && store.focus?.kind === "point") {
+      const end = endOf(store.item.shape, store.focus.index);
+      if (!end) return t(small.matches ? "hintRoadPointSmall" : "hintRoadPoint");
+      if (this.view.roadEnds(store.item.id)[end === "start" ? 0 : 1] !== "joined") return t(touch.matches ? "hintRoadEndTouch" : "hintRoadEnd");
+      if (carried(store.project, store.item, store.focus.index).size < 2) return t("hintRoadJoined");
+      return t(touch.matches ? "hintRoadPairTouch" : "hintRoadPair");
+    }
     if (road && !store.focus) return t("hintRoadSelected");
     return t(store.focus?.kind === "point" ? (touch.matches ? "hintPointTouch" : "hintPoint") : store.focus?.kind === "opening" ? (small.matches ? "hintOpeningSmall" : "hintOpening") : store.item.shape.type === "face" ? "hintSelectedWall" : store.item.shape.type === "spot" ? "hintSelectedSpot" : "hintSelected");
   }

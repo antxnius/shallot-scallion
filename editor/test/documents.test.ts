@@ -189,9 +189,9 @@ test("without a mouse the hints say tap instead of click", () => {
   setLanguage("de");
   setTouch(() => true);
   assert.equal(t("hintRoadNext"), "Tippe, wohin die Straße führen soll.");
-  assert.match(t("hintRoadMore"), /^Weiter tippen, .* dieselbe Stelle tippen/);
+  assert.match(t("hintRoadMore"), /^Weiter tippen\. .* dieselbe Stelle tippen/);
   setLanguage("en");
-  assert.match(t("hintRoadMore"), /^Keep tapping, .* Tap the same place/);
+  assert.match(t("hintRoadMore"), /^Keep tapping\. Tap the same place/);
   setTouch(() => false);
   assert.match(t("hintRoadMore"), /^Keep clicking/);
   setLanguage("de");

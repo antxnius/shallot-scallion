@@ -36,7 +36,8 @@ export type LineShape = {
   stretch?: [number, number];
   /**
    * Room for the pavements where another road runs close by: [distance, left, right], sorted by distance
-   * from the stretched start. Between two entries it changes evenly. Worked out by joinRoads().
+   * from the stretched start. Between two entries it changes evenly. More than the
+   * pavement is wide is room for the grass behind it. Worked out by joinRoads().
    */
   room?: [number, number, number][];
 };

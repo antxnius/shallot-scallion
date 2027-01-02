@@ -346,6 +346,74 @@ function town(seed: number, n: number, size: number, x = 0): Placement[] {
   });
 }
 
+/** Parts of roads, such as tufts of grass, that lie on the carriageway or a pavement of any of them. */
+function strewn(list: readonly Layout[]): string[] {
+  const flat = list.flatMap((l) => l.meshes.flatMap((m) => {
+    const out: [number, number][][] = [];
+    for (let i = 0; i < m.indices.length; i += 3) {
+      const v = [0, 1, 2].map((k) => m.indices[i + k]);
+      if (v.every((k) => m.colors[k * 4 + 3] === 1)) out.push(v.map((k): [number, number] => [m.positions[k * 3], m.positions[k * 3 + 2]]));
+    }
+    return out;
+  }));
+  // Up to a tenth of a metre over the edge is what leaning blades do anyway.
+  const on = (x: number, z: number): boolean => flat.some((t) => t.every(([ax, az], k) => {
+    const [ex, ez] = [t[(k + 1) % 3][0] - ax, t[(k + 1) % 3][1] - az];
+    return ez * (x - ax) - ex * (z - az) > 0.1 * Math.hypot(ex, ez);
+  }));
+  return list.flatMap((l) => l.parts.flatMap((g) => Array.from({ length: g.count }, (_, i) => [g.positions[i * 3], g.positions[i * 3 + 2]]))).filter(([x, z]) => on(x, z)).map((p) => p.map((v) => v.toFixed(1)).join("/"));
+}
+
+test("grass grows neither on its own road nor on another one or its pavement", () => {
+  for (const turn of [100, 130, 150, 160]) {
+    const [x, z] = at(turn, 25);
+    for (let seed = 1; seed <= 6; seed++) assert.deepEqual(strewn(build(join({ ...road([[-25, 0], [0, 0], [x, z]], { grass: 1 }, [0, 3, 0]), seed }))), [], `${turn}, ${seed}`);
+  }
+  for (const d of [8.6, 9, 9.4]) assert.deepEqual(strewn(build(join(road([[-30, 0], [30, 0]], { grass: 1 }), road([[-30, d], [30, d]], { grass: 1 })))), [], `${d} m`);
+});
+
+test("a pavement that ends has no open kerb", () => {
+  /** Area of the walls of pavements that stand upright but have no edge of stone. */
+  const open = (list: readonly Layout[]): number => list.flatMap((l) => l.meshes).filter((m) => m.material === "paving").reduce((sum, m) => {
+    for (let i = 0; i < m.indices.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => [0, 1, 2].map((j) => m.positions[m.indices[i + k] * 3 + j]));
+      const [e, f] = [b.map((v, k) => v - a[k]), c.map((v, k) => v - a[k])];
+      const [nx, ny, nz] = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+      const l = Math.hypot(nx, ny, nz);
+      if (l > 1e-3 && Math.abs(ny / l) < 0.2) sum += l / 2;
+    }
+    return sum;
+  }, 0);
+  for (const side of [{ surface: "earth", width: 3 }, { pavement: "none", width: 4 }] as Params[]) {
+    for (const d of [6, 7, 8, 9, 10, 12]) assert.ok(open(build(join(road([[-25, 0], [35, 0]]), road([[0, 0], [0, 20]], side), road([[d, 20], [d, 0]])))) < 0.01, `${d} m`);
+  }
+});
+
+test("no stretch of a road belongs to two junctions", () => {
+  const soft = (...points: [number, number][]): Placement => road(points, {}, points.map(() => 12));
+  for (const list of [
+    [soft([30, 0], [-6, 0]), soft([-2, 0], [-12.88, 5.07]), soft([1, 0], [-23.62, 4.34])],
+    [soft([31.5, 39.5], [-2.5, 52.5]), soft([1.45, 50.99], [-12, 52]), soft([8.29, 48.38], [-7, 53], [-28, 47.5], [-57, 37], [-93.5, 57.5])],
+  ]) {
+    const joined = join(...list);
+    for (const p of joined) {
+      const cuts = joinsOf(p).filter((j) => !j.tight).sort((a, b) => a.from - b.from);
+      for (let i = 1; i < cuts.length; i++) assert.ok(cuts[i].from >= cuts[i - 1].to - 0.02, JSON.stringify(cuts.map((c) => [c.from, c.to])));
+    }
+    const { covered: all, twice } = layers(build(joined));
+    assert.ok(all > 1000 && twice <= 4, `${twice} of ${all}`);
+  }
+});
+
+test("a closed road that is almost a line stays as an open one", () => {
+  for (const points of [[[0, 0], [20, 0], [40, 0]], [[0, 0], [20, 0], [40, 1]], [[0, 0], [20, 0], [40, 4]], [[0, 0], [40, 0], [20, 3]]] as [number, number][][]) {
+    const [l] = build(join(road(points, {}, [12, 12, 12], { closed: true })));
+    const { covered: all, twice } = layers([l]);
+    assert.ok(all > 3000 && twice <= 4, `${JSON.stringify(points)}: ${twice} of ${all}`);
+    assert.ok(l.warnings.some((w) => w.code === "road-tight"));
+  }
+});
+
 test("irregular towns are joined completely", () => {
   for (const [seed, n, size] of [[1, 12, 300], [2, 16, 300], [3, 16, 300]]) {
     const layouts = build(join(...town(seed, n, size)));
