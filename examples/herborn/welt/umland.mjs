@@ -30,24 +30,31 @@ for (const [name, street, from, to] of PARTS) {
   line("light-wood-edge", name + ", Waldrand", inner(0, 11).reverse(), { spacing: 8, firs: 0.05, grass: 0.6, bushes: 0.7 }, { smooth: true });
   // The parts reach a little into one another, so that no bare lane stays between them.
   const lap = (r, s) => (s * 3 * 57.3) / r, closed = (list) => [polar(edge(from) + 6, from + lap(190, -1)), ...list.slice(1, -1), polar(edge(to) + 6, to + lap(190, 1))];
-  area("light-wood", name, [...closed(inner(6, 13)), ...arc(DEEP, to + lap(262, 1), from + lap(262, -1), 14)], { room: 100, firs: 0.1, bushes: 0, under: 0.65 });
+  area("light-wood", name, [...closed(inner(6, 13)), ...arc(DEEP, to + lap(262, 1), from + lap(262, -1), 14)], { room: 78, firs: 0.1, bushes: 0, under: 0.65, closed: 0.85 });
 }
 const ring = (name, cuts, r0, r1, step, params) => cuts.forEach((from, i) => { const to = cuts[i + 1] ?? cuts[0] + 360, lap = (r, w, s) => (s * 4 * 57.3) / (typeof r === "function" ? r(w) : r); area("light-wood", `${name} ${i + 1}`, [...arc(r0, from + lap(r0, from, -1), to + lap(r0, to, 1), step), ...arc(r1, to + lap(r1, to, 1), from + lap(r1, from, -1), step)], params); });
-ring("Tiefer Wald", [-20, 100, 220], (w) => DEEP(w) - 13, (w) => DEEP(w) + 34, 11, { room: 172, size: 1.22, firs: 0.1, bushes: 0, under: 0.14 });
+ring("Tiefer Wald", [-20, 100, 220], (w) => DEEP(w) - 13, (w) => DEEP(w) + 34, 11, { room: 172, size: 1.2, firs: 0.1, bushes: 0, under: 0.14, closed: 0.9 });
 // The leaves grow larger from ring to ring, so that no border shows from above: the first crowns are as fine as the trees before them.
-ring("Waldkronen", [10, 130, 250], (w) => DEEP(w) + 14, 362, 11, { kind: "tops", size: 1.15, firs: 0.1, fine: true });
-ring("Waldkronen außen", [70, 190, 310], 344, 532, 12, { kind: "tops", size: 1.8, firs: 0.1 });
+ring("Waldkronen", [10, 130, 250], (w) => DEEP(w) + 14, 362, 11, { kind: "tops", size: 1.15, firs: 0.1, fine: true, curtain: true });
+ring("Waldkronen außen", [70, 190, 310], 344, 532, 12, { kind: "tops", size: 1.8, room: 50, firs: 0.1 });
 // Farther out larger crowns. The camera can go 571 m from the middle to every side: also from there the wood reaches on into the haze.
 const outer = (w) => 571 / Math.max(Math.abs(Math.cos((w * Math.PI) / 180)), Math.abs(Math.sin((w * Math.PI) / 180))) + 105;
 ring("Ferne Waldkronen", [-50, 70, 190], 498, (w) => outer(w) + 12 * Math.sin(w / 5.3), 6, { kind: "tops", size: 2, room: 72, firs: 0.1 });
 ring("Waldkronen am Horizont", [-20, 100, 220], (w) => outer(w) - 36, (w) => outer(w) + 190 + 20 * Math.sin(w / 4.1), 6, { kind: "tops", size: 2, room: 130, firs: 0.1 });
-ring("Wald am Horizont", [0, 60, 120, 180, 240, 300], (w) => outer(w) + 120, 1850, 6, { kind: "far", size: 2 });
+// The program opens a place with its middle in view and lets a walk begin nine metres before it. This last ring decides where that middle is: a walk begins
+// on the market, with the fountain and the town hall before the eye.
+const MIDDLE = [5.1, -20.4];
+[0, 60, 120, 180, 240, 300].forEach((a, i) => area("light-wood", `Wald am Horizont ${i + 1}`, [...arc((w) => outer(w) + 120, a - 0.3, a + 60.3, 6), ...arc(1850, a + 60, a, 6).map(([x, z]) => [x - C[0] + MIDDLE[0], z - C[1] + MIDDLE[1]])], { kind: "far", size: 2 }));
 
 // The clearings at the ends of the roads: a place for timber, a hut in the wood, a place to rest.
 const at = ([name, along, across]) => { const { mid, u } = CLEARING[name]; return [mid[0] + u[0] * along - u[1] * across, mid[1] + u[1] * along + u[0] * across]; }, heading = (name) => { const { u } = CLEARING[name]; return (Math.atan2(-u[0], -u[1]) * 180) / Math.PI; };
 /** The last metres of the road open like a funnel into the place. `points` is its far side, from left to right seen from the road. */
-const place = (label, name, points) => { const [, street] = PARTS.find(([q]) => q === name), { breite } = strassen.roads.find((r) => r.name === street), way = strassen.middle(street).slice(-11, -1), side = (s) => way.map((p, i) => { const q = way[i + 1] ?? strassen.middle(street).at(-1), l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, t = i / (way.length - 1), h = breite / 2 - 0.2 + (5.6 - breite / 2) * t * t * (3 - 2 * t); return [p[0] - ((q[1] - p[1]) / l) * h * s, p[1] + ((q[0] - p[0]) / l) * h * s]; }).filter((_, i) => i % 3 === 0);
-  yard(label, [...side(-1), ...points.map(([a, b]) => at([name, a, b])), ...side(1).reverse()], 1.2, 1.2, 0.07); }, pile = (name, along, across, turn, size, params) => spot("wood-pile", "Holzstapel", at([name, along, across]), heading(name) + turn, size, params);
+const place = (label, name, points) => { const [, street] = PARTS.find(([q]) => q === name), { breite } = strassen.roads.find((r) => r.name === street), way = strassen.middle(street).slice(-11, -1);
+  const side = (s, less) => way.map((p, i) => { const q = way[i + 1] ?? strassen.middle(street).at(-1), l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, t = i / (way.length - 1), h = breite / 2 - 0.2 + (5.6 - breite / 2) * t * t * (3 - 2 * t) - less; return [p[0] - ((q[1] - p[1]) / l) * h * s, p[1] + ((q[0] - p[0]) / l) * h * s, h]; }).filter((p, i) => (less ? p[2] > breite / 2 + 0.15 : i % 3 === 0)).map(([x, z]) => [x, z]);
+  const far = (less) => points.map(([a, b]) => at([name, a - (a > 0 ? less : 0), b - Math.sign(b) * less]));
+  yard(label, [...side(-1, 0), ...far(0), ...side(1, 0).reverse()], 1.2, 1.2, 0.045);
+  // The soft edge lets the rim of the road show through as a fine line, so a piece without one lies over it.
+  yard(`${label}, Mitte`, [...side(-1, 1.25), ...far(1.25), ...side(1, 1.25).reverse()], 1.2, 0, 0.048); }, pile = (name, along, across, turn, size, params) => spot("wood-pile", "Holzstapel", at([name, along, across]), heading(name) + turn, size, params);
 const logs = (name, along, across, turn, size) => spot("light-logs", "Baumstämme", at([name, along, across]), heading(name) + turn, size);
 place("Holzplatz", "Ostwald", [[-2, -7], [2, -7.5], [6, -5], [7.4, 1], [4, 6.6], [-2, 7]]);
 logs("Ostwald", 5.6, -3.4, 12, [5.4, 1.7, 2.1]); logs("Ostwald", 6.6, 3.4, -14, [5, 1.4, 1.9]); logs("Ostwald", -0.4, 6.4, 82, [4.6, 1.2, 1.7]);
@@ -64,7 +71,7 @@ trees("Linden am Nordtor", [[-26.5, -108], [-29, -127]], "lime", { fine: true, s
 // ---- north: fields between the path and the wood, and a farm ----
 const GRAIN = { gap: 1.1, apart: 1.2, size: 1.2, ridge: 0.05, rim: true }, ROOTS = { gap: 1.05, ridge: 0.13, rim: true }, PLOUGHED = { gap: 1, ridge: 0.14, rim: true };
 bed("Kornfeld", [[-11, -128.6], [8, -128.8], [36.5, -127.6]], 21, "grain", GRAIN); bed("Kartoffelacker", [[38, -127.2], [46, -126.6], [53.5, -125.6]], 20, "potato", { ...ROOTS, apart: 1.4 });
-hedge("Hecke am Kornfeld", [[-25.5, -142], [-8, -141], [14, -141.6], [38, -139.6], [56.5, -138]], 1.5); bushes("Sträucher in der Hecke am Kornfeld", [[-24, -142], [14, -141.6], [55, -138]], { spacing: 6.5, loose: 0.5, gaps: 0.25, size: 1.1 }); meadow("Wiese vor dem Wald im Norden", [[-28, -146], [20, -145], [58, -143], [62, -166], [20, -186], [-24, -180]], 14, { lawn: "hay", flowers: 0.3, soft: 6 });
+hedge("Hecke am Kornfeld", [[-25.5, -142], [-8, -141], [14, -141.6], [38, -139.6], [56.5, -138]], 1.5); bushes("Sträucher in der Hecke am Kornfeld", [[-24, -142], [14, -141.6], [55, -138]], { spacing: 6.5, loose: 0.5, gaps: 0.25, size: 1.1 }); meadow("Wiese vor dem Wald im Norden", [[-28, -146], [20, -145], [58, -143], [64, -168], [34, -189], [2, -199], [-28, -190], [-46, -180]], 13, { lawn: "hay", flowers: 0.3, soft: 6 });
 bed("Acker an der Nordstraße", [[-104, -135.4], [-87, -141.4], [-68, -147.4]], 15, "none", PLOUGHED); hedge("Hecke an der Nordstraße", [[-117, -140], [-104, -144.5], [-86, -151.5], [-66, -159]], 1.4); meadow("Wiese an der Nordstraße", [[-62, -141], [-32, -141], [-46, -158], [-60, -158]], 12, { lawn: "hay", flowers: 0.35 });
 // The yard reaches from the path to the walls of the three buildings; its edge runs under them.
 yard("Hof", [[69.6, -109.9], [75, -108.2], [81.9, -105.2], [88.2, -101.2], [92.3, -98.4], [95.5, -101.6], [100, -111], [98, -119], [95, -128], [80.6, -124.6], [77.4, -131], [70.4, -133.6], [70.5, -128], [71, -118]], 1, 1.2, 0.055);
@@ -89,7 +96,7 @@ hedge("Hecke am Südfeld", [[-121, 141], [-100, 147.5], [-58, 153.4], [-20, 156]
 bench([2, 124.6], 0); meadow("Wiese an der Südstraße", [[46, 74], [60, 62], [68, 66], [77, 84], [78, 108], [70, 122], [44, 122], [41, 86]], 14, { lawn: "hay", flowers: 0.4, soft: 6 }); meadow("Waldwiese im Süden", [[88, 110], [104, 120], [110, 140], [80, 160], [56, 172], [52, 164], [72, 138]], 18, { lawn: "wild", flowers: 0.3, soft: 8 }); meadow("Waldwiese im Osten", [[126, -84], [150, -84], [168, -76], [160, -96], [128, -100]], 14, { lawn: "wild", flowers: 0.3, soft: 6 }); meadow("Wiese am Südtor", [[88, 66], [104, 62], [108, 62.5], [91.8, 86], [90.5, 88]], 14, { flowers: 0.45 });
 
 // ---- west: orchard, meadows, a pond with reeds ----
-[-162, -172.5].forEach((x, i) => trees(`Obstwiese West ${i + 1}`, [[x, -4], [x + 1, 28], [x + 3, 60]], "low", { spacing: 9.5, loose: 1.8, gaps: 0.12, others: 0.15 })); meadow("Obstwiese im Westen, Gras", [[-154, -6], [-190, -8], [-194, 30], [-187, 70], [-172, 88], [-152, 78], [-159, 20]], 24, { flowers: 0.45 }); meadow("Heuwiese im Westen", [[-134, 2], [-146, 4], [-142.5, 48], [-133.5, 84], [-128, 52]], 20, { lawn: "hay", flowers: 0.25 }); meadow("Wiese im Nordwesten", [[-133, -14], [-146, -20], [-151, -52], [-146, -70], [-118, -72], [-106, -60], [-131, -38]], 22, { flowers: 0.4 });
+[-162, -172.5].forEach((x, i) => trees(`Obstwiese West ${i + 1}`, [[x, -4], [x + 1, 28], [x + 3, 60]], "low", { spacing: 9.5, loose: 1.8, gaps: 0.12, others: 0.15 })); meadow("Obstwiese im Westen, Gras", [[-154, -6], [-190, -8], [-194, 30], [-187, 70], [-172, 88], [-152, 78], [-159, 20]], 24, { flowers: 0.45 }); meadow("Heuwiese im Westen", [[-134, 2], [-146, 4], [-142.5, 48], [-133.5, 84], [-128, 52]], 20, { lawn: "hay", flowers: 0.25 }); meadow("Waldwiese im Westen", [[-155, -14], [-155, -106], [-136, -121], [-150, -136], [-168, -126], [-184, -108], [-196, -84], [-208, -58], [-206, -32], [-192, -14]], 17, { lawn: "hay", flowers: 0.25, soft: 8 }); meadow("Waldwiese im Südosten", [[121, 62], [133, 72], [150, 92], [151, 108], [134, 128], [112, 142], [106, 122], [118, 100], [131, 78]], 13, { lawn: "wild", flowers: 0.25, soft: 6 }); meadow("Wiese im Nordwesten", [[-133, -14], [-146, -20], [-151, -52], [-146, -70], [-118, -72], [-106, -60], [-131, -38]], 22, { flowers: 0.4 });
 meadow("Wiese im Südwesten", [[-134, 92], [-152, 84], [-150, 118], [-134, 138], [-104, 130], [-112, 124], [-130, 114]], 15, { lawn: "wild", flowers: 0.3 }); bushes("Sträucher an der Westmauer", [[-131.4, 26], [-129.8, 38]], { spacing: 1.7, loose: 0.9, size: 1.2 }); meadow("Wiese am Schlossturm", [[-120, 97], [-82, 100], [-64, 96], [-66, 119], [-90, 119], [-121, 102]], 22, { flowers: 0.4 });
 /** The pond: points on an uneven outline, k metres further out. The bank is wide where the path reaches the water. */
 const pond = (k) => Array.from({ length: 28 }, (_, i) => { const w = (i * Math.PI) / 14, r = 1 + 0.16 * Math.sin(2 * w + 0.6) + 0.1 * Math.sin(3 * w + 2) + 0.05 * Math.sin(5 * w); return [-113 + (16 * r + k) * Math.cos(w), -95 + (10 * r + k) * Math.sin(w)]; });
@@ -106,8 +113,8 @@ lanterns("Hauptstraße Nord", [[-20.2, -82.5], [-7.2, -66.6]]); lanterns("Bahnho
 lanterns("Schuhmarkt", [[-45, -19.6], [-57.6, -36.2]]); lanterns("Mühlgasse", [[-47.8, -43], [-50, -3.4]]); lanterns("Schulhofstraße", [[-24.8, 19.6], [-51.6, 21.8]]);
 // Kornmarkt, Schuhmarkt and Mühlgasse: slabs in front of the houses and a gutter of setts beside them, as on the market.
 const gutters = (name, points, wide = 1.3) => line("pavement-gutter", "Gehweg " + name, points, { wide, drains: 11, dirt: 0, ends: true });
-gutters("am Kornmarkt, Westseite", [[-3.3, 46], [-5.9, 38.6], [-7.7, 31.6], [-9.3, 26.8], [-10.4, 17.9]]); // The east side has two pieces, the lane between them keeps its setts. The slabs reach a little under the houses, which do not stand in one line.
-gutters("am Kornmarkt, Ostseite 1", [[1.3, 9.9], [3.3, 17.3], [5.7, 26.1]], 1.5); gutters("am Kornmarkt, Ostseite 2", [[8.7, 29.2], [12.1, 36.6], [15.3, 43]], 1.7);
+gutters("am Kornmarkt, Westseite", [[-3.3, 46], [-5.9, 38.6], [-7.7, 31.6], [-9.3, 26.8], [-10.4, 17.9]]); // The east side runs on over the mouth of the lane. The slabs reach a little under the houses, which do not stand in one line.
+gutters("am Kornmarkt, Ostseite", [[1.3, 9.9], [3.3, 17.3], [5.9, 26.1], [8.6, 29.4], [12.1, 36.6], [17.3, 47]], 1.6);
 gutters("an der Mühlgasse", [[-50.2, 6.2], [-50.6, -0.8], [-51.5, -8.6], [-53, -19.2], [-54.1, -29]]);
 single("Linde am Kornmarkt", [[-1.2, 21.5]], "lime", { size: 0.85, pit: 2.2 }); bench([-3.1, 22.4], 75); bench([0.8, 20.8], 255); single("Linde am Schuhmarkt", [[-47.4, -15]], "lime", { size: 0.8, pit: 2.2 }); bench([-47, -13], 0);
 single("Baum am Kornmarkt Süd", [[11.2, 43.8]], "lime", { size: 0.8, pit: 2.2 }); bench([9.4, 43.8], -90);
