@@ -279,13 +279,23 @@ export class View {
     const colors = new Float32Array(heights.count * 3);
     for (let i = 0; i < heights.count; i++) haze.clone().lerp(above, Math.min(1, Math.max(0, heights.getY(i) * 1.25)) ** 0.7).toArray(colors, i * 3);
     this.dome.geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    this.scene.fog = new THREE.Fog(haze, day ? 45 : 24, day ? 150 : 110);
+    this.scene.fog = new THREE.Fog(haze);
+    this.clear();
     this.sun.color.set(day ? 0xfff1d6 : 0xffa565);
     this.sun.intensity = day ? 3 : 2.9;
     this.sky.color.set(day ? 0xdde9ee : 0x9297bd);
     this.sky.groundColor.set(day ? 0x7d7355 : 0x5a4c50);
     this.sky.intensity = day ? 1.7 : 1.9;
     this.redraw(true);
+  }
+
+  /** The haze hides the edge of the ground. From further away it begins behind what is looked at. */
+  private clear(): void {
+    const { fog } = this.scene;
+    if (!(fog instanceof THREE.Fog)) return;
+    const day = this.light === "day";
+    fog.far = Math.max(day ? 150 : 110, Math.hypot(this.camera.position.y, 150));
+    fog.near = Math.min(Math.max(day ? 45 : 24, this.range * 1.2), fog.far - 30);
   }
 
   /**
@@ -800,6 +810,7 @@ export class View {
     this.camera.position.set(x, Math.max(p.y + Math.sin(p.pitch) * p.range, this.terrain.height(x, z) + 0.4), z);
     this.camera.lookAt(this.target);
     this.camera.updateMatrixWorld();
+    this.clear();
     this.redraw();
   }
 

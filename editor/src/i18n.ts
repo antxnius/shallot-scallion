@@ -467,9 +467,20 @@ export function setApp(): void {
   app = true;
 }
 
+let touch = (): boolean => false;
+
+/** On devices without a mouse the texts say "tap" instead of "click". */
+export function setTouch(is: () => boolean): void {
+  touch = is;
+}
+
+const TAPS: Record<string, string> = { Klicke: "Tippe", klicke: "tippe", klicken: "tippen", Click: "Tap", click: "tap", clicking: "tapping" };
+export const tapping = (text: string): string => text.replace(/\b(?:[Kk]licke|klicken|[Cc]lick|clicking)\b/g, (w) => TAPS[w]);
+
 export function t(key: Key, values: Record<string, string | number> = {}): string {
   const own = `${key}App`;
-  return TEXT[app && own in TEXT ? (own as Key) : key][lang === "de" ? 0 : 1].replace(/\{(\w+)\}/g, (all, name: string) => (name in values ? String(values[name]) : all));
+  const text = TEXT[app && own in TEXT ? (own as Key) : key][lang === "de" ? 0 : 1];
+  return (touch() ? tapping(text) : text).replace(/\{(\w+)\}/g, (all, name: string) => (name in values ? String(values[name]) : all));
 }
 
 /** Text from a kit in the current language. */

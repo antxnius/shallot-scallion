@@ -13,6 +13,7 @@ import { joinShapes, onGround } from "../../src/project/index.ts";
 import type { Terrain } from "../../src/index.ts";
 import { findKit, ready } from "./project.ts";
 import type { Item, Project } from "./project.ts";
+import { moveShape } from "./shapes.ts";
 
 /** Radius of a new bend, in metres. Smaller ones are made where there is no room. */
 export const NEW_BEND = 12;
@@ -126,11 +127,11 @@ function nearest(c: Curve, x: number, z: number): { x: number; z: number; away: 
  * Where an end docks: the open end or the middle of a road under it. `wanted` is the same place on the
  * grid, so that the end slides along the other road in even steps.
  */
-export function dock(project: Project, p: Vec3, wanted: Vec3, reach: number, except: string | null): { x: number; z: number } | null {
+export function dock(project: Project, p: Vec3, wanted: Vec3, reach: number, except: ReadonlySet<string>): { x: number; z: number } | null {
   let best: { x: number; z: number } | null = null;
   let score = Infinity;
   for (const item of project.items) {
-    if (item.hidden || item.id === except || item.shape.type !== "line") continue;
+    if (item.hidden || except.has(item.id) || item.shape.type !== "line") continue;
     const size = sizeOf(project, item);
     const c = size && curveOf(item.shape);
     if (!c) continue;
@@ -143,6 +144,21 @@ export function dock(project: Project, p: Vec3, wanted: Vec3, reach: number, exc
     for (const e of [c.points[0], c.points[c.points.length - 1]]) if (far(p[0], p[2], e[0], e[2]) < Math.max(reach, size.half)) best = { x: e[0], z: e[2] };
   }
   return best && { x: cm(best.x), z: cm(best.z) };
+}
+
+/**
+ * The road itself and those that come along when it is moved, or when its point `index` is. Nothing
+ * docks to them, or the end being dragged would hold on to what it pulls behind it.
+ */
+export function carried(before: Project, item: Item, index: number | null): Set<string> {
+  const { shape } = item;
+  const size = sizeOf(before, item);
+  if (shape.type !== "line" || !size) return new Set([item.id]);
+  if (index === null) return new Set(follow(before, item.id, moveShape(shape, 1, 1)).keys());
+  const p = shape.points[index];
+  const reach = size.half + Math.max(size.left, size.right) + MARGIN;
+  const near = (other: Item): boolean => other.shape.type === "line" && !other.shape.closed && !!p && !!sizeOf(before, other) && [other.shape.points[0], other.shape.points[other.shape.points.length - 1]].some((e) => far(e[0], e[2], p[0], p[2]) <= reach);
+  return new Set([item.id, ...before.items.filter((i) => i.id !== item.id && near(i)).map((i) => i.id)]);
 }
 
 /**
@@ -270,7 +286,56 @@ export function besideRoad(project: Project, item: Item): [number, number] {
   const zs = s.points.map((p) => p[2]);
   const [w, d] = [Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)];
   // Across the direction it mostly runs in. A bent road needs more room to get past itself.
-  return w >= d ? [0, Math.ceil(wide + Math.min(d, 20) * 0.3)] : [Math.ceil(wide + Math.min(w, 20) * 0.3), 0];
+  const flat = w >= d;
+  const step = Math.ceil(wide + Math.min(flat ? d : w, 20) * 0.3);
+  const along = Math.ceil((flat ? w : d) + wide);
+  const across = [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6].map((k): [number, number] => (flat ? [0, k * step] : [k * step, 0]));
+  return freePlace(project, item.kit, item.params, s, [...across, ...(flat ? [[along, 0], [-along, 0]] : [[0, along], [0, -along]]) as [number, number][]]);
+}
+
+/** Metres to the side at which a road from the middle of the view does not lie on others. */
+export const aroundHere = (project: Project, kit: string, params: Params, shape: LineShape): [number, number] =>
+  freePlace(
+    project,
+    kit,
+    params,
+    shape,
+    Array.from({ length: 81 }, (_, i): [number, number] => [((i % 9) - 4) * 8, (Math.floor(i / 9) - 4) * 8]).sort((a, b) => far(a[0], a[1], 0, 0) - far(b[0], b[1], 0, 0)),
+  );
+
+/** The first of these places where the road does not touch another one, otherwise the one where it does so least. */
+function freePlace(project: Project, kit: string, params: Params, shape: LineShape, places: readonly [number, number][]): [number, number] {
+  const size = sizeOf(project, { id: "", kit, params, shape, seed: 1 });
+  const c = size && curveOf(shape);
+  if (!c) return places[0];
+  const own = size.half + Math.max(size.left, size.right);
+  const others = project.items.flatMap((item) => {
+    const s = item.hidden ? null : sizeOf(project, item);
+    const line = s && item.shape.type === "line" ? curveOf(item.shape) : null;
+    if (!s || !line) return [];
+    const [xs, zs] = [line.points.map((p) => p[0]), line.points.map((p) => p[2])];
+    const gap = own + s.half + Math.max(s.left, s.right);
+    return [{ line, gap, box: [Math.min(...xs) - gap, Math.max(...xs) + gap, Math.min(...zs) - gap, Math.max(...zs) + gap] }];
+  });
+  // One place every two metres is enough, roads are wider.
+  const spots: [number, number][] = [];
+  for (let i = 0; i < c.dirs.length; i++) {
+    const n = Math.max(1, Math.ceil((c.at[i + 1] - c.at[i]) / 2));
+    for (let k = 0; k <= n; k++) spots.push([c.points[i][0] + ((c.points[i + 1][0] - c.points[i][0]) * k) / n, c.points[i][2] + ((c.points[i + 1][2] - c.points[i][2]) * k) / n]);
+  }
+  let best = places[0];
+  let least = Infinity;
+  for (const place of places) {
+    let hits = 0;
+    for (const [sx, sz] of spots) {
+      const [x, z] = [sx + place[0], sz + place[1]];
+      if (others.some((o) => x > o.box[0] && x < o.box[1] && z > o.box[2] && z < o.box[3] && nearest(o.line, x, z).away < o.gap) && ++hits >= least) break;
+    }
+    if (hits >= least) continue;
+    [best, least] = [place, hits];
+    if (!hits) break;
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------------------------------------

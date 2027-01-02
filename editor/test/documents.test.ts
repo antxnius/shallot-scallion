@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { demoProject as yard } from "../src/demo.ts";
 import { Documents } from "../src/documents.ts";
-import { setApp, setLanguage, t } from "../src/i18n.ts";
+import { setApp, setLanguage, setTouch, t } from "../src/i18n.ts";
 import { emptyProject, findKit, fragmentIn, fromFile, fromFragment, MAX_FILE, projectText, ready, toFile, toFragment } from "../src/project.ts";
 import type { Project } from "../src/project.ts";
 import { Store } from "../src/store.ts";
@@ -183,4 +183,16 @@ test("a game gets the same layouts from a file as the editor draws", () => {
     collection.update();
     assert.deepEqual(placements.map((p) => collection.layout(p.id)?.hash), drawn, kind);
   }
+});
+
+test("without a mouse the hints say tap instead of click", () => {
+  setLanguage("de");
+  setTouch(() => true);
+  assert.equal(t("hintRoadNext"), "Tippe, wohin die Straße führen soll.");
+  assert.match(t("hintRoadMore"), /^Weiter tippen, .* dieselbe Stelle tippen/);
+  setLanguage("en");
+  assert.match(t("hintRoadMore"), /^Keep tapping, .* Tap the same place/);
+  setTouch(() => false);
+  assert.match(t("hintRoadMore"), /^Keep clicking/);
+  setLanguage("de");
 });
