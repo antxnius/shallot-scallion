@@ -131,6 +131,25 @@ test("the place for a new point lies on the road", () => {
   }
 });
 
+test("the place for a new point is on the road and clear of the points beside it, also in short bends", () => {
+  const lines = [line([-8, 0], [2, -2], [4, 8]), line([-10, 0], [2, 0], [2, 12]), line([-8, 1.5], [2.5, -3], [2.5, 8.5]), line([0, 0], [6, 0], [6, 6], [12, 6], [12, 0]), { ...line([0, 0], [14, 0], [14, 14], [0, 14]), closed: true }];
+  for (let a = 15; a <= 120; a += 15) for (const l of [6, 12, 40]) lines.push(line([-12, 0], [0, 0], [l * Math.cos((a * Math.PI) / 180), l * Math.sin((a * Math.PI) / 180)]));
+  for (const s of lines) {
+    const c = curveOf(s)!;
+    const n = s.points.length;
+    for (let i = 0; i < (s.closed ? n : n - 1); i++) {
+      const p = between(s, i);
+      const away = Math.min(...c.dirs.map(([dx, dz], k) => {
+        const [x, z] = [p[0] - c.points[k][0], p[2] - c.points[k][2]];
+        const t = Math.max(0, Math.min(c.at[k + 1] - c.at[k], x * dx + z * dz));
+        return Math.hypot(x - dx * t, z - dz * t);
+      }));
+      assert.ok(away < 0.08, `${JSON.stringify(s.points)} ${i}: ${away} m beside the road`);
+      for (const q of s.points) assert.ok(Math.hypot(p[0] - q[0], p[2] - q[2]) > 1.2, `${JSON.stringify(s.points)} ${i}: on a point`);
+    }
+  }
+});
+
 test("an end docks to its own road, but not to the piece beside it", () => {
   const rest: Vec3[] = [[0, 0, 0], [30, 0, 0], [30, 0, 20], [10, 0, 20]];
   assert.deepEqual(dockSelf(kit, {}, rest, false, [10, 0, 1], [10, 0, 1], 0.5), { x: 10, z: 0 });

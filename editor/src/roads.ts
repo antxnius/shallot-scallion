@@ -76,16 +76,34 @@ export function withoutPoint(s: LineShape, index: number): LineShape {
   return withAutos({ ...s, points: cut(s.points), ...(s.bends ? { bends: cut(s.bends) } : {}) }, cut(autos(s)));
 }
 
-/** Where a new point between two others goes: in the middle of what runs straight there, so always on the road. */
+/**
+ * Where a new point between two others goes: on the road, about halfway between the middles of its bends.
+ * On a straight piece it changes nothing, so it goes there unless that would be close to one of the points.
+ */
 export function between(s: Shape, index: number): Vec3 {
   const points = "points" in s ? s.points : [];
   const next = (index + 1) % points.length;
   const [a, b] = [points[index], points[next]];
   const bends = s.type === "line" && s.bends ? curveOf(s)?.bends : undefined;
-  const tangent = (point: number): number => bends?.find((x) => x.point === point)?.tangent ?? 0;
   const l = far(a[0], a[2], b[0], b[2]);
-  const t = l > 0 ? Math.max(0, Math.min(1, (l + tangent(index) - tangent(next)) / (2 * l))) : 0.5;
-  return [cm(a[0] + (b[0] - a[0]) * t), cm(a[1] + (b[1] - a[1]) * t), cm(a[2] + (b[2] - a[2]) * t)];
+  const put = (t: number, side = 0): Vec3 => [cm(a[0] + (b[0] - a[0]) * t - (b[2] - a[2]) * side), cm(a[1] + (b[1] - a[1]) * t), cm(a[2] + (b[2] - a[2]) * t + (b[0] - a[0]) * side)];
+  if (!(l > 0)) return put(0.5);
+  /** Half of a bend: what it takes of the straight piece, its radius, the side it turns to, and its length. */
+  const half = (point: number): { tangent: number; radius: number; side: number; long: number } => {
+    const x = bends?.find((q) => q.point === point);
+    return x && x.tangent > 0 ? { tangent: x.tangent, radius: x.radius, side: Math.sign(x.turn), long: (x.radius * Math.abs(x.turn) * Math.PI) / 360 } : { tangent: 0, radius: 0, side: 0, long: 0 };
+  };
+  const [p, q] = [half(index), half(next)];
+  const straight = Math.max(0, l - p.tangent - q.tangent);
+  const total = p.long + straight + q.long;
+  const mid = total / 2;
+  const on = Math.max(p.long, Math.min(p.long + straight, mid));
+  if (on >= total * 0.3 && on <= total * 0.7) return put((p.tangent + on - p.long) / l);
+  // On the arc that reaches over the middle, measured from where it touches the straight piece.
+  const [arc, along] = mid < p.long ? [p, p.long - mid] : [q, mid - p.long - straight];
+  const angle = along / arc.radius;
+  const ahead = arc.radius * Math.sin(angle);
+  return put(mid < p.long ? (p.tangent - ahead) / l : (l - q.tangent + ahead) / l, (arc.side * arc.radius * (1 - Math.cos(angle))) / l);
 }
 
 export function withBend(s: LineShape, index: number | "all", radius: number): LineShape {

@@ -71,6 +71,9 @@ export type Handle = {
 
 const HANDLE_COLOR = { point: 0xf6f2e4, add: 0x9fc3d6, opening: 0xeab84f, turn: 0xeccb85, size: 0xf6f2e4 };
 
+/** An end stands free, belongs to a junction, or is left out because another road is in the way. */
+export type RoadEnd = "free" | "joined" | "lost";
+
 export class View {
   readonly canvas: HTMLCanvasElement;
   readonly built = new Map<string, Built>();
@@ -586,13 +589,19 @@ export class View {
     return this.built.get(id)?.layout ?? null;
   }
 
-  /** Whether the start and the end of a road belong to a junction, so that their own look does not show. */
-  joinedEnds(id: string): [boolean, boolean] {
+  /** What became of the start and the end of a road. Only free ones show their own look. */
+  roadEnds(id: string): [RoadEnd, RoadEnd] {
     const b = this.built.get(id);
     const joins = b?.road?.joins ?? [];
     const c = b?.road && curveOf(b.road);
     const [before, after] = b?.road?.stretch ?? [0, 0];
-    return c && !c.closed ? [joins.some((j) => j.from <= 0.001), joins.some((j) => j.to >= c.total + before + after - 0.001)] : [false, false];
+    if (!c || c.closed) return ["free", "free"];
+    // Entries without a length only carry a message.
+    const state = (there: (j: { from: number; to: number }) => boolean): RoadEnd => {
+      const found = joins.filter((j) => j.to - j.from > 0.001 && there(j));
+      return found.some((j) => j.tight) ? "lost" : found.length ? "joined" : "free";
+    };
+    return [state((j) => j.from <= 0.001), state((j) => j.to >= c.total + before + after - 0.001)];
   }
 
   /** The neighbours of a road that is being drawn already show the junction. */

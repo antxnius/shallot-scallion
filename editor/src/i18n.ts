@@ -160,6 +160,7 @@ const TEXT = {
   radiusHint: ["Je größer, desto weiter der Bogen. Wie groß er werden kann, hängt vom Abstand der Punkte ab.", "The larger, the wider the bend. How large it can get depends on the distance between the points."],
   noBend: ["Hier geht die Straße geradeaus. Ziehe den Punkt zur Seite, dann entsteht eine Kurve.", "The road runs straight here. Drag the point sideways to make a bend."],
   joinedEnd: ["Dieses Ende ist mit einer anderen Straße verbunden.", "This end is joined to another road."],
+  lostEnd: ["Dieses Ende fehlt, weil ihm eine andere Straße im Weg ist.", "This end is missing because another road is in its way."],
   anotherRoad: ["Noch eine Straße", "Another road"],
   becomeRoad: ["In Straße umwandeln", "Turn into a road"],
   becomeRoadHint: ["Straßen verbinden sich von selbst und lassen sich weicher formen. Durchgänge gehen dabei verloren.", "Roads join by themselves and can be shaped more softly. Openings are lost."],

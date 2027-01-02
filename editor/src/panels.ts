@@ -161,6 +161,13 @@ export class Gallery {
 
 type Range = { label: string; unit?: string; min: number; max: number; step: number; get: () => number; set: (v: number) => void; hint?: string };
 
+/** A choice is an undo step of its own, however quickly the next one follows. */
+function decide(change: () => void): void {
+  store.seal();
+  change();
+  store.seal();
+}
+
 class Form {
   readonly syncs: (() => void)[] = [];
 
@@ -177,7 +184,11 @@ class Form {
       o.set(Number(slider.value));
     });
     slider.addEventListener("change", () => store.seal());
+    // Marked while it holds something that is typed but not taken yet.
+    let shown = "";
+    field.addEventListener("input", () => field.toggleAttribute("data-typed", field.value !== shown));
     field.addEventListener("change", () => {
+      field.removeAttribute("data-typed");
       const v = Number(field.value);
       if (field.value !== "" && Number.isFinite(v)) o.set(Math.max(o.min, Math.min(o.max, v)));
       store.seal();
@@ -186,7 +197,7 @@ class Form {
     const sync = (all = false): void => {
       const v = o.get();
       if (Number(slider.value) !== v) slider.value = String(v);
-      if (all || document.activeElement !== field) field.value = String(Number(v.toFixed(Math.max(digits, 0))));
+      if (all || !field.hasAttribute("data-typed")) field.value = shown = String(Number(v.toFixed(Math.max(digits, 0))));
       fill(v);
     };
     sync(true);
@@ -195,7 +206,7 @@ class Form {
   }
 
   toggle(label: string, get: () => boolean, set: (v: boolean) => void, hint?: string): HTMLElement {
-    const box = h("input", { type: "checkbox", role: "switch", onchange: () => set(box.checked) });
+    const box = h("input", { type: "checkbox", role: "switch", onchange: () => decide(() => set(box.checked)) });
     const sync = (): void => void (box.checked = get());
     sync();
     this.syncs.push(sync);
@@ -205,13 +216,13 @@ class Form {
   /** A few options as buttons, many as a list. */
   choice(label: string, options: { value: string; label: string }[], get: () => string, set: (v: string) => void): HTMLElement {
     if (options.length > 4 || options.some((o) => o.label.length > 18)) {
-      const select = h("select", { "aria-label": label, onchange: () => set(select.value) }, ...options.map((o) => h("option", { value: o.value, text: o.label })));
+      const select = h("select", { "aria-label": label, onchange: () => decide(() => set(select.value)) }, ...options.map((o) => h("option", { value: o.value, text: o.label })));
       const sync = (): void => void (select.value = get());
       sync();
       this.syncs.push(sync);
       return h("label", { class: "field select" }, h("span", { text: label }), select);
     }
-    const buttons = options.map((o) => h("button", { type: "button", role: "radio", text: o.label, onclick: () => set(o.value) }));
+    const buttons = options.map((o) => h("button", { type: "button", role: "radio", text: o.label, onclick: () => { if (get() !== o.value) decide(() => set(o.value)); } }));
     const sync = (): void => {
       const now = get();
       buttons.forEach((b, i) => {
@@ -362,10 +373,10 @@ export class Inspector {
     store.changeItem(id, (i) => asRoad(i, kit));
   }
 
-  /** The look of an end that is joined or that a closed road does not have. */
+  /** The look of an end that is joined or missing, or that a closed road does not have. */
   private unused(item: Item, name: string): boolean {
     if (name !== "start" && name !== "end") return false;
-    return (item.shape.type === "line" && item.shape.closed === true) || this.view.joinedEnds(item.id)[name === "start" ? 0 : 1];
+    return (item.shape.type === "line" && item.shape.closed === true) || this.view.roadEnds(item.id)[name === "start" ? 0 : 1] !== "free";
   }
 
   /** How round the road is at the chosen point, or how it ends there. */
@@ -375,12 +386,13 @@ export class Inspector {
     const end = endOf(item.shape, index);
     if (end) {
       const p = kit.params?.[end];
-      const note = h("p", { class: "hint", text: t("joinedEnd") });
+      const note = h("p", { class: "hint" });
       const look = p?.type === "choice" ? f.choice(loc(p.label), p.options.map((o) => ({ value: o.value, label: loc(o.label) })), () => String(now().params[end]), (v) => store.changeItem(item.id, (i) => ({ ...i, params: { ...i.params, [end]: v } }), `param ${end}`)) : null;
       const sync = (): void => {
-        const joined = this.unused(now(), end);
-        note.hidden = !joined;
-        if (look) look.hidden = joined;
+        const state = this.view.roadEnds(item.id)[end === "start" ? 0 : 1];
+        note.hidden = state === "free";
+        note.textContent = t(state === "lost" ? "lostEnd" : "joinedEnd");
+        if (look) look.hidden = state !== "free";
       };
       sync();
       f.syncs.push(sync);
@@ -395,13 +407,7 @@ export class Inspector {
     const sync = (): void => void (slider.hidden = wanted() === 0);
     sync();
     f.syncs.push(sync);
-    // The button is a step of its own, what the slider does right after it does not belong to it.
-    const choose = (v: number): void => {
-      store.seal();
-      set(v);
-      store.seal();
-    };
-    return [f.choice(t("corner"), [{ value: "round", label: t("round") }, { value: "sharp", label: t("sharp") }], () => (wanted() > 0 ? "round" : "sharp"), (v) => choose(v === "sharp" ? 0 : wanted() || autoBend(line().points, line().closed === true, index))), slider];
+    return [f.choice(t("corner"), [{ value: "round", label: t("round") }, { value: "sharp", label: t("sharp") }], () => (wanted() > 0 ? "round" : "sharp"), (v) => set(v === "sharp" ? 0 : wanted() || autoBend(line().points, line().closed === true, index))), slider];
   }
 
   /** The chosen point, if any. */
