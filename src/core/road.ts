@@ -24,7 +24,23 @@ export interface Mouth {
   /** Pavements, seen along the direction. */
   left: number;
   right: number;
+  /**
+   * Where the corner on its left or right side begins further in than the mouth itself: cross-sections
+   * from the mouth inwards, [x, z, direction x, z, width of the pavement]. The kerb follows them, so
+   * that a winding road keeps its shape inside a junction.
+   */
+  inLeft?: Lead;
+  inRight?: Lead;
+  /**
+   * The next arm leaves the same side of a third road a bit further on. Cross-sections of that road
+   * between the two, in the direction of the next arm, with the width of its pavement on their side, and
+   * half its carriageway.
+   */
+  bay?: Lead;
+  bayHalf?: number;
 }
+
+export type Lead = [number, number, number, number, number][];
 
 /** The way from one mouth to the next: kerb line and outer edge, point by point beside each other. */
 export interface Edge {
@@ -283,9 +299,92 @@ function clipPavement({ kerb, outer }: Edge, atStart: boolean, a: Mouth, b: Mout
   return out;
 }
 
+/** Degrees by which a road turns along a lead, from the mouth inwards. */
+function turnOf(m: Mouth, lead: Lead | undefined): number {
+  let [sum, x, z] = [0, m.dx, m.dz];
+  for (const [, , dx, dz] of lead ?? []) {
+    sum += atan2Deg(x * dz - z * dx, x * dx + z * dz);
+    [x, z] = [dx, dz];
+  }
+  return sum;
+}
+
+/** The mouth as the corner on its right (1) or left side (-1) sees it. */
+function innerMouth(m: Mouth, side: 1 | -1): Mouth {
+  const lead = side > 0 ? m.inRight : m.inLeft;
+  if (!lead?.length) return m;
+  const [x, z, dx, dz, w] = lead[lead.length - 1];
+  return { x, y: m.y, z, dx, dz, half: m.half, left: side > 0 ? m.left : w, right: side > 0 ? w : m.right };
+}
+
+/** Kerb and outer edge along cross-sections, on their right (1) or left side (-1). */
+function edgeAlong(rows: Lead, half: number, side: 1 | -1): Edge {
+  const places = rows.map(([x, z, dx, dz, w]): [Flat, Flat] => {
+    const at = { x, y: 0, z, dx, dz, half, left: 0, right: 0 };
+    return [mouthPoint(at, side * half), mouthPoint(at, side * (half + w))];
+  });
+  const out: Edge = { kerb: [], outer: [] };
+  places.forEach(([k1, o1], i) => {
+    const [k0, o0] = places[Math.max(0, i - 1)];
+    const n = i ? Math.max(1, Math.ceil(Math.max(apart(k0, k1), apart(o0, o1)) / LANE - 1e-6)) : 1;
+    for (let j = 1; j <= n; j++) {
+      out.kerb.push(j === n ? k1 : [lerp(k0[0], k1[0], j / n), lerp(k0[1], k1[1], j / n)]);
+      out.outer.push(j === n ? o1 : [lerp(o0[0], o1[0], j / n), lerp(o0[1], o1[1], j / n)]);
+    }
+  });
+  return out;
+}
+
+/** The same from a mouth along its lead, without the last place, where the corner begins. */
+function leadEdge(m: Mouth, side: 1 | -1): Edge {
+  const lead = side > 0 ? m.inRight : m.inLeft;
+  if (!lead?.length) return { kerb: [], outer: [] };
+  const { kerb, outer } = edgeAlong([[m.x, m.z, m.dx, m.dz, side > 0 ? m.right : m.left], ...lead], m.half, side);
+  return { kerb: kerb.slice(0, -1), outer: outer.slice(0, -1) };
+}
+
+/** Both leads come to the same cross-section from both sides: the road just goes on between them. */
+const goesOn = (a: Mouth, b: Mouth): boolean => hypot2(a.x - b.x, a.z - b.z) < 2e-3 && a.dx * b.dx + a.dz * b.dz < -0.999 && Math.abs(a.half - b.half) < 1e-6;
+
+/** Angle from one mouth to another one that lies less than half a turn to its right. */
+const gapTo = (a: Mouth, b: Mouth): number => atan2Deg(a.dx * b.dz - a.dz * b.dx, a.dx * b.dx + a.dz * b.dz);
+
+/** The two corners of a bay: from `a` into the third road, and from there to `b`. */
+export function bayCorners(a: Mouth, b: Mouth, half: number, from: Lead[number], to: Lead[number], level: number, build: boolean): [Corner, Corner] {
+  const into: Mouth = { x: from[0], y: 0, z: from[1], dx: from[2], dz: from[3], half, left: from[4], right: from[4] };
+  const out: Mouth = { x: to[0], y: 0, z: to[1], dx: -to[2], dz: -to[3], half, left: to[4], right: to[4] };
+  return [cornerBetween(a, into, gapTo(a, into), undefined, level, build), cornerBetween(out, b, gapTo(out, b), undefined, level, build)];
+}
+
+/** The corner from mouth `i` to the next one, along their leads. `gaps` are those of the mouths. */
+export function cornerAt(mouths: readonly Mouth[], i: number, gaps: readonly number[], level = 1, build = true): Corner {
+  const k = (i + 1) % mouths.length;
+  const [m, n] = [mouths[i], mouths[k]];
+  const [a, b] = [innerMouth(m, 1), innerMouth(n, -1)];
+  const gap = gaps[i] + turnOf(n, n.inLeft) - turnOf(m, m.inRight);
+  const parts: Edge[] = [];
+  let lack: [number, number] = [0, 0];
+  if (goesOn(a, b)) parts.push({ kerb: [mouthPoint(a, a.half)], outer: [mouthPoint(a, a.half + a.right)] });
+  else if (m.bay && m.bay.length > 1) {
+    const { bay, bayHalf = m.half } = m;
+    const [p, q] = bayCorners(a, b, bayHalf, bay[0], bay[bay.length - 1], level, build);
+    const along = edgeAlong(bay, bayHalf, -1);
+    parts.push(p.edge, { kerb: along.kerb.slice(1, -1), outer: along.outer.slice(1, -1) }, q.edge);
+    lack = [Math.max(...p.lack), Math.max(...q.lack)];
+  } else {
+    const bay = bayAt(mouths.map((v, j) => (j === i ? a : j === k ? b : v)), i, gap);
+    const corner = bay && !build ? { edge: { kerb: [], outer: [] }, lack: bay.lack } : cornerBetween(a, b, gap, undefined, level, build, bay?.depth);
+    parts.push(corner.edge);
+    lack = corner.lack;
+  }
+  if (!build) return { edge: { kerb: [], outer: [] }, lack };
+  const [before, after] = [leadEdge(m, 1), leadEdge(n, -1)];
+  const all = [before, ...parts, { kerb: after.kerb.reverse(), outer: after.outer.reverse() }];
+  return { edge: { kerb: all.flatMap((e) => e.kerb), outer: all.flatMap((e) => e.outer) }, lack };
+}
+
 /** All edges of a junction, from each mouth to the next one. */
-export const edgesOf = (mouths: readonly Mouth[], gaps: readonly number[], level = 1): Edge[] =>
-  mouths.map((m, i) => cornerBetween(m, mouths[(i + 1) % mouths.length], gaps[i], undefined, level, true, bayAt(mouths, i, gaps[i])?.depth).edge);
+export const edgesOf = (mouths: readonly Mouth[], gaps: readonly number[], level = 1): Edge[] => mouths.map((_, i) => cornerAt(mouths, i, gaps, level).edge);
 
 /** Let a pavement end rounded off at the start or the end of an edge. */
 function endPavement(edge: Edge, atStart: boolean, width: number): Edge {
@@ -439,6 +538,32 @@ export class RoadLine {
   mouth(s: number, way: 1 | -1, half: number, left: number, right: number): Mouth {
     const p = this.section(s);
     return { x: p.x, y: p.y, z: p.z, dx: p.dx * way, dz: p.dz * way, half, left: way > 0 ? left : right, right: way > 0 ? right : left };
+  }
+
+  /** Distances between `from` and `to`, in this order, where the line may turn. */
+  between(from: number, to: number): number[] {
+    const { at } = this.curve;
+    const [lo, hi] = [Math.min(from, to) + 1e-3, Math.max(from, to) - 1e-3];
+    const out: number[] = [];
+    for (let turn = this.closed ? Math.floor(lo / this.total) : 0; turn * this.total < hi && (this.closed || turn === 0); turn++) {
+      let [a, b] = [0, at.length];
+      while (a < b) {
+        const mid = (a + b) >> 1;
+        if (at[mid] + turn * this.total <= lo) a = mid + 1;
+        else b = mid;
+      }
+      for (; a < at.length && at[a] + turn * this.total < hi; a++) {
+        const s = at[a] + turn * this.total;
+        if (!out.length || s - out[out.length - 1] > 1e-3) out.push(s);
+      }
+    }
+    return from > to ? out.reverse() : out;
+  }
+
+  /** A corner that is built in one piece lies between two places. */
+  turns(from: number, to: number): boolean {
+    const [lo, hi] = [Math.min(from, to), Math.max(from, to)];
+    return this.corners.some((c) => (this.closed ? [0, this.total, -this.total] : [0]).some((k) => c.to + k > lo + 0.01 && c.from + k < hi - 0.01));
   }
 
   /** The nearest place from `s` in direction `way` that does not lie in a tight corner. */

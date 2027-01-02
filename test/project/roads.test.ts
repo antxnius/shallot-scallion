@@ -378,7 +378,9 @@ test("a road that lies on another one for a part keeps its free part", () => {
   for (const third of [[[6, 14], [4, -14]], [[7, 14], [7, -10]]] as [number, number][][]) {
     const list = join(road([[-14, 0], [14, 0]]), road([[4, -14], [4, 0]]), road(third));
     const length = Math.abs(third[0][1] - third[1][1]);
-    assert.ok(lost(list[2]) > 0 && lost(list[2]) < length * 0.6, `${lost(list[2])} of ${length} m missing`);
+    // One of the two keeps its whole length, the other one goes where the first one lies.
+    const gone = [lost(list[1]), lost(list[2])];
+    assert.ok(Math.min(...gone) === 0 && Math.max(...gone) > 0 && Math.max(...gone) < length * 0.6, `${gone} of ${length} m missing`);
     assert.ok(arms(list).includes(4), "the free part joins the crossing");
     assert.ok(layers(build(list)).twice < 0.5);
   }
