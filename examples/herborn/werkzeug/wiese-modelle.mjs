@@ -1,0 +1,39 @@
+// wiese-modelle.mjs OUT : patches of meadow for the kits in welt/gruen.mjs, as a small file for merge-glb.mjs. No Blender: every tuft is one triangle or one square
+// with a picture of grass or flowers from the shared sheet (modelle/toolkit/layout.py), so that a few faces cover ten square metres.
+//   node wiese-modelle.mjs wiese.glb; node merge-glb.mjs ../../../models/local/models.glb wiese.glb NEW; then put NEW in the place of models.glb
+// Variants: 0 mown, 1 tall, 2 with flowers, 3 a short strip for the edge of a way.
+import { writeFileSync } from "node:fs";
+let state = 1; const rnd = () => ((state = (Math.imul(state, 48271) >>> 0) % 2147483647) / 2147483647), R = (a, b) => a + (b - a) * rnd();
+/** Places in the sheet: left, right, foot, top, each 0 to 1 in its cell (256 pixels wide). */
+const GRASS = 1024, BLOOM = 1280, HEADS = 1792, PLACES = { low: [GRASS, 0.03, 0.47, 0.06, 0.74], full: [GRASS, 0.02, 0.48, 0.01, 0.94], ears: [GRASS, 0.53, 0.98, 0.01, 0.94], daisy: [BLOOM, 0.02, 0.34, 0.01, 0.96], knapweed: [BLOOM, 0.34, 0.66, 0.01, 0.97], yellow: [BLOOM, 0.66, 0.98, 0.01, 0.95], daisyTop: [HEADS, 0.043, 0.227, 0.039, 0.23], yellowTop: [HEADS, 0.039, 0.223, 0.289, 0.465], yarrowTop: [HEADS, 0.773, 0.969, 0.281, 0.469] };
+const uv = ([cell, l, r, b, t], x, y) => [(cell + 256 * (l + (r - l) * x)) / 2048, (2048 - 256 * (b + (t - b) * y)) / 2048];
+function model(name, seed, size, build) {
+  state = seed; const pos = [], nor = [], tex = [], col = [], idx = [];
+  const tuft = (place, x, z, wide, high, { square = false, foot = 0.82, tip = 1, lean = 0.3 } = {}) => {
+    const a = R(0, Math.PI), c = Math.cos(a), s = Math.sin(a), l = R(-lean, lean) * high, flip = rnd() < 0.5, n = pos.length / 3, top = [x - s * l, high, z + c * l], k = R(0.86, 1), u = (v) => (flip ? 1 - v : v);
+    const P = square ? [[x - c * wide / 2, -0.01, z - s * wide / 2, 0, 0], [x + c * wide / 2, -0.01, z + s * wide / 2, 1, 0], [top[0] + c * wide / 2, high, top[2] + s * wide / 2, 1, 1], [top[0] - c * wide / 2, high, top[2] - s * wide / 2, 0, 1]] : [[x - c * wide / 2, -0.01, z - s * wide / 2, 0, 0], [x + c * wide / 2, -0.01, z + s * wide / 2, 1, 0], [...top, 0.5, 1]];
+    for (const [px, py, pz, qu, qv] of P) { pos.push(px, py, pz); const m = Math.hypot(px * 0.05, 1, pz * 0.05); nor.push((px * 0.05) / m, 1 / m, (pz * 0.05) / m); tex.push(...uv(PLACES[place], u(qu), qv)); const q = k * (qv ? tip : foot); col.push(q, q, q * 0.94, 1); }
+    idx.push(n, n + 1, n + 2); if (square) idx.push(n, n + 2, n + 3); };
+  /** The open flower, seen from above: nearly flat, a little turned to one side. */
+  const head = (place, x, y, z, wide) => { const n = pos.length / 3, a = R(0, 6.283), c = (Math.cos(a) * wide) / 2, s = (Math.sin(a) * wide) / 2, t = R(0.1, 0.45); for (const [p, q, u, v] of [[-1, -1, 0, 0], [1, -1, 1, 0], [1, 1, 1, 1], [-1, 1, 0, 1]]) { pos.push(x + p * c - q * s, y + (q * wide * t) / 2, z + p * s + q * c); nor.push(0, 1, 0); tex.push(...uv(PLACES[place], u, v)); col.push(1, 1, 1, 1); } idx.push(n, n + 2, n + 1, n, n + 3, n + 2); };
+  build(tuft, head);
+  // to the exact size that the kit names
+  let low = [1e9, 1e9, 1e9], high = [-1e9, -1e9, -1e9]; for (let i = 0; i < pos.length; i++) { low[i % 3] = Math.min(low[i % 3], pos[i]); high[i % 3] = Math.max(high[i % 3], pos[i]); }
+  const mid = (low[0] + high[0]) / 2, mz = (low[2] + high[2]) / 2, h = (high[1] - low[1]) / size[1], w = [(high[0] - low[0]) / size[0], h, (high[2] - low[2]) / size[2]], off = [mid, low[1], mz]; for (let i = 0; i < pos.length; i++) pos[i] = (pos[i] - off[i % 3]) / w[i % 3];
+  return { name, size, pos, nor, tex, col, idx }; }
+/** Places on a round patch: thick in some spots, thin towards its edge, so that no border shows where two of them meet. */
+const spread = (count, rx, rz, spots) => { const mids = Array.from({ length: spots }, () => { const a = R(0, 6.283), r = Math.sqrt(rnd()) * 0.72; return [Math.cos(a) * r, Math.sin(a) * r]; }); return Array.from({ length: count }, (_, i) => { const m = mids[i % spots], a = R(0, 6.283), r = i % 3 === 0 ? Math.sqrt(rnd()) : Math.sqrt(rnd()) * 0.55, [x, z] = i % 3 === 0 ? [Math.cos(a) * r, Math.sin(a) * r] : [m[0] + Math.cos(a) * r, m[1] + Math.sin(a) * r], far = Math.max(1, Math.hypot(x, z)); return [(x / far) * rx, (z / far) * rz]; }); };
+const SIZES = [[3.6, 0.24, 3.2], [3.4, 0.62, 3], [3.4, 0.46, 3], [1.8, 0.34, 1.2]];
+const models = [
+  model("stWiese.0", 11, SIZES[0], (t) => spread(56, 1.7, 1.5, 7).forEach(([x, z], i) => t(i % 7 ? "low" : "full", x, z, R(0.26, 0.46), R(0.1, 0.24)))),
+  model("stWiese.1", 23, SIZES[1], (t) => spread(46, 1.6, 1.4, 4).forEach(([x, z], i) => (i % 4 === 0 ? t("ears", x, z, R(0.3, 0.42), R(0.42, 0.62), { square: true, lean: 0.2 }) : i % 4 === 1 ? t("full", x, z, R(0.34, 0.5), R(0.3, 0.48), { square: true }) : t("low", x, z, R(0.3, 0.5), R(0.16, 0.34))))),
+  model("stWiese.2", 37, SIZES[2], (t, head) => spread(32, 1.6, 1.4, 5).forEach(([x, z], i) => (i % 2 === 0 ? t(["daisy", "yellow", "daisy", "knapweed"][(i / 2) % 4], x, z, R(0.28, 0.38), R(0.28, 0.46), { square: true, lean: 0.12, foot: 0.9 }) : (t(i % 4 === 1 ? "full" : "low", x, z, R(0.28, 0.46), R(0.14, 0.28)), head(["daisyTop", "yellowTop", "daisyTop", "yarrowTop"][((i - 1) / 2) % 4], x + R(-0.1, 0.1), R(0.2, 0.34), z + R(-0.1, 0.1), R(0.055, 0.085)))))),
+  model("stWiese.3", 41, SIZES[3], (t, head) => spread(18, 0.8, 0.5, 2).forEach(([x, z], i) => (i % 9 === 4 ? t("daisy", x, z, 0.24, R(0.26, 0.34), { square: true, lean: 0.1, foot: 0.8 }) || head("daisyTop", x + 0.12, 0.22, z, 0.06) : i % 3 === 0 ? t("full", x, z, R(0.26, 0.4), R(0.18, 0.32), { square: true }) : t("low", x, z, R(0.24, 0.4), R(0.1, 0.22))))),
+];
+const bin = []; let size = 0; const views = [], accessors = [], put = (a, type, n, extra = {}) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength), pad = (4 - (b.length % 4)) % 4; views.push({ buffer: 0, byteOffset: size, byteLength: b.length }); bin.push(b, Buffer.alloc(pad)); size += b.length + pad; return accessors.push({ bufferView: views.length - 1, componentType: a instanceof Uint16Array ? 5123 : 5126, count: a.length / n, type, ...extra }) - 1; };
+const meshes = models.map((m) => { const P = new Float32Array(m.pos), low = [1e9, 1e9, 1e9], high = [-1e9, -1e9, -1e9]; P.forEach((v, i) => { low[i % 3] = Math.min(low[i % 3], v); high[i % 3] = Math.max(high[i % 3], v); });
+  console.log(m.name, m.idx.length / 3, "triangles", low.map((v) => v.toFixed(2)).join(" "), high.map((v) => v.toFixed(2)).join(" "));
+  return { name: m.name, primitives: [{ attributes: { POSITION: put(P, "VEC3", 3, { min: low, max: high }), NORMAL: put(new Float32Array(m.nor), "VEC3", 3), TEXCOORD_0: put(new Float32Array(m.tex), "VEC2", 2), COLOR_0: put(Uint16Array.from(m.col, (v) => Math.round(Math.min(1, v) * 65535)), "VEC4", 4, { normalized: true }) }, indices: put(Uint16Array.from(m.idx), "SCALAR", 1), material: 0 }] }; });
+const json = { asset: { version: "2.0" }, scene: 0, scenes: [{ nodes: models.map((_, i) => i) }], nodes: models.map((m, i) => ({ mesh: i, name: m.name, extras: { size: m.size, axis: "x", nameDe: "Wiesenstück", nameEn: "Patch of meadow", group: "plant", collider: "none" } })), materials: [{ name: "sheet-cut" }], meshes, accessors, bufferViews: views, buffers: [{ byteLength: size }] };
+let text = Buffer.from(JSON.stringify(json)); text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 32)]); const body = Buffer.concat(bin), head = Buffer.alloc(20), mid = Buffer.alloc(8);
+head.write("glTF", 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(28 + text.length + body.length, 8); head.writeUInt32LE(text.length, 12); head.write("JSON", 16); mid.writeUInt32LE(body.length, 0); mid.write("BIN\0", 4, "latin1"); writeFileSync(process.argv[2], Buffer.concat([head, text, mid, body]));

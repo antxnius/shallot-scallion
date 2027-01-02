@@ -11,8 +11,8 @@ export const hedge = (name, points, high = 1.3) => line("light-hedge", name, poi
 export const bench = (at, angle) => spot("light-street-things", "Bank", at, angle, [1.9, 1, 0.8], { kind: "bench" });
 /** A bed or a field: its middle line, the width, what grows there. */
 export const bed = (name, points, wide, plant, params = {}) => line("garden-rows", name, points, { wide, plant, ...(plant === "cabbage" ? { apart: 0.75 } : plant === "flowers" ? { gap: 0.45, apart: 0.9, ridge: 0.05 } : {}), ...params }, points.length > 2 ? { smooth: true } : {});
-export const meadow = (name, points, room, params = {}, holes) => area("light-meadow", name, points, { room: Math.round(room * 1.15), lawn: "green", soft: 4, ...params }, holes), graves = (name, points, params = {}) => line("grave-stones", name, points, params);
+export const meadow = (name, points, room, params = {}, holes) => area("light-meadow", name, points, { room, lawn: "none", tall: 0.1, size: 0.75, soft: 4, ...params }, holes), graves = (name, points, params = {}) => line("grave-stones", name, points, params);
 export const yard = (name, points, bright = 1.1, soft = 0.5, lift = 0.03) => area("ground-surface", name, points, { kind: "gravel", lift, bright, ...(soft ? { soft } : {}) });
 /** A lawn inside the paving, with a stone edge. */
-export const lawn = (name, points) => area("light-meadow", name, points, { kerb: true, lawn: "green", soft: 4, room: 4, size: 0.7, flowers: 0.15, falloff: 0.5 });
+export const lawn = (name, points) => area("light-meadow", name, points, { kerb: true, lawn: "green", soft: 4, room: 4, size: 0.45, tall: 0, flowers: 0.25, falloff: 0.5 });
 export const house = (name, at, angle, size, params) => spot("distant-house", name, at, angle, size, { bay: 1.3, trim: "white", wood: "brown", covering: "slate", ...params });
