@@ -12,7 +12,9 @@ und Flächen haben wenige Punkte, damit man sie im Programm von Hand ändern kan
   `editor/public/hb/stadt.scallion` und nennt die Zahlen neben den Grenzen. Ansehen mit
   `npm run dev` und `?file=/hb/stadt.scallion`.
   - `stadt.mjs` fügt alles zusammen: `markt.mjs`, `rathaus.mjs`, `schule.mjs`, `kirche.mjs`,
-    `schloss.mjs`, `mauer.mjs` (Mauer, Tore, Pflaster) und `umland.mjs`.
+    `schloss.mjs`, `mauer.mjs` (Mauer, Tore, Pflaster), `gaerten.mjs` (Gärten und Höfe hinter
+    den Häusern) und `umland.mjs`. `gruen.mjs` hat die Bausätze für Wald, Beete, Wiesen und
+    Gräber, `anlegen.mjs` kurze Helfer zum Hinstellen.
   - `strassen-linien.json`: alle Straßen und Wege als Mittellinie mit Breite. Gezeigt werden
     sie vorerst mit dem Bausatz `park-path`, innerhalb der Mauer ist das Pflaster die Straße.
   - Prüfen: `collide.mjs stadt 0.08`, `overlap.mjs stadt 0.005`,
