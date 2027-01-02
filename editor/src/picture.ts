@@ -102,12 +102,13 @@ export class Picture {
     this.sky.scale.setScalar(1200);
     this.sky.renderOrder = -2;
     this.sky.frustumCulled = false;
-    // The haze over the ground goes on into the foot of the sky, so that the land does not end in a hard line.
+    // The haze over the ground goes on into the foot of the sky, so that the land does not end in a hard line. It
+    // thins out slowly at first: a sharp beginning is a line across the sky, seen from high up.
     const { uniforms, fragmentShader } = this.sky.material;
     Object.assign(uniforms, { foot: { value: new THREE.Color() }, footOn: { value: 1 } });
     this.sky.material.fragmentShader = fragmentShader
       .replace("void main()", "uniform vec3 foot; uniform float footOn;\nvoid main()")
-      .replace("gl_FragColor = vec4( texColor, 1.0 );", `texColor = exp( mix( log( max( texColor, 1e-4 ) ), log( ${FOOT("foot")} ), footOn * exp( -max( direction.y, 0.0 ) * 14.0 ) ) ); gl_FragColor = vec4( texColor, 1.0 );`);
+      .replace("gl_FragColor = vec4( texColor, 1.0 );", `texColor = exp( mix( log( max( texColor, 1e-4 ) ), log( ${FOOT("foot")} ), footOn * exp( -pow( max( direction.y, 0.0 ) * 9.0, 2.0 ) ) ) ); gl_FragColor = vec4( texColor, 1.0 );`);
     this.lens.position.z = 0.5;
   }
 

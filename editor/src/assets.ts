@@ -204,7 +204,8 @@ const within = (chunk: string): string => chunk.replace(/varying vec/g, "centroi
 /**
  * Very smooth places of the shared picture are glass: they mirror the place around them. The
  * mirrored picture hangs on the walls of a box as large as a market square, so that every pane
- * shows its own part of it. A pane to look through is all glass.
+ * shows its own part of it. A pane to look through is all glass. Plain glass is dark
+ * and flat: in it the sharp picture of trees would look like dirt, so it shows a soft one.
  */
 function mirroring(m: THREE.MeshStandardMaterial, pane = false): void {
   m.onBeforeCompile = (shader) => {
@@ -214,19 +215,25 @@ function mirroring(m: THREE.MeshStandardMaterial, pane = false): void {
       const key = `${at}Shader` as const;
       for (const chunk of ["uv", "color", "normal"] as const) shader[key] = shader[key].replace(`#include <${chunk}_pars_${at}>`, within(THREE.ShaderChunk[`${chunk}_pars_${at}`]));
     }
+    // Inside the face, but how fast the picture runs is not measured there: at the seam of two triangles the
+    // places jump, and a dotted line would cross every pane. A second, plain value gives the size.
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vPlainUv;").replace("#include <uv_vertex>", "#include <uv_vertex>\nvPlainUv = uv;");
+    for (const [chunk, map, at] of [["map_fragment", "map", "vMapUv"], ["roughnessmap_fragment", "roughnessMap", "vRoughnessMapUv"], ["metalnessmap_fragment", "metalnessMap", "vMetalnessMapUv"], ["normal_fragment_maps", "normalMap", "vNormalMapUv"]] as const)
+      shader.fragmentShader = shader.fragmentShader.replace(`#include <${chunk}>`, THREE.ShaderChunk[chunk].replaceAll(`texture2D( ${map}, ${at} )`, `textureGrad( ${map}, ${at}, dFdx( vPlainUv ), dFdy( vPlainUv ) )`));
+    shader.fragmentShader = shader.fragmentShader.replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replaceAll("vNormalMapUv", "vPlainUv"));
     shader.fragmentShader = shader.fragmentShader
       .replace(
         "#include <common>",
         `#include <common>
-        uniform samplerCube mirror; uniform vec3 mirrorFrom;
-        vec3 mirrored(vec3 toEye, vec3 n, float away) {
+        varying vec2 vPlainUv; uniform samplerCube mirror; uniform vec3 mirrorFrom;
+        vec3 mirrored(vec3 toEye, vec3 n, float away, float calm) {
           vec3 from = (inverse(viewMatrix) * vec4(-vViewPosition, 1.0)).xyz - mirrorFrom;
           vec3 d = inverseTransformDirection(reflect(-toEye, n), viewMatrix);
           vec3 room = vec3(19.0, 70.0, 19.0);
           vec3 far = (sign(d) * max(room, abs(from) + 4.0) - from) / (d + sign(d) * 1e-5);
           if (d.y < 0.0) far.y = (-mirrorFrom.y - from.y) / (d.y - 1e-5);
           // The size of the picture is chosen here: inside a branch the graphics card guesses it wrong, and far windows sparkle.
-          vec3 c = textureLod(mirror, from + d * max(0.1, min(far.x, min(far.y, far.z))), clamp(log2(max(away, 1.0) / 18.0), 0.0, 6.0)).rgb;
+          vec3 c = textureLod(mirror, from + d * max(0.1, min(far.x, min(far.y, far.z))), clamp(log2(max(away, 1.0) / 18.0), calm, 6.0)).rgb;
           return min(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.7), vec3(1.5));
         }`,
       )
@@ -235,7 +242,7 @@ function mirroring(m: THREE.MeshStandardMaterial, pane = false): void {
         `${pane ? "{" : "if (roughnessFactor < 0.16) {"}
           vec3 toEye = normalize(vViewPosition); float away = length(vViewPosition);
           float part = mix(0.10, 1.0, pow(1.0 - clamp(abs(dot(normal, toEye)), 0.0, 1.0), 4.6));
-          ${pane ? "outgoingLight = mirrored(toEye, normal, away); diffuseColor.a = min(1.0, part * 1.25);" : "part *= mix(1.0, 0.45, smoothstep(70.0, 260.0, away)); outgoingLight = min(outgoingLight, vec3(mix(3.0, 0.8, smoothstep(30.0, 140.0, away)))) * (1.0 - part) + mirrored(toEye, normal, away) * part;"}
+          ${pane ? "outgoingLight = mirrored(toEye, normal, away, 0.0); diffuseColor.a = min(1.0, part * 1.25);" : "part *= mix(1.0, 0.45, smoothstep(70.0, 260.0, away)); outgoingLight = min(outgoingLight, vec3(mix(3.0, 0.8, smoothstep(30.0, 140.0, away)))) * (1.0 - part) + mirrored(toEye, normal, away, 3.0) * part;"}
         }
         #include <opaque_fragment>`,
       );
