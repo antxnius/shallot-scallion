@@ -639,3 +639,42 @@ test("the centre line goes on where two equal roads meet in a slight bend", () =
     assert.ok(dots.length > 0 && gap < 7, `${bend} degrees: ${gap.toFixed(1)} m without a line`);
   }
 });
+
+test("a crossing with one arm left out does not cost the road its next junction", () => {
+  for (const [a, b] of [
+    [[[241, 79], [281, 94], [283, 125]], [[250, 83], [277, 102], [315, 134]]],
+    [[[-22, 188], [-43, 143], [-77, 130]], [[-69, 133], [-33, 158], [-29, 204]]],
+  ] as [number, number][][][]) {
+    const list = join(soft(a), soft(b));
+    assert.deepEqual(arms(list), [3, 3]);
+    assert.ok(layers(build(list)).twice <= 2);
+  }
+  // Behind such a crossing the road does not begin again in the middle of a sharp corner.
+  const list = join(
+    road([[3.4, 56.33], [66.21, 64.04], [33.71, 7.37], [87.94, 44.06]], { width: 4.48, pavement: "both", pavementWidth: 0.83 }, [6.58, 2.38, 10.75, 4.84]),
+    road([[80.31, 79.7], [28.04, 81.76], [85.97, 14.96], [39.48, 32.72]], { width: 8.39, pavementWidth: 2.23 }, [10.72, 2.78, 0, 3.38]),
+  );
+  const { covered, twice } = layers(build(list));
+  assert.ok(covered > 1000 && twice < 50, `${twice} of ${covered}`);
+});
+
+test("long roads that lie beside each other cannot stall a program", () => {
+  const points = (i: number): [number, number][] => Array.from({ length: 250 }, (_, k) => [(k % 2) * 1900, Math.round((k * 0.1 + i) * 100) / 100]);
+  const started = performance.now();
+  join(...Array.from({ length: 50 }, (_, i) => road(points(i))));
+  assert.ok(performance.now() - started < 6000);
+});
+
+test("of a flat closed road a piece stays that does not lie on itself", () => {
+  for (const [points, width] of [
+    [[[12, 2], [-3, 3], [-15, -1], [11, -2]], 7],
+    [[[17, 2], [-12, 2], [-15, -5], [5, -3]], 7],
+    [[[24, 5], [-22, 4], [-6, -3]], 7],
+    [[[26, 0], [-17, 3], [-1, -4]], 5.5],
+    [[[11, 7], [-11, 3], [-8, -5]], 5.5],
+  ] as [[number, number][], number][]) {
+    const { covered, twice } = layers(build(join(road(points, { width, grass: 0 }, points.map(() => 12), { closed: true }))));
+    assert.ok(covered > 20 * 16, `${points}: ${covered / 16} m²`);
+    assert.ok(twice <= 8, `${points}: ${twice / 16} m² twice`);
+  }
+});

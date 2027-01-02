@@ -116,7 +116,8 @@ A road is a line with `bends` and a kit with a `road` node. Roads join each othe
   one arm lies on another road, the other three are built.
 - Where carriageways would lie on each other the weaker road is left out (`road-tight`): the narrower one, then the one
   that could not be joined, then the later one; of one road its later part. Pieces under 10 m that hang on nothing go too,
-  but a road never disappears as long as 3 m of it have room. A closed one may become an open one that way.
+  but a road never disappears as long as 3 m of it have room. A closed one may become an open one that way,
+  the longest piece that does not lie on itself.
 - A turning place without room becomes a round end (`road-turn`), also where it would lie on its own road.
 - Shapes with `bends`, `joins`, `stretch` or `room` use format 2 of the share code, all others still format 1.
 - Work is counted and limited like everywhere else. Every group of roads that touch gets its own share, small groups
