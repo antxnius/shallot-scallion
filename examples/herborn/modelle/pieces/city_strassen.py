@@ -82,7 +82,8 @@ def crown(m, rng, mid, rx, rz, count, size, pictures, low=-.80, lumps=.14, shape
             rise = unit(out.cross(flat) * (1 if out.cross(flat).z > 0 else -1))
             grow = unit(rise * (math.cos(turn) - hang) + flat * math.sin(turn) + out * rng.uniform(.15, .55))
             face = unit(out + scatter_dir(rng) * .62 + UP * .25)
-            if i % 3 == 0:                          # every third twig grows straight out: depth instead of a shell
+            if i % 7 == 0:                          # a few short twigs grow straight out: more of them look like spikes
+                s *= .7
                 grow = unit(out + UP * rng.uniform(.0, .5) + scatter_dir(rng) * .35)
                 face = unit(rise * .8 + scatter_dir(rng) * .7 + out * .25)
             roll, pic = rng.random(), pictures[-1][1]
@@ -132,7 +133,7 @@ def street_tree(m, v):
         tube(m, [(r * 1.55, 0, 0, 0), (r * 1.08, .32, 0, 0), (r * .8, clear, .04, .02), (r * .25, clear + rz * 1.1, 0, 0)], 6, "bark", lambda i, j: (.74, .76, .68) if i else (.50, .55, .45), 60)
     limbs(m, rng, clear * .86, mid, rx, rz, (3, 3, 2, 0, 3, 3)[v], r * .42)
     tint = ((.96, 1, .90), (.98, 1, .86), (1, 1, .86), (.84, .92, .84), (1.0, 1, .82), (.80, .92, .76))[v]
-    heart(m, mid + V((0, 0, rz * .08)), rx * (.34 if v == 3 else .46), rz * (.44 if v == 3 else .52), tuple(a * b for a, b in zip((.25, .34, .11), tint)), 6)
+    heart(m, mid + V((0, 0, rz * .08)), rx * (.28 if v == 3 else .36), rz * (.38 if v == 3 else .42), tuple(a * b for a, b in zip((.15, .22, .07), tint)), 6)
     shape = (lambda h: 1.0 - .18 * max(0, h), lambda h: 1.0 - .10 * max(0, h), lambda h: 1.0 - .25 * max(0, h), lambda h: 1.0 - .32 * max(0, h) + .0 * h, lambda h: 1.0, lambda h: 1.0 - .08 * max(0, h))[v]
     pics = (((.75, LIME), (.25, OVAL)), ((.6, HAZEL), (.4, LIME)), ((.3, OVAL), (.7, LIME)), ((.6, LIME), (.4, BIRCH)), ((.5, OVAL), (.5, HAZEL)), ((.7, HAZEL), (.3, LIME)))[v]
     crown(m, rng, mid, rx, rz, (98, 98, 70, 96, 92, 100)[v], (1.95, 2.15, 1.16, 1.75, 1.72, 2.8)[v], pics, shape=shape, tint=tint, lumps=(.15, .20, .14, .08, .20, .18)[v], low=-.78)
@@ -151,7 +152,7 @@ def street_fir(m, v):
     with m.part("trunk"):
         tube(m, [(.24, 0, 0, 0), (.17, .5, 0, 0), (.13, 1.6, 0, 0)], 5, "bark", (.62, .60, .55), 60)
     w = m.window("lichen", 40, .3)
-    body = [[V((math.cos((i + .5 * (k % 2)) / 7 * TAU) * r, math.sin((i + .5 * (k % 2)) / 7 * TAU) * r, z)) for i in range(7)] for k, (r, z) in enumerate([(W * .30, 1.1), (W * .17, H * .5), (.05, H * .93)])]
+    body = [[V((math.cos((i + .5 * (k % 2)) / 7 * TAU) * r, math.sin((i + .5 * (k % 2)) / 7 * TAU) * r, z)) for i in range(7)] for k, (r, z) in enumerate([(W * .24, 1.3), (W * .115, H * .5), (.03, H * .86)])]
     with m.part("body"):
         for k, (a, b) in enumerate(zip(body, body[1:])):
             for i in range(7):
@@ -159,25 +160,26 @@ def street_fir(m, v):
                 for tri in ((a[i], a[j], b[i]), (a[j], b[j], b[i])) if k % 2 == 0 else ((a[i], a[j], b[j]), (a[i], b[j], b[i])):
                     m.face(list(tri), [w.uv(0, 0), w.uv(.5, 0), w.uv(.25, .25)], tuple(c * (.7 + .3 * k) for c in (.13, .21, .12)), 0, [unit(V((p.x, p.y, .6))) for p in tri])
     with m.part("leaves"):
-        rows = 11
+        rows = 12
         for k in range(rows):
             t = k / (rows - 1)
-            z, reach, n = 1.5 + (H - 2.9) * t, W / 2 * (1 - t) ** .9 + .30, max(4, round(10 - 6 * t))
+            z, reach, n = 1.9 + (H - 2.5) * t, W / 2 * (1 - t) ** .85 + .42, max(5, round(9 - 4 * t))
             for i in range(n):
                 a = (i + .5 * (k % 2) + rng.uniform(-.22, .22)) / n * TAU
                 out = V((math.cos(a), math.sin(a), 0))
-                grow = unit(out + UP * (-.42 + .30 * t) + scatter_dir(rng) * .10)
-                s = 1.15 * reach * rng.uniform(.86, 1.12)
-                leafy(m, V((0, 0, z + rng.uniform(-.2, .2))) + out * reach * .06, grow, unit(UP * .9 + out * .7), s, BOUGH, tuple(c * (.62 + .32 * t + .12 * rng.random()) for c in (.80, .96, .84)), lambda q, o=out: unit(o + UP * .8), flip=i % 2 == 0, width=2.3)
+                # The boughs hang like the tiles of a roof: seen from the side they cover the body to the tip.
+                grow = unit(out + UP * (-.72 - .34 * t) + scatter_dir(rng) * .10)
+                s = 1.28 * reach * rng.uniform(.88, 1.12)
+                leafy(m, V((0, 0, z + .25 + rng.uniform(-.15, .15))) + out * reach * .04, grow, unit(UP * .75 + out), s, BOUGH, tuple(c * (.60 + .30 * t + .14 * rng.random()) for c in (.80, .96, .84)), lambda q, o=out: unit(o + UP * .8), flip=i % 2 == 0, width=2.3 if t < .7 else 1.7)
         for d in (V((1, 0, 0)), V((0, 1, 0))):
-            leafy(m, V((0, 0, H - 1.7)), UP, d, 1.7, BOUGH, (.8, .95, .85), lambda q: UP, width=1.3)
+            leafy(m, V((0, 0, H - 1.15)), UP, d, 1.15, BOUGH, (.8, .95, .85), lambda q: UP, width=.8)
     into(m, FIRS[0])
 
 
 FOREST = [[9.0, 13.5, 9.0], [7.6, 16.0, 7.6], [8.4, 10.0, 8.4], [5.6, 7.0, 5.6]]
 
 
-@model("stWaldbaum", "Waldbaum, sehr leicht", "Forest tree, very light", "plant", FOREST, axis="y", variants=4, collider="none", material="sheet-cut", tris=(70, 140))
+@model("stWaldbaum", "Waldbaum, sehr leicht", "Forest tree, very light", "plant", FOREST, axis="y", variants=4, collider="none", material="sheet-cut", tris=(70, 150))
 def forest_tree(m, v):
     """For woods with thousands of trees: a trunk and a full crown of large sprays. 0 broad, 1 tall, 2 low crown that closes the view, 3 undergrowth."""
     rng = random.Random(700 + v)
@@ -190,10 +192,42 @@ def forest_tree(m, v):
     with m.part("trunk"):
         tube(m, [(r * 1.4, 0, 0, 0), (r * .85, clear * .5 + .3, .05, 0), (r * .5, clear + rz * .8, 0, 0)], 5, "bark", (.66, .66, .58), 60)
     tint = ((.94, 1, .80), (.86, .97, .80), (1, 1, .82), (.92, 1, .76))[v]
-    heart(m, mid + V((0, 0, rz * .04)), rx * .58, rz * .62, tuple(a * b for a, b in zip((.27, .36, .12), tint)), 5)
+    heart(m, mid + V((0, 0, rz * .02)), rx * .40, rz * .46, tuple(a * b for a, b in zip((.16, .23, .07), tint)), 5)
     pics = (((.6, LIME), (.4, HAZEL)), ((.5, OVAL), (.5, LIME)), ((.6, HAZEL), (.4, OVAL)), ((.6, HAZEL), (.4, BIRCH)))[v]
-    crown(m, rng, mid, rx, rz, (38, 38, 36, 28)[v], (4.2, 4.0, 3.9, 2.7)[v], pics, shape=lambda h: 1.0 - .14 * max(0, h), tint=tint, lumps=.16, low=-.86, dark=.56)
+    crown(m, rng, mid, rx, rz, (42, 42, 40, 32)[v], (4.2, 4.0, 3.9, 2.7)[v], pics, shape=lambda h: 1.0 - .14 * max(0, h), tint=tint, lumps=.16, low=-.86, dark=.56)
     into(m, FOREST[v])
+
+
+@model("stWipfel", "Baumkronen, fern", "Tree crowns, far away", "plant", [[21.0, 12.0, 21.0]] * 2, axis="y", variants=2, collider="none", material="sheet-cut", tris=(70, 130))
+def far_crowns(m, v):
+    """Four crowns grown together, for the far part of a wood: turned at will they make a closed roof without rows. 1 with a fir."""
+    rng = random.Random(930 + v)
+    m.ground, m.reach, m.shade = False, .9, 0
+    for i, (x, y) in enumerate(((-5.2, -4.6), (5.4, -5.0), (-4.6, 5.4), (5.0, 4.8))):
+        h = 12 * (1 if i == 1 else rng.uniform(.80, .94))
+        if v == 1 and i == 1:
+            with m.part("fir"):
+                for k in range(4):
+                    for j in range(3):
+                        a, t = (j + .5 * (k % 2)) / 3 * TAU, k / 3
+                        out = V((math.cos(a), math.sin(a), 0))
+                        leafy(m, V((x, y, 4.2 + (h - 4.4) * t)), unit(out + UP * -.9), unit(UP * .7 + out), 4.6 - 2.6 * t, BOUGH, tuple(c * (.50 + .30 * t) for c in (.70, .88, .76)), lambda q, o=out: unit(o + UP * .8), flip=j == 1, width=2.3)
+            continue
+        rx, rz = rng.uniform(4.9, 5.6), h * .40
+        mid = V((x, y, h - rz))
+        tint = ((.92, 1, .78), (.98, 1, .80), (.84, .97, .78), (.95, 1, .72))[(i + v) % 4]
+        w = m.window("lichen", 40, .3)          # the dark inside, six faces
+        belt = [mid + V((math.cos(q / 3 * TAU) * rx * .55, math.sin(q / 3 * TAU) * rx * .55, 0)) for q in range(3)]
+        with m.part(f"heart.{i}"):
+            for q in range(3):
+                one, two = belt[q], belt[(q + 1) % 3]
+                for tri in ((one, two, mid + V((0, 0, rz * .55))), (two, one, mid - V((0, 0, rz * .6)))):
+                    m.face(list(tri), [w.uv(0, 0), w.uv(.5, 0), w.uv(.25, .25)], (.10, .15, .045), 0, [unit((p - mid) + V((0, 0, rz * .2))) for p in tri])
+        crown(m, rng, mid, rx, rz, 11, 4.9, ((.6, LIME), (.4, HAZEL)), shape=lambda h: 1.0 - .12 * max(0, h), tint=tint, lumps=.10, low=-.25, dark=.50)
+    low = m.bounds()[0][2]
+    for f in m.faces:
+        f.points = [p - V((0, 0, low)) for p in f.points]
+    into(m, (21.0, 12.0, 21.0))
 
 
 @model("stKorn", "Korn, dicht", "Grain, dense", "plant", [1.3, .95, 1.1], axis="x", variants=1, collider="none", material="sheet-cut", tris=(16, 48))
@@ -239,7 +273,7 @@ def street_bush(m, v):
     m.reach, m.shade = .5, .2
     W, H, _ = SHRUBS[v]
     mid = V((0, 0, H * .46))
-    heart(m, mid, W * .27, H * .36, (.34, .44, .15), 6, -.9)
+    heart(m, mid, W * .22, H * .30, (.18, .26, .08), 6, -.9)
     crown(m, rng, mid, W / 2, H * .54, (58, 66, 42)[v], (.74, 1.06, .56)[v], (((.6, LIME), (.4, OVAL)), ((.7, HAZEL), (.3, BIRCH)), ((1, OVAL),))[v], low=-.9, lumps=.2, tint=((.94, 1, .84), (.98, 1, .80), (.90, 1, .88))[v], dark=.42)
     into(m, SHRUBS[v])
 

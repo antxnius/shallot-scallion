@@ -107,10 +107,23 @@ save("tiles",(np.array([144,84,64])+H)*t[...,None])
 # plaster: nearly white, the kit gives the colour
 p=1+.030*fbm(5,51,4)+.035*fbm(96,55,3)-.05*np.clip(fbm((3,24),57,3)-.15,0,1); save("plaster",np.array([238,236,231])*p[...,None])
 p=1+.10*fbm(128,61,3)+.06*fbm(6,62,4); sp=(rng(63).random((N,N))>.985); save("asphalt",np.array([92,93,95])*(p+blur(sp.astype(float),.7)*.9)[...,None])
-p=1+.16*fbm(64,71,4)+.10*fbm(8,72,4); save("gravel",np.array([160,150,132])*p[...,None])
+# gravel: small rounded stones in fine sand. cells: stones across; every one has its own tone and a lit upper edge
+def pebbles(cells,seed,fill,strong):
+    r=rng(seed); g=r.uniform(.12,.88,(cells,cells,2)); tone=r.normal(1,strong,(cells,cells)); warm=r.normal(0,1,(cells,cells)); big=r.uniform(.45,1,(cells,cells))*(r.random((cells,cells))<fill)
+    Y,X=np.mgrid[0:N,0:N]*cells/N; best=np.full((N,N),9.); T=np.ones((N,N)); W=np.zeros((N,N)); D=np.zeros((N,N))
+    for j in (-1,0,1):
+        for i in (-1,0,1):
+            cy=Y.astype(int)+j; cx=X.astype(int)+i; q=(cy%cells,cx%cells); dy=Y-cy-g[q][...,0]; dx=X-cx-g[q][...,1]; d=np.hypot(dx,dy*1.15)/np.maximum(big[q]*.62,1e-3); m=d<best
+            best=np.where(m,d,best); T=np.where(m,tone[q],T); W=np.where(m,warm[q],W); D=np.where(m,(-dx-dy)*1.1,D)
+    inside=np.clip((1-best)*4,0,1); return inside,T*(1+.34*D*np.clip(1.2-best*.3,0,1)),W,np.clip(1-abs(best-1.06)*5,0,1)
+sand=(1+.13*fbm(64,71,4)+.12*fbm(7,72,4)+.10*fbm(256,73,2))[...,None]*np.array([150,139,120])
+for cells,seed,fill,strong in ((150,74,.75,.10),(96,75,.42,.13),(58,76,.16,.14)):
+    i,t,w,edge=pebbles(cells,seed,fill,strong); sand=sand*(1-.34*edge[...,None]*(1-i[...,None])); sand=sand*(1-i[...,None])+i[...,None]*(np.array([163,153,137])+w[...,None]*np.array([5,0,-6]))*t[...,None]
+save("gravel",sand)
 a=fbm(128,81,3); b=fbm(10,82,5); blades=fbm((40,200),83,3)+fbm((200,40),84,3); g=np.array([92,108,52])[None,None]*(1+.20*a+.16*b+.22*blades)[...,None]; dry=np.clip(fbm(14,85,4)-.1,0,1)[...,None]; save("lawn",g*(1-dry*.5)+np.array([134,126,72])*dry*.5)
 w=fbm((36,9),91,4); w2=fbm((60,16),92,3); s=np.clip(w*w2*2.2,0,1); save("river",np.array([70,84,70])[None,None]*(1+.22*w)[...,None]+np.array([120,138,150])*(s**1.5)[...,None]*.55)
-p=1+.12*fbm(64,95,4)+.10*fbm(7,96,4); save("earth",np.array([112,92,68])*p[...,None])
+# earth: crumbs of two sizes, darker in the gaps
+p=1+.16*fbm(48,95,4)+.10*fbm(7,96,4)+.12*fbm(170,97,2); i,t,w,edge=pebbles(150,98,.5,.06); p=p*(1-.18*edge*(1-i))*(1-i+i*t); save("earth",np.array([108,88,65])*p[...,None])
 # Upright bands run their picture across instead of up: the same pictures turned for them.
 for n in ("slateWall","slate","tiles","brick","brickYellow","rubble","ashlar"):
     if (not only or n in only): Image.open(f"{out}/{n}.jpg").rotate(90).save(f"{out}/{n}Side.jpg",quality=90)
