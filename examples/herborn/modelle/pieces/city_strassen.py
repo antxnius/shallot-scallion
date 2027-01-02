@@ -216,11 +216,12 @@ def forest_tree(m, v):
         tube(m, [(r * 1.4, 0, 0, 0), (r * .85, clear * .5 + .3, .05, 0), (r * .5, clear + rz * .8, 0, 0)], 5, "bark", (.66, .66, .58), 60)
     tint = ((.94, 1, .80), (.86, .97, .80), (1, 1, .82), (.92, 1, .76))[v]
     pics = (((.6, LIME), (.4, HAZEL)), ((.5, OVAL), (.5, LIME)), ((.6, HAZEL), (.4, OVAL)), ((.6, HAZEL), (.4, BIRCH)))[v]
-    crown(m, rng, mid, rx, rz, (78, 76, 72, 40)[v], (2.8, 2.7, 2.6, 2.2)[v], pics, shape=lambda h: 1.0 - .14 * max(0, h), tint=tint, lumps=.16, low=-.86, dark=.56, loose=0, lit=True)
+    crown(m, rng, mid, rx, rz, (62, 60, 58, 40)[v], (2.8, 2.7, 2.6, 2.2)[v], pics, shape=lambda h: 1.0 - .14 * max(0, h), tint=tint, lumps=.16, low=-.86, dark=.56, loose=0, lit=True)
     if v == 3:          # one stands right beside it: leaves inside, no smooth body
         crown(m, rng, mid, rx * .5, rz * .55, 16, 1.9, pics, tint=tuple(.7 * c for c in tint), lumps=.1, low=-.9, dark=.42, loose=0, lit=True)
-    else:               # the tall crown has to be filled up to its top, or it looks hollow against the sky
-        heart(m, mid + V((0, 0, rz * .06)), rx * (.50 if v == 1 else .38), rz * (.66 if v == 1 else .46), tuple(a * b for a, b in zip((.25, .36, .115), tint)), 5, -.95)
+    else:               # leaves inside too, up to the top, or the crown looks hollow against the sky
+        crown(m, rng, mid + V((0, 0, rz * .16)), rx * .66, rz * .70, 16 if v < 2 else 14, 2.7, pics, tint=tuple(.8 * c for c in tint), lumps=.05, low=-.2, dark=.5, loose=0, lit=True)
+        heart(m, mid + V((0, 0, rz * .06)), rx * .50, rz * (.66 if v == 1 else .60), tuple(a * b for a, b in zip((.25, .36, .115), tint)), 5, -.95)
     into(m, FOREST[v])
 
 
