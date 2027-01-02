@@ -81,7 +81,8 @@ def pointed(m, v):
             for i in range(9):
                 ribbon(m, [(-a, .47 * (i + 1)), (a, .47 * (i + 1))], .045 if i != 8 else .09, y, t)
             half = head(a * .72, s, True, 3)
-            ribbon(m, [(.33 - (a * .72 - x) * 1.35, z) for x, z in half[1:]], .05, y, t)
+            for k in (-1, 1):
+                ribbon(m, [(k * (.33 - (a * .72 - x) * 1.35), z) for x, z in half[1:]], .05, y, t)
 
 
 @model("kwRound", "Rundbogenfenster", "Round headed window", "town", [[1.2, 1.75, .12]] * 2, variants=2, tris=(50, 300))

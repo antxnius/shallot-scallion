@@ -16,7 +16,7 @@ const through = (node, more = {}) => ({ type: "along", on: "right", spacing: 100
 const strip = (material, color, profile, more = {}) => ({ type: "strip", on: "base", material, color, uv: UV[material], step: 1000, smooth: false, profile, ...more });
 const around = (material, color, profile, more = {}) => ({ type: "along", on: "outline", spacing: 1000, ...more, between: strip(material, color, profile) });
 /** A flat piece of any outline [[z, y] ...] that looks along +X, `thick` deep behind x = 0. Name the points clockwise. */
-const poly = (material, color, points, { thick = 0.06, uv, ...more } = {}) => ({ type: "group", ...more, children: [box(thick, strip(material, color, points.map((p) => p.map((v) => (typeof v === "string" ? v.replace(/\bindex\b/g, "ri") : v))), { caps: true, ...(uv ? { uv } : {}) }), { offset: [typeof thick === "number" ? -thick / 2 : `-(${thick}) / 2`, 0, 0] })] });
+export const poly = (material, color, points, { thick = 0.06, uv, ...more } = {}) => ({ type: "group", ...more, children: [box(thick, strip(material, color, points.map((p) => p.map((v) => (typeof v === "string" ? v.replace(/\bindex\b/g, "ri") : v))), { caps: true, ...(uv ? { uv } : {}) }), { offset: [typeof thick === "number" ? -thick / 2 : `-(${thick}) / 2`, 0, 0] })] });
 const rect = (w, y0, y1) => [[`-(${w}) / 2`, y0], [`-(${w}) / 2`, y1], [`(${w}) / 2`, y1], [`(${w}) / 2`, y0]];
 /** Ring of `n` flat sides; +X of each points outwards. */
 const ring = (n, node, more = {}) => ({ type: "repeat", count: n, ring: 0, ...more, node: { type: "group", vars: { ri: "index" }, children: [node] } });
@@ -58,7 +58,7 @@ export const tower = {
       // round or eight-sided: the picture of the stones goes on from side to side
       { type: "group", when: "!sq", children: [
         ring("n", poly("castleStone", M(), [["index * f", -0.02], ["index * f", "hs + (top > 0) * 0.3"], ["(index + 1) * f", "hs + (top > 0) * 0.3"], ["(index + 1) * f", -0.02]], { offset: ["a", 0, "-(index + 0.5) * f"], uv: ["ue", 3.2] })),
-        ring("n", poly("castleStone", M(0.8), [["index * f", 0], ["index * f", 0.45], ["(index + 1) * f + 0.02", 0.45], ["(index + 1) * f + 0.02", 0]], { offset: ["a + 0.07", 0, "-(index + 0.5) * f - 0.01"], uv: ["ue", 3.2], thick: 0.1 })),
+        ring("n", poly("castleStone", M(0.8), [["-ft", -0.02], ["-ft", 0.5], ["ft", 0.5], ["ft", -0.02]], { offset: ["a + 0.12", 0, 0], uv: [3.2, 3.2], thick: 0.2, vars: { ft: "(a + 0.12) * tan(180 / n)" } })),
         // slits, one above the other, turned a little from row to row
         { type: "repeat", when: "slits > 0", count: "slits", center: false, step: [0, "(hs - 3) / max(1, slits)", 0], node: { type: "group", vars: { up: "index" }, children: [ring(4, { type: "group", children: [poly("plaster", DARKHOLE, rect(0.2, 0, 0.95), { offset: ["a + 0.025", 2.6, 0] }), poly("ashlar", S(0.5), rect(0.42, -0.14, 1.12), { offset: ["a + 0.015", 2.6, 0] })] }, { rotate: [0, "up * 45", 0] })] } },
         // top storey of stone: small round arches or corbels carry it
@@ -106,10 +106,10 @@ export const tower = {
 
 // ---- wall -----------------------------------------------------------------------------------------
 export const wall = {
-  id: "rubble-wall", version: "0.1.0", name: { en: "Town wall", de: "Stadtmauer" }, shape: "line", tags: ["town", "wall"],
+  id: "rubble-wall", version: "0.2.0", name: { en: "Town wall", de: "Stadtmauer" }, shape: "line", tags: ["town", "wall"],
   description: { en: "Wall of rubble, from a low garden wall to a town wall. Gates get a round arch; the drawn heights count.", de: "Mauer aus Bruchstein, von der niedrigen Brüstung bis zur Stadtmauer. Tore bekommen einen Rundbogen; es gilt die gezeichnete Höhe." },
-  params: { height: num(0.4, 9, 0.1, 4, "Höhe", "Height", "m"), thick: num(0.25, 3, 0.05, 1, "Dicke", "Thickness", "m"), stone: stone("grey"), coping: pick("slabs", "Mauerkrone", "Top", [["rough", "Roh", "Rough"], ["slabs", "Platten", "Slabs"], ["slate", "Schieferdach", "Slate roof"], ["walk", "Wehrgang mit Brüstung", "Wall walk with parapet"]]), ragged: num(0, 2, 0.1, 0, "Abgebrochen", "Broken off", "m"), spring: num(0.3, 4, 0.1, 1.6, "Torbogen beginnt bei", "Arch begins at", "m"), arch: num(0.3, 3, 0.1, 1.2, "Stich des Bogens", "Rise of the arch", "m") },
-  parts: { beam: P("townBeam", [2, 0.18, 0.14]) },
+  params: { height: num(0.4, 9, 0.1, 4, "Höhe", "Height", "m"), thick: num(0.25, 3, 0.05, 1, "Dicke", "Thickness", "m"), stone: stone("grey"), coping: pick("slabs", "Mauerkrone", "Top", [["rough", "Roh", "Rough"], ["slabs", "Platten", "Slabs"], ["slate", "Schieferdach", "Slate roof"], ["walk", "Wehrgang mit Brüstung", "Wall walk with parapet"]]), ragged: num(0, 2, 0.1, 0, "Abgebrochen", "Broken off", "m"), spring: num(0.3, 4, 0.1, 1.6, "Torbogen beginnt bei", "Arch begins at", "m"), arch: num(0.3, 3, 0.1, 1.2, "Stich des Bogens", "Rise of the arch", "m"), piers: num(0, 60, 1, 0, "Abstand der Stützpfeiler (0: keine)", "Spacing of the buttresses (0: none)", "m"), ivy: num(0, 1, 0.05, 0, "Efeu", "Ivy") },
+  parts: { ivy0: P("rhIvy", [2.1, 2.1, 0.36], "y", { variant: 0 }, any), ivy1: P("rhIvy", [2.1, 2.1, 0.36], "y", { variant: 1 }, any) },
   root: { type: "group", vars: { ...SV, half: "thick / 2", hh: "param.height" }, children: [
     strip("castleStoneSide", M(), [["-half", -0.02], ["-half", "hh"], ["half", "hh"], ["half", -0.02]], { on: "path", ground: "shape", caps: true, collider: true }),
     strip("slabs", [0.8, 0.8, 0.8], [["-half - 0.06", "hh - 0.01"], ["-half - 0.06", "hh + 0.1"], ["half + 0.06", "hh + 0.1"], ["half + 0.06", "hh - 0.01"]], { on: "path", ground: "shape", caps: true, when: "coping == 'slabs'" }),
@@ -119,7 +119,13 @@ export const wall = {
     { type: "along", on: "path", ground: "shape", spacing: 1000, height: "hh", width: "thick", openings: { gate: { type: "group", vars: { gl: "length / 2" }, children: [
       through(strip("castleStone", M(), [["-gl", "spring"], ["-gl", "hh"], ["gl", "hh"], ["gl", "spring"], ...arc("gl", "spring", 10, "arch")], { caps: true })),
       bothSides("castleStone", M(0.72), [["-gl", "spring"], ["-gl", "min(hh, spring + 0.5)"], ...arc("gl", "spring + 0.42", 10, "arch").reverse().slice(1, -1), ["gl", "min(hh, spring + 0.5)"], ["gl", "spring"], ...arc("gl", "spring", 10, "arch")], "thick / 2 + 0.04", { when: "hh > spring + arch + 0.5" }),
+      // The top of the wall goes on over the gate.
+      strip("slateSide", [1, 1, 1], [["-half - 0.15", "hh - 0.06"], ["-half - 0.15", "hh"], [0, "hh + 0.15 + half * 0.7"], ["half + 0.15", "hh"], ["half + 0.15", "hh - 0.06"]], { when: "coping == 'slate'" }),
+      strip("slabs", [0.8, 0.8, 0.8], [["-half - 0.06", "hh - 0.01"], ["-half - 0.06", "hh + 0.1"], ["half + 0.06", "hh + 0.1"], ["half + 0.06", "hh - 0.01"]], { when: "coping == 'slabs'" }),
     ] } } },
+    // Buttresses stand on the left of the line, outside the town.
+    { type: "along", id: "piers", when: "piers > 0", on: "path", ground: "shape", spacing: "max(2, piers)", margin: ["piers / 2", "piers / 2"], cornerAngle: 90, post: { type: "group", when: "rand(1) < 0.85", children: [box("0.9 + 0.5 * rand(2)", group(strip("castleStoneSide", M(0.96), [["-half - 0.95", -0.02], ["-half - 0.8", "hh * 0.5"], ["0 - half", "hh * 0.78"], ["0 - half", -0.02]], { caps: true })))] } },
+    { type: "along", id: "ivy", when: "ivy > 0", on: "path", ground: "shape", spacing: 3.4, cornerAngle: 90, margin: [3, 3], post: { type: "repeat", count: 2, step: [0, 0, 0], node: { type: "group", vars: { s: "index", grow: "0.9 + 0.9 * rand(4 + index)" }, when: "rand(1 + index) < ivy", rotate: [0, "s * 180", 0], children: [0, 1].map((v) => part("ivy" + v, { when: `(rand(8 + index) < 0.5) == ${v}`, length: "2.1 * grow", height: "min(hh + 0.1, 2.3 * grow)", offset: [0, 0, "half + 0.14"], tint: [1.2, 1.25, 1.05], jitter: { shade: 0.12 } })) } } },
   ] },
 };
 
