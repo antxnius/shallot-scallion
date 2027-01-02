@@ -13,7 +13,7 @@ const { createPartLibrary } = await import(new URL("../../../src/parts/index.ts"
 const tri = new Map();
 export function cost(kit, shape, params, seed = 5) {
   const l = core.generate(kit, shape, { seed, params }); let pieces = 0, triangles = l.stats.triangles; const missing = new Set();
-  for (const p of l.parts) { const d = kit.parts[p.part], k = d.mesh + (d.options?.variant ?? 0); if (!tri.has(k)) { const m = models.has(d.mesh) ? models.build(d) : library.build(d); tri.set(k, m ? m.indices.length / 3 : 12); if (!m) missing.add(d.mesh); } pieces += p.count; triangles += tri.get(k) * p.count; }
+  for (const p of l.parts) { const d = kit.parts[p.part], k = d.mesh + (d.options?.variant ?? 0); if (!tri.has(k)) { const m = library.build(d); tri.set(k, m ? m.indices.length / 3 : 12); if (!m) missing.add(d.mesh); } pieces += p.count; triangles += tri.get(k) * p.count; }
   return { pieces, draws: loadOf(l, 0).draws, triangles: Math.round(triangles), surfaces: l.stats.triangles, missing: [...missing], warnings: l.warnings.map((w) => `${w.code} ${w.node} ${w.message} x${w.count}`) };
 }
 if (process.argv[1].endsWith("check.mjs")) {

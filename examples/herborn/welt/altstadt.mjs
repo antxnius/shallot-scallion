@@ -59,7 +59,8 @@ const facade = { type: "group",
       post: { type: "group", when: "look == 1", children: [
         post({ when: "index > 0 && index < count - 1", height: "h - 0.36", length: 0.19, offset: [0, 0.19, Z + 0.003] }),
         part("corner", { when: "carvedCorner && s == 0 && index == count - 1", height: "h - 0.02", offset: [-0.155, 0, -0.155] }),
-        post({ when: "mouldings == 'round' && index == 0", height: "h - 0.02", length: 0.2, width: 0.2, offset: [0.102, 0, -0.102] }),
+        // One post for both sides, a finger's breadth before them: it covers the joint at the corner.
+        post({ when: "(mouldings == 'round' || mouldings == 'none') && index == 0", height: "h - 0.02", length: 0.2, width: 0.2, offset: [0.09, 0, -0.09] }),
         post({ when: "index == 0 && !(carvedCorner && s == 1) || index == count - 1 && !(carvedCorner && s == 0)", height: "h - 0.36", length: 0.28, offset: ["index == 0 ? 0.13 : -0.13", 0.19, Z + 0.003] }),
       ] },
       between: { type: "group", id: "field", vars: { p: "length", ix: "index", tone: "0.93 + 0.1 * random", dd: "ix == dr",
