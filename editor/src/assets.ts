@@ -161,6 +161,9 @@ function texture(name: string): THREE.Texture | null {
   return t;
 }
 
+/** The picture of a surface that belongs to the pack, or null without one. */
+export const ownPicture = (name: string): THREE.Texture | null => (style.surfaces.has(name) ? texture(name) : null);
+
 /** Relief and roughness of a material: pictures with numbers in them instead of colours. */
 function data(name: string): THREE.Texture | null {
   const own = style.surfaces.get(name.replace("sheet-cut", "sheet"));

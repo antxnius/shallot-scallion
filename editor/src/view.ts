@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { ScallionError, generate, pickPart } from "../../src/index.ts";
 import type { FaceShape, Kit, Layout, Shape, SpotShape, Terrain, Vec3 } from "../../src/index.ts";
 import { usesHeights } from "../../src/project/index.ts";
-import { forgetMeshes, trianglesOf, mirror, mirrorFrom, NOTHING } from "./assets.ts";
+import { forgetMeshes, trianglesOf, mirror, mirrorFrom, NOTHING, ownPicture } from "./assets.ts";
 import { Glide, GLIDE, nearestTurn } from "./camera.ts";
 import type { Pose } from "./camera.ts";
 import { isSoftware, Pace, rendererName } from "./graphics.ts";
@@ -117,6 +117,8 @@ export class View {
   private ground: THREE.Mesh | null = null;
   private readonly grid = { value: 0 };
   private readonly haze = { value: 0 };
+  private readonly grass: { value: THREE.Texture | null } = { value: null };
+  private readonly grassOn = { value: 0 };
   private readonly gridSize = { value: 0.5 };
   private draft: { layout: Layout; kit: Kit } | null = null;
   private terrainKind = "";
@@ -377,6 +379,8 @@ export class View {
         shader.uniforms.gridOn = this.grid;
         shader.uniforms.gridSize = this.gridSize;
         shader.uniforms.haze = this.haze;
+        shader.uniforms.grass = this.grass;
+        shader.uniforms.grassOn = this.grassOn;
         shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vGround;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvGround = position;");
         shader.fragmentShader = shader.fragmentShader
           .replace(
@@ -386,6 +390,8 @@ export class View {
             uniform float gridOn;
             uniform float gridSize;
             uniform float haze;
+            uniform sampler2D grass;
+            uniform float grassOn;
             float hash21(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
             float patches(vec2 p) {
               vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -403,6 +409,16 @@ export class View {
             `#include <color_fragment>
             float tone = patches(vGround.xz * 0.16) * 0.55 + patches(vGround.xz * 0.9) * 0.3 + patches(floor(vGround.xz * 9.0) * 0.7) * 0.15;
             diffuseColor.rgb *= mix(0.78, 1.16, tone);
+            if (grassOn > 0.5) {
+              // Two sizes of the same picture, one of them turned: so nobody sees it repeat.
+              vec2 g = vGround.xz;
+              vec3 near = texture2D(grass, g / 3.4).rgb;
+              vec3 wide = texture2D(grass, vec2(g.x * 0.8 - g.y * 0.6, g.x * 0.6 + g.y * 0.8) / 23.0).rgb;
+              // The blades near the eye: the picture once more and smaller, measured against its own mean.
+              float blades = texture2D(grass, vec2(g.x * 0.6 + g.y * 0.8, g.y * 0.6 - g.x * 0.8) / 1.5).g / max(texture2D(grass, g, 12.0).g, 0.01);
+              float broad = patches(g * 0.045) * 0.6 + patches(g * 0.16) * 0.4;
+              diffuseColor.rgb = mix(near, wide, 0.3) * mix(1.0, blades, 0.55) * mix(vec3(0.74, 0.82, 0.56), vec3(1.06, 1.0, 0.76), broad);
+            }
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.8), gridOn * (gridLine(vGround.xz, gridSize) * 0.1 + gridLine(vGround.xz, 5.0) * 0.12));
             diffuseColor.a = 1.0 - haze * smoothstep(620.0, 1380.0, length(vViewPosition));
             if (diffuseColor.a < 0.02) discard;`,
@@ -571,6 +587,8 @@ export class View {
   /** Show everything with other meshes. The layouts stay as they are. */
   restyle(): void {
     const free = forgetMeshes();
+    this.grass.value = ownPicture("lawn");
+    this.grassOn.value = this.grass.value ? 1 : 0;
     for (const id of this.built.keys()) this.scenery.remove(id);
     this.live.clear();
     for (const [id, b] of this.built) {
