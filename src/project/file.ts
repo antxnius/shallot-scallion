@@ -5,11 +5,12 @@ import { ScallionError, shorten } from "../core/check.ts";
 import type { Problem } from "../core/check.ts";
 import { checkParams, resolveParams } from "../core/params.ts";
 import { validateShape } from "../core/shape.ts";
-import type { Kit } from "../core/types.ts";
+import type { Kit, Shape } from "../core/types.ts";
 import { validateKit } from "../core/validate.ts";
 import { pretty } from "./json.ts";
 import { kitTable, ready } from "./kits.ts";
 import type { AnyKit } from "./kits.ts";
+import { withoutJoins } from "./roads.ts";
 import { MAX_FILE, MAX_OWN_KITS, MAX_STRUCTURES, PROJECT_FORMAT, PROJECT_VERSION } from "./types.ts";
 import type { ProjectData, ProjectProblem, ProjectProblemKind, ProjectRead, ProjectStructure } from "./types.ts";
 
@@ -105,7 +106,8 @@ export function readProject(value: unknown, kits: Iterable<AnyKit>): ProjectRead
     const found = table.get(raw.kit);
     if (!found) return leaveOut("unknown-kit", `${path}.kit`, `there is no kit ${shorten(raw.kit)}`);
     if (raw.shape === undefined) return leaveOut("bad-shape", `${path}.shape`, '"shape" is missing');
-    const shape = validateShape(raw.shape);
+    // Junctions always follow from the roads that are there.
+    const shape = validateShape(isObject(raw.shape) ? withoutJoins(raw.shape as Shape) : raw.shape);
     if (!shape.ok) return leaveOut("bad-shape", `${path}.shape`, list(shape.errors, "shape"), shape.errors);
     const kit = ready(found);
     if (shape.value.type !== kit.kit.shape) return leaveOut("wrong-shape-type", `${path}.shape.type`, `the kit needs a shape of type ${kit.kit.shape}, not ${shape.value.type}`);
@@ -155,7 +157,7 @@ export function writeProject(project: ProjectData, kits: Iterable<AnyKit>): unkn
         kit: s.kit,
         kitVersion: kit?.kit.version,
         kitHash: kit?.hash,
-        shape: s.shape,
+        shape: withoutJoins(s.shape),
         params: s.params,
         seed: s.seed,
         ...(s.name ? { name: s.name } : {}),

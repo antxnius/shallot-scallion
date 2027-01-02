@@ -9,5 +9,7 @@ export { ready } from "./kits.ts";
 export type { AnyKit } from "./kits.ts";
 export { projectText, readProject, writeProject } from "./file.ts";
 export { hills, houseGround, onGround, terrainOf, usesHeights } from "./ground.ts";
+export { joinRoads, joinShapes, withoutJoins } from "./roads.ts";
+export type { RoadInput } from "./roads.ts";
 export { loadProject, placeProject } from "./place.ts";
 export type { LoadedProject, PlacedProject, PlacedStructure, PlaceOptions } from "./place.ts";

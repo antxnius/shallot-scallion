@@ -9,7 +9,7 @@ import { ScallionError, checkParams, createPlacement, fromShareCode, generatePla
 import type { Layout, Placement, PreparedKit, Problem, Shape, Terrain } from "../core/index.ts";
 import { nearest, resolveParams } from "../core/params.ts";
 import { plain, titleOf } from "../project/file.ts";
-import { MAX_FILE as MAX_PROJECT, PROJECT_FORMAT, loadProject, terrainOf } from "../project/index.ts";
+import { MAX_FILE as MAX_PROJECT, PROJECT_FORMAT, joinRoads, loadProject, terrainOf } from "../project/index.ts";
 
 export class Failure extends Error {}
 
@@ -199,6 +199,10 @@ export function readSource(source: string, data: unknown, kits: ReadonlyMap<stri
   if (!list) add(data, 0, "");
   else if (!list.length) out.errors.push({ path: "", message: `${source} has no structures` });
   else list.forEach((v, i) => add(v, i, `${Array.isArray(data) ? "" : "structures"}[${i}]`));
+  // Placements that a game has saved may bring their junctions along.
+  if (!out.entries.some(({ placement: { shape } }) => shape.type === "line" && (shape.joins || shape.stretch))) {
+    joinRoads(out.entries.map((e) => e.placement), kits.values()).forEach((placement, i) => (out.entries[i].placement = placement));
+  }
   out.advice = adviceFor(data);
   return out;
 }

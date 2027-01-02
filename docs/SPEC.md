@@ -52,7 +52,7 @@ The light and the colours in src/preview/render.ts are copies of those in editor
 
 ## Core model
 Shape = 
-  { type:"line",  points:[x,y,z][], closed?, smooth? }
+  { type:"line",  points:[x,y,z][], closed?, smooth? | bends?: radius per point }
   { type:"face",  origin, direction/angle, length, height, openings?: {x,y,width,height,kind:"door"|"window"|"gap"}[] }
   { type:"area",  points:[x,y,z][], holes? }
   { type:"spot",  position, angle, size:[x,y,z] }
@@ -65,7 +65,7 @@ Node types (all have optional id, when, chance, offset, rotate, scale, jitter):
   spacing with fit "adjust"|"fixed"), grid (rows/columns on a face, honours openings), scatter
   (deterministic min-distance, density, edge falloff, avoid zones), stack, strip (ribbon mesh along a
   line with cross profile, edge wobble, tiling UVs in metres, soft vertex-alpha edge), fill
-  (triangulated polygon with holes), roof (gable, hip, shed over a rectangular footprint).
+  (triangulated polygon with holes), road (carriageway, kerbs, pavements, junctions, ends), roof (gable, hip, shed over a rectangular footprint).
 Numbers in nodes may be expressions over params and local variables (index, count, length, height,
 t, random): e.g. "height * 0.5". Own small parser with limits.
 
@@ -94,6 +94,20 @@ src/export/order.ts and used by the editor, the preview picture, GLB and both ad
 The height is the average of the upward-facing vertices above the ground, in whole millimetres; `bottomToTop` sorts by it
 and keeps the order of the file for equal heights. Opaque surfaces are drawn before see-through ones, so at exactly the
 same height a see-through one always wins.
+
+## Roads
+A road is a line with `bends` and a kit with a `road` node. Roads join each other without being told to:
+- `joinRoads()` (src/project/roads.ts) looks at all roads at once, finds crossings and open ends that touch another
+  road, and gives each road the stretches that belong to junctions (`joins`), plus a little more length (`stretch`) if
+  it would end inside one. The widest road, of those the one going through, builds the junction in its own surface.
+- After that every road is built alone again, so Collection, network and share code stay as they are. Junctions are
+  derived: a project file never holds them, and joinRoads() always starts afresh. Call it again after every change.
+- The core builds from these numbers only (road.ts: shapes seen from above, used by both sides; road-mesh.ts: surfaces).
+  Roads and junctions share the points where they meet, so there are no gaps on hills.
+- Where no clean junction is possible the weaker road stops in front of the other one (`road-tight`). Two roads never
+  lie on top of each other.
+- Shapes with `bends`, `joins` or `stretch` use format 2 of the share code, all others still format 1.
+- Work is counted and limited like everywhere else; what is beyond the limit stays without junctions.
 
 ## The project file
 One reader for the editor, the command line and games: src/project. Only `"format": "scallion-project"` and
