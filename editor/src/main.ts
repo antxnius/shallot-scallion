@@ -96,6 +96,10 @@ class Editor {
     this.build();
     store.subscribe(() => this.update());
     this.tools.onMessage = (key, values) => this.toast(t(key, values));
+    this.tools.onGone = () => {
+      const now = store.project;
+      this.toast(t("pieceGone"), { label: t("undo"), go: () => this.tools.undo(), valid: () => store.project === now });
+    };
     store.onRefused = ({ key, n }) => this.toast(t(key, { n }));
     this.view.onProgress = () => this.progress();
     this.view.onSettled = () => this.showCounts();

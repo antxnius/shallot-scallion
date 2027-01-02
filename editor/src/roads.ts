@@ -5,7 +5,8 @@
 
 import { buildCurve } from "../../src/core/curve.ts";
 import type { Curve } from "../../src/core/curve.ts";
-import { roadSize } from "../../src/core/road-kit.ts";
+import { endStyle, roadSize } from "../../src/core/road-kit.ts";
+import { turnRadius } from "../../src/core/road.ts";
 import type { RoadSize } from "../../src/core/road-kit.ts";
 import { defaultParams } from "../../src/index.ts";
 import type { Kit, LineShape, Params, Shape, Vec3 } from "../../src/index.ts";
@@ -22,6 +23,11 @@ const MARGIN = 0.25;
 const MAX_RADIUS = 60;
 /** A new bend does not run further past its point than this, or a sharp turn would end far from where it was drawn. */
 const PAST = 5;
+
+/** A road is not made shorter than this to separate it. */
+const SHORTEST = 4;
+/** What lies between two roads that are separated. */
+const FREE = 0.5;
 
 const cm = (v: number): number => Math.round(v * 100) / 100 || 0;
 const far = (ax: number, az: number, bx: number, bz: number): number => Math.hypot(ax - bx, az - bz);
@@ -196,6 +202,51 @@ export function dockSelf(kit: Kit, params: Params, rest: Vec3[], first: boolean,
   return { x: cm(at.x), z: cm(at.z) };
 }
 
+/**
+ * The road with one end pulled back along its line, until it lies free beside all others and its own
+ * middle part. Null if too little of it would be left.
+ */
+export function pulledBack(project: Project, id: string, end: "start" | "end"): LineShape | null {
+  const item = project.items.find((i) => i.id === id);
+  const size = item && sizeOf(project, item);
+  if (!size || item.shape.type !== "line" || item.shape.closed) return null;
+  const s = item.shape;
+  const c = curveOf(s);
+  if (!c) return null;
+  const others = project.items.flatMap((other) => {
+    const q = other.hidden || other.id === id ? null : sizeOf(project, other);
+    const line = q && curveOf(other.shape as LineShape);
+    return q && line ? [{ line, side: q.half + Math.max(q.left, q.right) }] : [];
+  });
+  const whole = (size.half + Math.max(size.left, size.right)) * 2;
+  const wide = whole / 2;
+  // The part of its own line that is far enough away to be another road.
+  const own = (at: number): { line: Curve; side: number }[] => {
+    const keep = c.dirs.flatMap((_, i) => (end === "start" ? c.at[i] - at : at - c.at[i + 1]) > whole * 1.5 ? [i] : []);
+    if (!keep.length) return [];
+    const [a, b] = [keep[0], keep[keep.length - 1] + 1];
+    return [{ line: { ...c, points: c.points.slice(a, b + 1), at: c.at.slice(a, b + 1), dirs: c.dirs.slice(a, b) }, side: wide }];
+  };
+  for (let back = 0.25; c.total - back >= SHORTEST; back += 0.25) {
+    const at = end === "start" ? back : c.total - back;
+    const i = Math.max(0, c.at.findIndex((v) => v >= at) - 1);
+    const t = (at - c.at[i]) / (c.at[i + 1] - c.at[i] || 1);
+    const [p, q] = [c.points[i], c.points[i + 1]];
+    const [x, z] = [p[0] + (q[0] - p[0]) * t, p[2] + (q[2] - p[2]) * t];
+    const [dx, dz] = c.dirs[i];
+    const list = [...others, ...own(at)];
+    const free = [-1, -0.5, 0, 0.5, 1].every((k) => list.every((o) => nearest(o.line, x - dz * wide * k, z + dx * wide * k).away > o.side + FREE));
+    if (!free) continue;
+    // Points on the part that is gone go too.
+    const kept = s.points.map((v, k) => ({ v, k, on: nearest(c, v[0], v[2]).at })).filter((v) => (end === "start" ? v.k > 0 && (v.on > at + 0.5 || v.k === s.points.length - 1) : v.k < s.points.length - 1 && (v.on < at - 0.5 || v.k === 0)));
+    const old = s.points[end === "start" ? 0 : s.points.length - 1];
+    const fresh = { v: [cm(x), old[1], cm(z)] as Vec3, k: -1, on: at };
+    const all = end === "start" ? [fresh, ...kept] : [...kept, fresh];
+    return { ...s, points: all.map((v) => v.v), ...(s.bends ? { bends: all.map((v) => (v.k < 0 ? NEW_BEND : s.bends![v.k])) } : {}) };
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Side roads come along
 
@@ -321,19 +372,35 @@ export const aroundHere = (project: Project, kit: string, params: Params, shape:
     Array.from({ length: 81 }, (_, i): [number, number] => [((i % 9) - 4) * 8, (Math.floor(i / 9) - 4) * 8]).sort((a, b) => far(a[0], a[1], 0, 0) - far(b[0], b[1], 0, 0)),
   );
 
+/** The turning places at the ends of a road, which are wider than it. */
+function turningPlaces(project: Project, item: Item, size: RoadSize): { x: number; z: number; reach: number }[] {
+  const kit = findKit(project, item.kit);
+  const s = item.shape;
+  if (!kit || s.type !== "line" || s.closed) return [];
+  const params = { ...defaultParams(ready(kit).kit), ...item.params };
+  const reach = turnRadius(size.half) + Math.max(size.left, size.right);
+  return (["start", "end"] as const).flatMap((end) => {
+    const p = s.points[end === "start" ? 0 : s.points.length - 1];
+    return endStyle(ready(kit), params, end) === "turn" ? [{ x: p[0], z: p[2], reach }] : [];
+  });
+}
+
 /** The first of these places where the road does not touch another one, otherwise the one where it does so least. */
 function freePlace(project: Project, kit: string, params: Params, shape: LineShape, places: readonly [number, number][]): [number, number] {
   const size = sizeOf(project, { id: "", kit, params, shape, seed: 1 });
   const c = size && curveOf(shape);
   if (!c) return places[0];
   const own = size.half + Math.max(size.left, size.right);
+  const turns = turningPlaces(project, { id: "", kit, params, shape, seed: 1 }, size);
   const others = project.items.flatMap((item) => {
     const s = item.hidden ? null : sizeOf(project, item);
     const line = s && item.shape.type === "line" ? curveOf(item.shape) : null;
     if (!s || !line) return [];
     const [xs, zs] = [line.points.map((p) => p[0]), line.points.map((p) => p[2])];
-    const gap = own + s.half + Math.max(s.left, s.right);
-    return [{ line, gap, box: [Math.min(...xs) - gap, Math.max(...xs) + gap, Math.min(...zs) - gap, Math.max(...zs) + gap] }];
+    const side = s.half + Math.max(s.left, s.right);
+    const ends = turningPlaces(project, item, s);
+    const gap = Math.max(own, ...turns.map((p) => p.reach)) + Math.max(side, ...ends.map((p) => p.reach));
+    return [{ line, side, turns: ends, box: [Math.min(...xs) - gap, Math.max(...xs) + gap, Math.min(...zs) - gap, Math.max(...zs) + gap] }];
   });
   // One place every two metres is enough, roads are wider.
   const spots: [number, number][] = [];
@@ -341,14 +408,17 @@ function freePlace(project: Project, kit: string, params: Params, shape: LineSha
     const n = Math.max(1, Math.ceil((c.at[i + 1] - c.at[i]) / 2));
     for (let k = 0; k <= n; k++) spots.push([c.points[i][0] + ((c.points[i + 1][0] - c.points[i][0]) * k) / n, c.points[i][2] + ((c.points[i + 1][2] - c.points[i][2]) * k) / n]);
   }
+  const near = (x: number, z: number, reach: number): boolean =>
+    others.some((o) => x > o.box[0] && x < o.box[1] && z > o.box[2] && z < o.box[3] && (nearest(o.line, x, z).away < reach + o.side || o.turns.some((p) => far(x, z, p.x, p.z) < reach + p.reach)));
   let best = places[0];
   let least = Infinity;
   for (const place of places) {
     let hits = 0;
     for (const [sx, sz] of spots) {
       const [x, z] = [sx + place[0], sz + place[1]];
-      if (others.some((o) => x > o.box[0] && x < o.box[1] && z > o.box[2] && z < o.box[3] && nearest(o.line, x, z).away < o.gap) && ++hits >= least) break;
+      if (near(x, z, own) && ++hits >= least) break;
     }
+    for (const p of turns) if (near(p.x + place[0], p.z + place[1], p.reach)) hits++;
     if (hits >= least) continue;
     [best, least] = [place, hits];
     if (!hits) break;
