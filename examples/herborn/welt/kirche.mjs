@@ -1,6 +1,6 @@
-// The town church on its terrace, the medieval towers and what is left of the town wall.
-// Kits: town-church, town-tower, rubble-wall, rubble-terrace, stone-stairs. Every flat piece of any outline is the closed end of a short strip ("poly").
-import { num, pick, P, lin, colour } from "./stadthaus.mjs"; import { fern } from "./fern.mjs"; import { tree } from "./platz.mjs";
+// The town church, and the kits for the towers and the wall of the town.
+// Kits: town-church, town-tower, rubble-wall. Every flat piece of any outline is the closed end of a short strip ("poly").
+import { num, pick, P, lin, colour } from "./stadthaus.mjs"; import { tree } from "./platz.mjs";
 const yes = (def, de, en) => ({ type: "boolean", label: { en, de }, default: def }), group = (...children) => ({ type: "group", children }), R = (v) => Math.round(v * 1000) / 1000, N = (v) => (typeof v === "number" ? R(v) : v);
 const any = { length: [0.3, 3.2], height: [0.3, 3.2], width: [0.3, 3.2] }, part = (p, more) => ({ type: "part", part: p, ...more });
 const STONE = { grey: [1.28, 1.27, 1.26], warm: [1.5, 1.3, 1.04], dark: [0.85, 0.84, 0.85], red: lin("#c08a78") }, PLASTER = { white: [1.16, 1.15, 1.12], cream: lin("#f0e2bf"), ochre: lin("#dcb877"), grey: lin("#c9c9c4"), rose: lin("#dfb3a2") };
@@ -123,38 +123,6 @@ export const wall = {
   ] },
 };
 
-// ---- terrace --------------------------------------------------------------------------------------
-export const terrace = {
-  id: "rubble-terrace", version: "0.1.0", name: { en: "Terrace with a retaining wall", de: "Gebauter Sockel aus Bruchstein" }, shape: "area", tags: ["town", "wall", "ground"],
-  description: { en: "Raised ground behind rubble walls, for a church or a castle on flat land.", de: "Erhöhter Platz hinter Bruchsteinmauern, für eine Kirche oder Burg auf ebenem Land." },
-  params: { height: num(0.5, 12, 0.1, 3, "Höhe", "Height", "m"), batter: num(0, 1.5, 0.05, 0.2, "Anlauf der Mauer", "Batter of the wall", "m"), stone: stone("grey"), coping: yes(true, "Abdeckplatten", "Coping"), floor: pick("setts", "Belag", "Surface", [["setts", "Pflaster", "Setts"], ["slabs", "Platten", "Slabs"], ["gravel", "Kies", "Gravel"], ["lawn", "Rasen", "Lawn"]]) },
-  parts: { beam: P("townBeam", [2, 0.18, 0.14]) },
-  root: { type: "group", vars: { ...SV, h: "param.height" }, children: [
-    ...[["setts", 2.4], ["slabs", 1.8], ["gravel", 3], ["lawn", 4]].map(([m, u]) => ({ type: "fill", when: `floor == '${m}'`, material: m, color: m === "setts" ? [0.95, 0.93, 0.9] : [1, 1, 1], uv: [u, u], ground: "shape", offset: [0, "h", 0] })),
-    strip("castleStoneSide", M(), [[0, "h"], ["batter", 0]], { on: "outline", ground: "shape" }),
-    strip("castleStoneSide", M(0.8), [["batter * 0.9 - 0.02", 0.5], ["batter * 0.9 + 0.08", 0.46], ["batter + 0.08", 0]], { on: "outline", ground: "shape" }),
-    strip("slabs", [0.82, 0.81, 0.79], [[-0.4, "h"], [-0.4, "h + 0.1"], [0.07, "h + 0.1"], [0.07, "h - 0.03"], [0, "h - 0.03"]], { on: "outline", ground: "shape", when: "coping" }),
-  ] },
-};
-
-// ---- stairs ---------------------------------------------------------------------------------------
-export const stairs = {
-  id: "stone-stairs", version: "0.1.0", name: { en: "Stone stairs", de: "Steintreppe" }, shape: "spot", tags: ["town", "stairs"], defaultSize: [3, 3, 5.4],
-  description: { en: "Outdoor stairs; the lowest step is in front. Height is the climb, width the run.", de: "Freitreppe; die unterste Stufe ist vorn. Die Höhe ist der Anstieg, die Breite der Lauf." },
-  params: { landing: num(0, 4, 0.1, 0, "Podest oben", "Landing on top", "m"), cheek: num(0, 0.8, 0.05, 0.35, "Wangen, Breite", "Side walls, width", "m"), stone: stone("grey"), left: yes(true, "Geländer links", "Railing left"), right: yes(true, "Geländer rechts", "Railing right"), middle: yes(false, "Geländer in der Mitte", "Railing in the middle") },
-  parts: { post: P("townPost", [0.18, 2, 0.14], "y", { variant: 0 }, { length: [0.1, 4], height: [0.1, 4], width: [0.1, 4] }) },
-  root: { type: "group", vars: { ...SV, n: "max(1, round(height / 0.166))", r: "height / n", run: "max(0.5, width - landing)", tr: "run / n", zb: "width / 2 - run", H: "height", D: "width" }, collider: { size: ["length", "height * 0.5", "width"], offset: [0, 0, 0], walkable: true }, children: [
-    { type: "repeat", count: "n", center: false, step: [0, "r", "-tr"], node: strip("slabs", [0.86, 0.85, 0.83], [["D / 2 - tr - 0.02", "r"], ["D / 2 + 0.02", "r"], ["D / 2 + 0.02", "r - 0.05"], ["D / 2", "r - 0.05"], ["D / 2", 0]]) },
-    strip("slabs", [0.86, 0.85, 0.83], [["-D / 2", "H"], ["zb", "H"]], { when: "landing > 0" }),
-    { type: "repeat", count: 2, step: ["length - max(cheek, 0.06)", 0, 0], node: box("max(cheek, 0.06)", strip("castleStone", M(), [["-D / 2", 0], ["-D / 2", "H + (cheek > 0) * 0.22"], ["zb", "H + (cheek > 0) * 0.22"], ["D / 2", "0.02 + (cheek > 0) * 0.3"], ["D / 2", 0]], { caps: true })) },
-    { type: "repeat", count: 3, step: ["length / 2 - max(cheek, 0.1) / 2", 0, 0], node: { type: "group", when: "index == 0 ? left : index == 2 ? right : middle", children: [
-      box(0.05, group(...[1.02, 0.55].map((y) => strip("plaster", IRON, [["-D / 2", `H + ${y}`], ["zb", `H + ${y}`], ["D / 2", y], ["D / 2", y - 0.05], ["zb", `H + ${y - 0.05}`], ["-D / 2", `H + ${y - 0.05}`]], { caps: true })))),
-      { type: "repeat", vars: { k: "max(2, round(run / 1.3) + 1)" }, count: "k", center: false, step: [0, "-H / (k - 1)", "run / (k - 1)"], node: part("post", { length: 0.045, width: 0.045, height: 1, offset: [0, "H", "zb"], tint: IRON }) },
-      part("post", { when: "landing > 0", length: 0.045, width: 0.045, height: 1, offset: [0, "H", "-D / 2 + 0.03"], tint: IRON }),
-    ] } },
-  ] },
-};
-
 // ---- church ---------------------------------------------------------------------------------------
 const LANTERN = [[2.28, 0], [2.14, 0.55], [1.78, 1.15], [1.15, 1.7], [0.62, 1.98], [0.44, 2.3], [0.34, 3.1], [0.5, 3.22], [0.46, 3.42], [0.1, 3.6]], deg = (v) => R((v * 180) / Math.PI), t8 = R(Math.tan(Math.PI / 8));
 const dome = LANTERN.slice(1).map(([a1, y1], i) => { const [a0, y0] = LANTERN[i], l = Math.hypot(a0 - a1, y1 - y0); return ring(8, poly("slate", [1, 1, 1], [[-R(a0 * t8), 0], [-R(a1 * t8), R(l)], [R(a1 * t8), R(l)], [R(a0 * t8), 0]], { offset: [a0, y0, 0], rotate: [0, 0, deg(Math.atan2(a0 - a1, y1 - y0))], thick: 0.04 })); });
@@ -239,38 +207,10 @@ export const church = {
 };
 
 // ---- Herborn --------------------------------------------------------------------------------------
-const RISE = 3, A = (10.4 * Math.PI) / 180, O = [-142, -57.75], r2 = (v) => Math.round(v * 100) / 100;
-/** From the plan of the church (x along the nave, z to the south) into the town. */
-export const at = (x, z, y = RISE) => [r2(O[0] + x * Math.cos(A) + z * Math.sin(A)), y, r2(O[1] - x * Math.sin(A) + z * Math.cos(A))];
-const spot = (kit, name, position, angle, size, params = {}, seed = 1) => ({ kit, name, seed, shape: { type: "spot", position, angle: r2(angle), size }, params }), line = (name, points, params, openings) => ({ kit: "rubble-wall", name, seed: 3, shape: { type: "line", closed: false, smooth: false, points, ...(openings ? { openings } : {}) }, params });
-export const BASE = [[-165, -74.5], [-123.2, -76.5], [-115.9, -67.6], [-113.2, -57], [-113.2, -46.5], [-119.5, -37.5], [-127.5, -37.5], [-127.5, -43], [-131, -43], [-131, -31.6], [-182.5, -31.6], [-182.5, -61], [-165, -64.6]];
-/** The same outline, `d` metres further in, as an open line that begins and ends at the stairs. */
-const rim = (d) => { const n = BASE.length, q = BASE.map((p, i) => { const a = BASE[(i + n - 1) % n], b = BASE[(i + 1) % n], u = [p[0] - a[0], p[1] - a[1]], v = [b[0] - p[0], b[1] - p[1]], l = Math.hypot(...u), m = Math.hypot(...v), nu = [-u[1] / l, u[0] / l], nv = [-v[1] / m, v[0] / m], k = d / (1 + nu[0] * nv[0] + nu[1] * nv[1]); return [r2(p[0] + (nu[0] + nv[0]) * k), RISE, r2(p[1] + (nu[1] + nv[1]) * k)]; }); return [...q.slice(8), ...q.slice(0, 8)]; };
-export const kits = [church, tower, wall, terrace, stairs, fern, tree];
-const house = (name, x, z, size, params, seed) => spot("distant-house", name, [x, RISE, z], 10, size, { wall: "white", trim: "grey", covering: "slate", chimney: false, overhang: 0.15, ...params }, seed);
+const spot = (kit, name, position, angle, size, params = {}, seed = 1) => ({ kit, name, seed, shape: { type: "spot", position, angle, size }, params });
+export const kits = [church, tower, wall, tree];
+/** The church stands on flat ground inside the town wall, nearer to the old town than the real one. */
 export const structures = [
-  spot("town-church", "Stadtkirche", at(3.7, 0.6), 10.4, [42.6, 20, 19], { buttress: 0.8 }),
-  { kit: "rubble-terrace", name: "Kirchberg, Sockel", seed: 2, shape: { type: "area", points: BASE.map(([x, z]) => [x, 0, z]) }, params: { height: RISE, batter: 0.15, stone: "grey", coping: false } },
-  line("Kirchberg, Brüstung", rim(0.2), { height: 0.9, thick: 0.4, stone: "grey" }),
-  spot("stone-stairs", "Kirchtreppe", [-129.25, 0, -40.1], 0, [3.5, RISE, 5.8], { cheek: 0.3, middle: true, left: false, right: false }),
-  spot("stone-stairs", "Treppe zur Empore", at(-13.1, 5.5), 10.4 - 90, [1.6, 2.35, 4.9], { landing: 1.1, cheek: 0, left: false }),
-  house("Gemeindehaus, Giebelbau", -169.75, -38.85, [14.35, 8.9, 7.7], { floors: 2, pitch: 47, bay: 2.4, axes0: 4, axes1: 2, axes2: 2, free2: -0.55, axes3: 1, attic: 2, ground: "door", door: 0.6 }, 9), house("Gemeindehaus, Mitte", -174.2, -46.35, [7.2, 4.9, 7.1], { floors: 1, pitch: 8, bay: 2.4, gable: "plaster", wood: "grey", axes0: 0, axes1: 2, axes2: 0, axes3: 1, doorSide: 1, ground: "door", door: 0.2, attic: 0 }, 5), house("Gemeindehaus, Flügel", -173.85, -55.4, [12.1, 5.1, 7], { floors: 1, pitch: 8, bay: 2, gable: "plaster", wood: "grey", axes0: 1, free0: 0.6, axes1: 2, axes2: 2, axes3: 1, doorSide: 1, ground: "door", door: 0.8, attic: 0 }, 6),
-  ...[[-6, 16.5], [3.4, 17], [17, 19.5]].map(([x, z], i) => spot("square-tree", "Linde am Kirchplatz", at(x, z), 70 * i, [5.6, 8, 5.6], { form: "round", tall: [7.6, 8.2, 7.8][i], grate: false }, i + 1)),
-  // the towers, clockwise from the north
-  spot("town-tower", "Dillturm", [35.7, 0, -159.6], 0, [5.9, 22, 5.9], { stone: "grey", roof: "spire", pitch: 70, flare: 0.75, overhang: 0.2, head: "band", headHeight: 2.4, jut: 0.2, slits: 2, door: true, finial: 1 }),
-  spot("town-tower", "Leonhardsturm", [88.2, 0, -65.77], -64, [7, 19.2, 6.3], { plan: "square", stone: "grey", roof: "hip", pitch: 60, overhang: 0.12, head: "none", gate: 3.3, gateHeight: 4.2, filling: true, dormers: 1, slits: 2, finial: 0, ivy: 0.9 }),
-  spot("town-tower", "Hexenturm", [143, 0, 70.04], 20, [5.4, 23.2, 5.4], { stone: "warm", roof: "spire", pitch: 62, flare: 0.5, overhang: 0.3, head: "slate", headHeight: 4.1, jut: 0.45, slits: 2, finial: 0.9 }),
-  spot("town-tower", "Speckturm", [-31.5, 0, 132.8], 0, [4.5, 12.3, 4.5], { stone: "warm", roof: "spire", pitch: 48, flare: 0.3, overhang: 0.35, head: "none", slits: 1, finial: 0.9 }),
-  spot("town-tower", "Hainturm", [-90, 0, 149], 90, [4.6, 3.3, 4.6], { stone: "warm", roof: "none", head: "none", slits: 0, door: true, finial: 0, ivy: 0.9, ivyWide: 0.35, ivyAt: 0.45 }),
-  spot("town-tower", "Bürgerturm", [-203.25, 0, -89.5], 0, [5.7, 21.4, 5.7], { stone: "grey", roof: "cone", pitch: 64, flare: 0.6, overhang: 0.25, head: "stone", headHeight: 2.9, jut: 0.3, slits: 1, finial: 1, ivy: 1, ivyWide: 0.85, ivyAt: 0.85 }),
-  spot("distant-house", "Haus am Dillturm", [37.94, 0, -153.02], -154, [9.1, 12.6, 6.7], { floors: 3, pitch: 50, bay: 1.35, style: "slate", wall: "white", trim: "white", covering: "slate", chimney: true, overhang: 0.02, axes0: 0, axes1: 2, axes2: 0, axes3: 1, doorSide: 1, ground: "door", door: 0.3, attic: 1 }, 7),
-  // what is left of the wall
-  line("Mühlbachpforte", [[-39.5, 0, 137.15], [-34.9, 0, 135.45]], { height: 3.4, thick: 1.8, stone: "warm", coping: "rough", spring: 1.3, arch: 1.15 }, [{ at: 2.1, width: 3.6, kind: "gate" }]),
-  line("Stadtmauer am Speckturm", [[-34.9, 0, 135.45], [-32.6, 0, 134.25]], { height: 4.4, thick: 1.7, stone: "warm", coping: "rough", ragged: 0.8 }), line("Stadtmauer am Speckturm, Osten", [[-29.4, 0, 132.7], [-21.9, 0, 130.85]], { height: 3.9, thick: 1.1, stone: "warm", coping: "rough", ragged: 1 }),
-  line("Stadtmauer im Süden", [[-70.4, 0, 145.35], [-54.4, 0, 141.65], [-51.6, 0, 140.95], [-39.27, 0, 137.06]], { height: 2.7, thick: 0.7, stone: "warm", coping: "rough", ragged: 0.3 }),
-  line("Stadtmauer am Leonhardsturm", [[89.1, 0, -69.8], [87.1, 0, -73.9]], { height: 3.1, thick: 1.1, stone: "grey", coping: "rough", ragged: 0.5 }),
-  line("Steinerne Pforte", [[-124.5, 0, -123.5], [-119.1, 0, -127.1]], { height: 3.9, thick: 1.2, stone: "warm", coping: "slabs", spring: 1.5, arch: 1.1 }, [{ at: 3.25, width: 2.4, kind: "gate" }]), line("Steinerne Pforte, zugemauert", [[-122.95, 0, -124.53], [-120.6, 0, -126.1]], { height: 2.7, thick: 0.4, stone: "dark", coping: "rough" }),
-  line("Hainpforte, Mauerrest", [[-92.2, 0, 148.3], [-97, 0, 146.6]], { height: 2.6, thick: 0.9, stone: "warm", coping: "rough", ragged: 0.6 }),
-  line("Mauer am Hexenturm", [[146.3, 0, 66.3], [147.2, 0, 70.6], [145.6, 0, 74.2], [141.4, 0, 75.4]], { height: 0.8, thick: 0.45, stone: "warm" }),
+  spot("town-church", "Stadtkirche", [-100.25, 0, -27.83], 10.4, [42.6, 20, 19], { buttress: 0.8, gallery: false }),
+  ...[[-114, 7, 7.6], [-100, 9.2, 8.2], [-86, 4.5, 7.8]].map(([x, z, tall], i) => spot("square-tree", "Linde am Kirchplatz", [x, 0, z], 70 * i, [5.6, 8, 5.6], { form: "round", tall, grate: false }, i + 1)),
 ];
-export const covers = [507, 230, 1061, 1230, 1304, 707, 1219, 1110, 772, 89, 1108, 681, 516], replaces = ["Kirchberg 4B", "Haus 516"];

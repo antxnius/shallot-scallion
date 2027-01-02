@@ -1,0 +1,21 @@
+[
+  { "name": "Hauptstraße Nord", "breite": 5, "art": "pflaster", "weich": true, "punkte": [[-9, -56], [-16, -72], [-18, -84], [-17, -96]] },
+  { "name": "Bahnhofstraße", "breite": 5, "art": "pflaster", "weich": true, "punkte": [[18, -33], [42, -43], [63, -53], [76, -62]] },
+  { "name": "Hauptstraße Süd", "breite": 5, "art": "pflaster", "weich": true, "punkte": [[21.7, -11.5], [33, 4.7], [45.3, 22.5], [61, 50]] },
+  { "name": "Kornmarkt", "breite": 5, "art": "pflaster", "weich": true, "punkte": [[0, 8], [-1.5, 22], [4, 45]] },
+  { "name": "Gasse zum Südtor", "breite": 3, "art": "pflaster", "weich": true, "punkte": [[4, 45], [14, 48.5], [24, 56], [42, 55], [61, 50]] },
+  { "name": "Schuhmarkt", "breite": 4, "art": "pflaster", "weich": true, "punkte": [[-12, -28], [-34, -25.8], [-45, -25.6], [-55, -31.5], [-73, -33]] },
+  { "name": "Mühlgasse Nord", "breite": 4, "art": "pflaster", "weich": true, "punkte": [[-50, -27.5], [-52.5, -45], [-56, -70]] },
+  { "name": "Mühlgasse Süd", "breite": 4, "art": "pflaster", "weich": true, "punkte": [[-50, -27.5], [-49, -10], [-45, 16.5]] },
+  { "name": "Schulhofstraße", "breite": 3.5, "art": "pflaster", "weich": true, "punkte": [[-1.5, 16], [-14, 14.9], [-26, 16.8], [-45, 16.5], [-64, 21]] },
+  { "name": "Kirchweg", "breite": 2.6, "art": "kies", "weich": true, "punkte": [[-71, -33], [-74, -14], [-100, 3], [-131, -8.8]] },
+  { "name": "Weg zur Kirchentür", "breite": 2, "art": "kies", "weich": true, "punkte": [[-102.3, -16.6], [-101.4, 2.5]] },
+  { "name": "Burgweg", "breite": 2.6, "art": "kies", "weich": true, "punkte": [[-64, 21], [-70, 40], [-72, 56], [-85.5, 68]] },
+  { "name": "Nordstraße", "breite": 4.6, "art": "kies", "weich": true, "punkte": [[-17, -96], [-20, -125], [-40, -160], [-85, -192], [-150, -212], [-230, -222], [-330, -250], [-450, -262]] },
+  { "name": "Oststraße", "breite": 4.6, "art": "kies", "weich": true, "punkte": [[76, -62], [108, -78], [142, -76], [172, -60], [198, -30], [215, 15], [250, 70], [330, 110], [450, 130]] },
+  { "name": "Südstraße", "breite": 4.6, "art": "kies", "weich": true, "punkte": [[61, 50], [80, 76], [84, 108], [66, 140], [40, 165], [10, 190], [-30, 215], [-90, 245], [-170, 290], [-250, 350], [-300, 450]] },
+  { "name": "Feldweg im Westen", "breite": 2, "art": "feldweg", "weich": true, "punkte": [[-129.5, -8.2], [-146, -18], [-156, -50], [-142, -92], [-105, -122], [-62, -138], [-26.5, -139]] },
+  { "name": "Feldweg im Norden", "breite": 2, "art": "feldweg", "weich": true, "punkte": [[-19.5, -117], [10, -115], [60, -112], [94, -96], [108, -78]] },
+  { "name": "Feldweg im Osten", "breite": 2, "art": "feldweg", "weich": true, "punkte": [[108, -78], [118, -40], [120, 10], [110, 60], [84, 102]] },
+  { "name": "Feldweg im Süden", "breite": 2, "art": "feldweg", "weich": true, "punkte": [[74, 129], [30, 128], [-30, 128], [-90, 124], [-136, 104], [-150, 55], [-150, 10], [-146, -18]] }
+]

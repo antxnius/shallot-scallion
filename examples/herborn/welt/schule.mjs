@@ -1,5 +1,5 @@
 // The Hohe Schule (Schulhofstraße 3): a rubble house with a steep timber gable and a stone oriel, the timber wing across the yard, a stair tower, a corner tower and the wall with its gate.
-// Two kits for everybody: "stone-gable-house" and "stair-turret". Walls and roofs are surfaces, few triangles. Used by viertel.mjs.
+// Two kits for everybody: "stone-gable-house" and "stair-turret". Walls and roofs are surfaces, few triangles. Used by stadt.mjs.
 import { lin, num, pick, P, group, colour } from "./stadthaus.mjs"; import { PAINT, TIMBER, slice } from "./viertel-kits.mjs";
 const C = (v) => [v + "r", v + "g", v + "b"], yes = (def, de, en) => ({ type: "boolean", label: { en, de }, default: def }), part = (p, more) => ({ type: "part", part: p, ...more }), any = { length: [0.15, 9], height: [0.15, 9], width: [0.15, 9] }, PL = [3, 3], ONE = [1, 1, 1];
 const SAND = lin("#cba08a"), OCHRE = [0.62, 0.52, 0.38], WHITE = [0.93, 0.92, 0.89];
@@ -106,4 +106,3 @@ export const structures = [
   // a last course and the slate roof over the arch
   { kit: "rubble-wall", name: "Hohe Schule, Tordach", seed: 15, shape: { type: "line", closed: false, smooth: false, points: [[-38.4, 3.48, 21.74], [-42.6, 3.48, 22.16]] }, params: { height: 0.4, thick: 0.66, stone: "warm", coping: "slate" } },
 ];
-export const covers = [344], replaces = ["Schulhofstraße 3"];
