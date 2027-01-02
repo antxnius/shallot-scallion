@@ -15,7 +15,7 @@ varying vec2 at; uniform sampler2D depth; uniform mat4 back; uniform vec2 pixel;
 vec3 place(vec2 p) { float d = texture2D(depth, p).r; vec4 q = back * vec4(vec3(p, d) * 2.0 - 1.0, 1.0); return q.xyz / q.w; }
 float noise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float look(vec3 o, vec3 n, float radius, float turn, float jump) {
-  float size = radius * focal / max(0.1, -o.z); if (size < 2.0) return 0.0; size = min(size, 220.0);
+  float size = radius * focal / max(0.1, -o.z); if (size < 2.0) return 0.0; float near = smoothstep(2.0, 9.0, size); size = min(size, 220.0);
   float sum = 0.0;
   for (int i = 0; i < 6; i++) {
     float a = (float(i) + turn) * 1.0471976; vec2 dir = vec2(cos(a), sin(a)); float top = 0.08;
@@ -27,7 +27,8 @@ float look(vec3 o, vec3 n, float radius, float turn, float jump) {
     }
     sum += top - 0.08;
   }
-  return sum / 6.0;
+  // Far away it fades out. Cut off at once, it would draw a line across every meadow.
+  return near * sum / 6.0;
 }
 void main() {
   float d = texture2D(depth, at).r; if (d >= 0.99999) { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0); return; }

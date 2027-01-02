@@ -435,7 +435,9 @@ export class View {
               diffuseColor.rgb = mix(near, wide, 0.3) * mix(1.0, blades, 0.55) * mix(vec3(0.74, 0.82, 0.56), vec3(1.06, 1.0, 0.76), broad);
             }
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.93, 0.8), gridOn * (gridLine(vGround.xz, gridSize) * 0.1 + gridLine(vGround.xz, 5.0) * 0.12));
-            diffuseColor.a = 1.0 - haze * smoothstep(620.0, 1380.0, length(vViewPosition));
+            // Whoever looks at a place from far outside sees its ground all the same: then the haze begins farther away.
+            float off = min(length(cameraPosition.xz), 480.0);
+            diffuseColor.a = 1.0 - haze * max(smoothstep(620.0 + off, 1380.0 + off * 0.2, length(vViewPosition)), smoothstep(1000.0, 1440.0, length(vGround.xz)) * smoothstep(100.0, 200.0, off));
             if (diffuseColor.a < 0.02) discard;`,
           );
       };
