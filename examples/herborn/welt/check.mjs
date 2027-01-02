@@ -2,6 +2,9 @@
 export const core = await import(new URL("../../../src/index.ts", import.meta.url).href);
 const { loadOf } = await import(new URL("../../../editor/src/load.ts", import.meta.url).href);
 const { readModels } = await import(new URL("../../../src/models/index.ts", import.meta.url).href);
+const { joinRoads } = await import(new URL("../../../src/project/index.ts", import.meta.url).href);
+/** The same structures with the junctions of their roads, as the program shows them. */
+export function joined(structures, kits) { const byId = new Map(kits.map((k) => [k.id, core.prepareKit(k)])), is = (s) => byId.get(s.kit)?.road, mine = structures.filter(is), list = joinRoads(mine.map((s) => core.createPlacement(byId.get(s.kit), s.shape, { seed: s.seed, params: s.params })), [...byId.values()]), shapes = new Map(mine.map((s, i) => [s, list[i].shape])); return structures.map((s) => (shapes.has(s) ? { ...s, shape: shapes.get(s) } : s)); }
 import { readFileSync } from "node:fs";
 export const models = readModels(new Uint8Array(readFileSync(new URL("../../../models/local/models.glb", import.meta.url))));
 export function valid(kit) { const r = core.validateKit(kit); if (!r.ok) { console.log(kit.id, r.errors.length, "mistakes"); for (const e of r.errors.slice(0, 6)) console.log("  ", e.path, e.message); } return r.ok; }
