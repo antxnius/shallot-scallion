@@ -1,0 +1,46 @@
+// Houses of the old town from the official plan: place, outline, eaves, ridge and its direction are real; style follows the street.
+import { readFileSync } from "node:fs"; import { kits as houseKits, structures as handmade } from "./altstadt.mjs"; import { follow, settle, space } from "./fitplan.mjs"; const near = (x, z) => Math.hypot(x + 2, z + 18) < 24 ? "old-town-house" : "old-town-house-light"; import { rect, buildings } from "../werkzeug/footprint.mjs";
+const alkis = JSON.parse(readFileSync(new URL("../daten/alkis.json", import.meta.url), "utf8")); const addr = JSON.parse(readFileSync(new URL("../daten/addresses.json", import.meta.url), "utf8"));
+const ring = (b) => (Array.isArray(b.ground[0][0]) ? b.ground[0] : b.ground).map(([e, n]) => [e, -n]);
+export const inside = (pts, x, z) => { let c = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, zi] = pts[i], [xj, zj] = pts[j]; if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) c = !c; } return c; };
+const open = ["AX_Strassenverkehr", "AX_Platz", "AX_Weg"].flatMap((k) => alkis[k] ?? []).flatMap((o) => o.r.filter((r) => r[0] === "e").map((r) => r[1].map(([e, n]) => [e, -n])));
+const street = (x, z) => open.some((p) => inside(p, x, z));
+const all = buildings.map((b, i) => ({ i, b, pts: ring(b) })); const built = (x, z, own) => all.some((o) => !own.includes(o.i) && inside(o.pts, x, z));
+const mid = (pts) => [pts.reduce((a, p) => a + p[0], 0) / pts.length, pts.reduce((a, p) => a + p[1], 0) / pts.length];
+/** Smallest rectangle of some points: centre, size along and across, unit vector along. */
+function box(pts) { let best = null; for (let i = 0; i < pts.length; i++) { const a = pts[i], c = pts[(i + 1) % pts.length], l = Math.hypot(c[0] - a[0], c[1] - a[1]); if (l < 1.5) continue; const u = [(c[0] - a[0]) / l, (c[1] - a[1]) / l], v = [-u[1], u[0]], p = pts.map((q) => q[0] * u[0] + q[1] * u[1]), q = pts.map((w) => w[0] * v[0] + w[1] * v[1]); const [p0, p1, q0, q1] = [Math.min(...p), Math.max(...p), Math.min(...q), Math.max(...q)], A = (p1 - p0) * (q1 - q0); if (!best || A < best.A) best = { A, u, v, L: p1 - p0, W: q1 - q0, c: [((p0 + p1) / 2) * u[0] + ((q0 + q1) / 2) * v[0], ((p0 + p1) / 2) * u[1] + ((q0 + q1) / 2) * v[1]] }; } return best; }
+function ridgeOf(b) { const pts = b.roof.flat(Array.isArray(b.roof[0][0]) && Array.isArray(b.roof[0][0][0]) ? 2 : 1).filter((p) => p.length === 3), top = Math.max(...pts.map((p) => p[2])), hi = pts.filter((p) => p[2] > top - 0.25); let far = [0, null]; for (const a of hi) for (const c of hi) { const d = Math.hypot(a[0] - c[0], a[1] - c[1]); if (d > far[0]) far = [d, [(c[0] - a[0]) / d, -(c[1] - a[1]) / d]]; } return far[1]; }
+const rnd = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+export function houses({ x0, x1, z0, z1, skip = [] }) {
+  const used = new Set(skip), out = [], covers = [];
+  for (const o of all) { const [x, z] = mid(o.pts); if (used.has(o.i) || x < x0 || x > x1 || z < z0 || z > z1) continue; used.add(o.i); let pts = o.pts, own = [o.i], dir = ridgeOf(o.b); const H = o.b.ridge;
+    if (o.b.roofType === 2100 && H > 7) for (const q of all) { if (used.has(q.i) || q.b.roofType !== 2100 || Math.abs(q.b.ridge - H) > 0.35) continue; const near = o.pts.filter((p) => q.pts.some((r) => Math.hypot(p[0] - r[0], p[1] - r[1]) < 0.35)).length; if (near >= 2) { used.add(q.i); own.push(q.i); pts = [...pts, ...q.pts]; break; } }
+    const r = box(pts); if (!r || r.L * r.W < 9) continue; covers.push(...own);
+    if (H < 4.6 || r.L * r.W < 22) { const a = (Math.atan2(r.v[0], r.v[1]) * 180) / Math.PI; out.push({ pts, kit: near(r.c[0], r.c[1]), name: `Nebenhaus ${o.i}`, shape: { type: "spot", position: [r.c[0], 0, r.c[1]].map((v) => Math.round(v * 100) / 100), angle: Math.round(a * 10) / 10, size: [r.L, Math.max(3.4, Math.min(H, 1.5 * Math.min(r.L, r.W))), r.W].map((v) => Math.round(v * 100) / 100) }, params: { floors: 1, ground: "plaster", roof: "side", pitch: 18, wall: "grey", chimneys: 0, jetty: 0, mouldings: "none", bay: 1.8, overhang: 0.15 } }); continue; }
+    // The four sides: does a street run there, or a neighbour?
+    const sides = [[r.v, r.L, r.W], [r.u, r.W, r.L], [r.v.map((q) => -q), r.L, r.W], [r.u.map((q) => -q), r.W, r.L]].map(([n, along, deep]) => { const t = [n[1], -n[0]]; let st = 0, bd = 0; for (const s of [-0.35, 0, 0.35]) for (const d of [1.2, 2.5, 4]) { const px = r.c[0] + n[0] * (deep / 2 + d) + t[0] * along * s, pz = r.c[1] + n[1] * (deep / 2 + d) + t[1] * along * s; if (street(px, pz)) st++; if (built(px, pz, own)) bd++; } return { n, along, deep, st, bd }; });
+    const along = dir ? (n) => Math.abs(n[0] * dir[0] + n[1] * dir[1]) : () => 1; let f = 0; sides.forEach((s, i) => { const w = (q) => q.st * 2 - q.bd + (along(q.n) > 0.7 ? 1.5 : 0); if (w(s) > w(sides[f])) f = i; });
+    const F = sides[f], gableFront = along(F.n) > 0.7, kind = (s) => (s.bd >= 7 ? "closed" : s.st >= 4 ? "windows" : s.bd >= 3 ? "plain" : "windows"); const span = gableFront ? F.along : F.deep, rise = Math.max(0.8, H - o.b.eave), pitch = Math.max(12, Math.min(68, (Math.atan2(rise, span / 2) * 180) / Math.PI));
+    const ev = H - (span / 2) * Math.tan((pitch * Math.PI) / 180), floors = Math.max(1, Math.round((ev - 3.2) / 2.55) + 1), q = rnd(o.i, 3), style = q < 0.5 ? "timber" : q < 0.82 ? "slate" : "plaster", shop = F.st >= 5 && rnd(o.i, 4) < 0.75;
+    const pos = [r.c[0], 0, r.c[1]].map((v) => Math.round(v * 100) / 100), plain = style === "plaster";
+    out.push({ pts, rise, gableFront, kit: near(r.c[0], r.c[1]), name: addr[o.i]?.a?.[0] ?? `Haus ${o.i}`, shop, shape: { type: "spot", position: pos, angle: Math.round((Math.atan2(F.n[0], F.n[1]) * 1800) / Math.PI) / 10, size: [F.along - 0.04, H, F.deep - 0.1].map((v) => Math.round(v * 100) / 100) },
+      params: { floors, ground: style === "timber" && rnd(o.i, 16) < 0.5 ? "timber" : "plaster", style, roof: gableFront ? "front" : "side", pitch: Math.round(pitch), jetty: plain ? 0 : style === "slate" ? 0.06 : 0.1, groundHeight: 3.3, slateFrom: style === "timber" && rnd(o.i, 5) < 0.3 ? 2 : 0, gable: rnd(o.i, 6) < 0.45 ? "slate" : "same", bay: plain ? 1.55 : style === "slate" ? 1.2 : 0.95, windowWidth: plain ? 0.95 : 0.8, windowHeight: plain ? 1.45 : 1.25, panels: style === "timber" ? "figure" : "windows",
+        wood: ["oxblood", "oxblood", "red", "brown", "black"][Math.floor(rnd(o.i, 7) * 5)], wall: plain ? ["cream", "yellow", "sand", "grey", "rose", "white"][Math.floor(rnd(o.i, 8) * 6)] : "white", trim: rnd(o.i, 9) < 0.75 ? "white" : "brown", mouldings: plain ? "none" : "plain", ornament: ["struts", "rich", "crosses", "none"][Math.floor(rnd(o.i, 11) * 4)], flowers: rnd(o.i, 12) < 0.2,
+        side1: kind(sides[(f + 1) % 4]), side3: kind(sides[(f + 3) % 4]), side2: kind(sides[(f + 2) % 4]) === "closed" ? "closed" : "windows", dormers: !gableFront && F.along > 7 ? 2 : 0, chimneys: 1, door: Math.round(rnd(o.i, 15) * 100) / 100, doorPaint: ["brown", "brown", "green", "oxblood", "blue", "grey"][Math.floor(rnd(o.i, 18) * 6)] } });
+  }
+  return { structures: out, covers };
+}
+const q = houses({ x0: -62, x1: 62, z0: -78, z1: 42, skip: [509, 402, 1029, 1222, 1194] });
+// The end of Schuhmarkt, which one looks at from the square: full houses there too, not the plain ones of the distance.
+{ const w = houses({ x0: -92, x1: -62, z0: -52, z1: -4, skip: [...q.covers, 509, 402, 1029, 1222, 1194] }); q.structures.push(...w.structures); q.covers.push(...w.covers); }
+// No house stands in its neighbour: the rectangle follows the real outline, then the least is cut off. The pitch follows, so eaves and ridge keep their height.
+const { houses: placed, gone, rounds } = settle(q.structures.map((s) => follow(s, s.pts)), handmade);
+if (process.env.TELL) console.log("weggelassen:", gone.join(", ") || "nichts", "| Runden", rounds);
+// Every side by the real distance to the neighbour: no roof, window or door where there is no room for it.
+const everyone = [...handmade, ...placed];
+for (const s of placed) { let f = space(s, everyone); const p = s.params;
+  if (p.floors === 1) { const best = f.reduce((m, q, i) => (q.near > f[m].near + 0.05 ? i : m), 0); if (best) { const { position, angle, size: [l, h, w] } = s.shape; s.shape = { ...s.shape, position, angle: Math.round(((angle + [0, 90, 180, 270][best] + 180) % 360 - 180) * 10) / 10, size: best % 2 ? [w, h, l] : [l, h, w] }; f = space(s, everyone); } if (Math.min(...f.map((q) => q.near)) < 0.4) p.overhang = 0; if (f[0].near < 0.6) p.door = 0; continue; }
+  for (const i of [1, 2, 3]) if (f[i].near < 0.5 && p["side" + i] !== "closed") p["side" + i] = "closed"; if (f[0].near < 0.5) p.overhang = 0; }
+for (const s of placed) { if (s.name === "Haus 17") s.params.overhang = 0; if (s.name === "Schulberg 6") for (const i of [1, 2, 3]) if (s.params["side" + i] === "windows") s.params["side" + i] = "plain"; }
+export const found = placed.map(({ pts, rise, gableFront, ...s }) => (rise === undefined ? s : { ...s, params: { ...s.params, pitch: Math.round(Math.max(12, Math.min(68, (Math.atan2(rise, s.shape.size[gableFront ? 0 : 2] / 2) * 180) / Math.PI))) } }));
+export const kits = houseKits, structures = found.map(({ shop, ...s }) => s), covers = q.covers;
